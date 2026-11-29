@@ -146,6 +146,7 @@ class MainTests(unittest.TestCase):
 
     def _main(self, facts_result, previous=True, epss=None, crash=None):
         prev = (self.previous, (NOW - dt.timedelta(hours=1)).isoformat()) if previous else (None, None)
+        attention = mock.patch.object(ex, "refresh_attention", return_value=(0, 0, 0))  # PoC 색인을 받지 않는다
         patches = [
             mock.patch.object(ex.enrichment_sources, "load_epss_full", return_value=epss),
             mock.patch.object(ex, "_get_db", return_value=self.db),
@@ -154,12 +155,14 @@ class MainTests(unittest.TestCase):
             mock.patch.object(ex, "fetch_live_products", return_value=getattr(self, "live_products", {})),
             mock.patch.object(ex, "publish_weekly_report"),
             mock.patch.object(ex, "apply_retention_policy", return_value=0),
-            mock.patch.object(ex, "refresh_attention", return_value=(0, 0)),  # PoC 색인을 받지 않는다
+            attention,
         ]
         if crash:
             patches.append(mock.patch.object(ex, crash, side_effect=RuntimeError("도중 실패")))
         for p in patches:
-            p.start()
+            started = p.start()
+            if p is attention:
+                self.attention = started
         try:
             ex.main(self.tmp)
         finally:
@@ -185,6 +188,19 @@ class MainTests(unittest.TestCase):
     def test_transient_error_leaves_file_for_carry_forward(self):
         self.assertIsNone(self._main((None, "error")),
                           "일부 행만 담긴 파일로 덮어쓰지 않는다 — 배포 단계가 배포본을 이월한다")
+
+    def test_nickname_text_has_originals_and_every_product(self):
+        self.live_products = {"CVE-2026-0102": [{"vendor": "Acme", "product": f"Part{n}"} for n in range(5)]}
+        self._main(({"CVE-2026-0102": {"o": ["ai", "ai"], "t": "Old one (carried)", "d": "Carried original text"}}, "ok"))
+        originals = self.attention.call_args.args[1]
+        products, title, text = originals("CVE-2026-0102")
+        self.assertEqual((title, text), ("Old one (carried)", "Carried original text"), "이어받은 행은 배포본의 원문")
+        for part in ("Acme Part0", "Acme Part4"):
+            self.assertIn(part, products, "표에서 자르기 전 제품 전부")
+        products, title, text = originals("CVE-2026-0101")
+        self.assertEqual(title, "Acme Widget RCE", "이번에 바뀐 행은 이번 회차의 원문")
+        self.assertTrue(text.startswith("A remote code execution vulnerability in Acme Widget"))
+        self.assertIn("Acme Widget", products)
 
     def test_unreadable_product_index_falls_back_to_full_export(self):
         self.live_products = None
@@ -271,10 +287,11 @@ class RetentionPagingTests(unittest.TestCase):
 class AttentionRefreshTests(unittest.TestCase):
     """별칭 · PoC 저장소 수 — export 때마다 모든 행을 지금 PoC 색인으로 다시 채운다(등급은 그대로)"""
 
-    def run_refresh(self, entries, ok=True):
+    def run_refresh(self, entries, ok=True, originals=None):
         counts = {"CVE-2026-114938": 55, "CVE-2026-63030": 75}
         nicks = {"CVE-2026-114938": [("Java4Shell", 35)], "CVE-2026-63030": [("WP2Shell", 39)]}
         tools = {"CVE-2026-63030": [("Wp2Shell", "metasploit")], "CVE-2026-93485": [("Comment2Shell", "nuclei")]}
+        words = {"CVE-2026-0002": "GhostLock", "CVE-2026-114938": "Java", "CVE-2026-93485": "Comment"}
         def tool(cve_id, nuclei=True, msf=True):
             return [(n, s) for n, s in tools.get(cve_id, []) if (s == "nuclei" and nuclei) or (s == "metasploit" and msf)]
         es = ex.enrichment_sources
@@ -282,15 +299,17 @@ class AttentionRefreshTests(unittest.TestCase):
                 mock.patch.object(es, "poc_count", side_effect=lambda c: counts.get(c, 0)), \
                 mock.patch.object(es, "poc_nicknames", side_effect=lambda c: nicks.get(c, [])), \
                 mock.patch.object(es, "tool_nicknames", side_effect=tool), \
+                mock.patch.object(es, "poc_word_nickname",
+                                  side_effect=lambda c, text="", title="", original="": words.get(c, "")) as self.word, \
                 mock.patch.object(es, "nickname_display", side_effect=lambda k: {"wp2shell": "WP2Shell"}.get(k, "")):
-            return ex.refresh_attention(entries)
+            return ex.refresh_attention(entries, originals)
 
     def test_rows_get_current_names_and_counts(self):
         rows = [{"id": "CVE-2026-114938", "has_poc": True, "tier": "T0"},
                 {"id": "CVE-2026-63030", "has_poc": True, "has_metasploit_module": True, "poc_count": 3},
                 {"id": "CVE-2026-93485", "has_poc": False, "has_nuclei_template": True},
                 {"id": "CVE-2026-0001", "has_poc": True}]
-        self.assertEqual(self.run_refresh(rows), (3, 2))
+        self.assertEqual(self.run_refresh(rows), (3, 2, 0))
         self.assertEqual(rows[0]["nicknames"], ["Java4Shell"])
         self.assertEqual(rows[0]["poc_count"], 55)
         self.assertEqual(rows[0]["tier"], "T0", "등급은 바꾸지 않는다")
@@ -311,6 +330,25 @@ class AttentionRefreshTests(unittest.TestCase):
         rows = [{"id": "CVE-2026-114938", "has_poc": True, "poc_count": 9, "nicknames": ["Java4Shell"]}]
         self.assertIsNone(self.run_refresh(rows, ok=False))
         self.assertEqual(rows[0], {"id": "CVE-2026-114938", "has_poc": True, "poc_count": 9, "nicknames": ["Java4Shell"]})
+
+    def test_word_names_fill_only_rows_without_digit_names(self):
+        rows = [{"id": "CVE-2026-114938", "has_poc": True},
+                {"id": "CVE-2026-93485", "has_poc": False, "has_nuclei_template": True},
+                {"id": "CVE-2026-0002", "has_poc": False},
+                {"id": "CVE-2026-0002", "has_poc": True, "title": "rtmutex 제목", "description": "한국어 설명",
+                 "affected": [{"vendor": "Linux", "product": "Kernel"}]}]
+        originals = lambda c: (f"{c} 표에서 자른 제품", f"{c} 원문 제목", f"{c} 원문 설명")  # noqa: E731
+        self.assertEqual(self.run_refresh(rows, originals=originals), (3, 1, 1))
+        self.assertEqual(rows[0]["nicknames"], ["Java4Shell"], "숫자 꼴 별칭이 있으면 낱말 별칭은 찾지 않는다")
+        self.assertEqual(rows[1]["nicknames"], ["Comment2Shell"])
+        self.assertNotIn("nicknames", rows[2], "판정 때 PoC 가 없던 행에는 PoC 저장소 이름에서 온 별칭을 싣지 않는다")
+        self.assertEqual(rows[3]["nicknames"], ["GhostLock"])
+        self.assertEqual([c.args[0] for c in self.word.call_args_list], ["CVE-2026-0002"], "찾는 것은 마지막 행 하나뿐")
+        cve_id, shown, title, original = self.word.call_args.args
+        for part in ("rtmutex 제목", "한국어 설명", "Linux Kernel", "CVE-2026-0002 표에서 자른 제품"):
+            self.assertIn(part, shown, "화면 글 · 표의 제품 · 자르기 전 제품 — 그 안의 낱말은 별칭이 아니다")
+        self.assertEqual((title, original), ("CVE-2026-0002 원문 제목", "CVE-2026-0002 원문 설명"),
+                         "원문은 따로 — 원문이 별칭으로 적은 이름은 화면 글에 없으면 쓴다")
 
 
 class EpssRefreshTests(unittest.TestCase):

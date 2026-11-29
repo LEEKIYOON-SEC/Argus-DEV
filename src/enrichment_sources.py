@@ -312,11 +312,13 @@ _poc_nicks: Dict[str, List[Tuple[str, int]]] = {}     # CVE → [(key, 그 이�
 # 별칭 표기는 CVE 마다 고르지 않고 색인 전체에서 고른다 — 같은 이름이 CVE 마다 WP2Shell · Wp2Shell 로 갈리지 않게.
 _nick_spell: Dict[str, "collections.Counter"] = collections.defaultdict(collections.Counter)
 
-# 별칭 — 'PHP2Shell · Java4Shell' 꼴(화제가 된 취약점에 붙는 이름). CVE 레코드에는 이런 이름이 없고 PoC 저장소 ·
-# 탐지 템플릿 이름에만 나온다(실측 2026-11-19). 앞부분은 글자로 시작하고 글자로 끝나야 한다 — Metasploit 페이로드
-# 이름(aarch64shell · x64shell)이 4shell 로 읽히지 않게. 'Log4ShellScanner' 처럼 대문자로 이어 붙인 이름은 잡고,
-# 'log4shells' 처럼 소문자가 이어지면 다른 낱말로 본다.
-_NICK = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,18}[A-Za-z])[-_ ]?([24])[-_ ]?shell(?!(?-i:[a-z0-9]))", re.I)
+# 별칭 — 'PHP2Shell · Java4Shell · Nginx2Root' 꼴(화제가 된 취약점에 붙는 이름). CVE 레코드에는 이런 이름이 없고
+# PoC 저장소 · 탐지 템플릿 이름에만 나온다(실측 2026-11-19). 앞부분은 글자로 시작하고 글자로 끝나야 한다 — Metasploit
+# 페이로드 이름(aarch64shell · x64shell)이 4shell 로 읽히지 않게. 'Log4ShellScanner' 처럼 대문자로 이어 붙인 이름은 잡고,
+# 'log4shells' 처럼 소문자가 이어지면 다른 낱말로 본다. 끝말은 Shell · Root 둘이다 — 2026-11-29 색인에서 3명 이상이 쓴
+# '…2Root' 는 Nginx2Root(15명) · Nfs2Root(3명) 둘이었고, 그 밖의 '…2…' 는 제품 이름(Log4j2 · Struts2 · HTTP2)이었다.
+_NICK = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,18}[A-Za-z])[-_ ]?([24])[-_ ]?(shell|root)(?!(?-i:[a-z0-9]))",
+                   re.I)
 # 서로 다른 저장소 주인이 이만큼 같은 이름을 써야 별칭으로 본다 — 한두 명이 엉뚱한 CVE 에 붙인 이름을 거른다
 # (예: php2shell 이 CVE-2025-55182 · CVE-2024-4577 에 한 명씩). 실측에서 3명 이상은 13건이었고 철회 1건 말고 모두 T0/T1.
 NICKNAME_MIN_OWNERS = 3
@@ -324,17 +326,23 @@ NICKNAME_MAX = 3
 
 
 def nickname_parts(text: str) -> List[Tuple[str, str]]:
-    """글에서 별칭 후보 — (key, 쓴 대로의 앞부분과 숫자). key 는 소문자('php2shell'), 둘째는 'PHP2' 처럼."""
-    return [(f"{m.group(1).lower()}{m.group(2)}shell", f"{m.group(1)}{m.group(2)}") for m in _NICK.finditer(text or "")]
+    """글에서 별칭 후보 — (key, 쓴 대로의 앞부분과 숫자). key 는 소문자('php2shell' · 'nginx2root'), 둘째는 'PHP2' 처럼."""
+    return [(f"{m.group(1).lower()}{m.group(2)}{m.group(3).lower()}", f"{m.group(1)}{m.group(2)}")
+            for m in _NICK.finditer(text or "")]
 
 
-def _nick_display(spellings: "collections.Counter") -> str:
+def _nick_tail(key: str) -> str:
+    """별칭 끝말의 표기 — key 끝이 root 면 'Root', 아니면 'Shell'."""
+    return "Root" if key.endswith("root") else "Shell"
+
+
+def _nick_display(key: str, spellings: "collections.Counter") -> str:
     """가장 많이 쓴 표기 — 대문자가 섞인 표기(PHP2 · Java4)를 먼저 고르고, 없으면 첫 글자만 대문자로."""
     cased = [(n, s) for s, n in spellings.items() if any(ch.isupper() for ch in s)]
     if cased:
-        return f"{max(cased)[1]}Shell"
+        return f"{max(cased)[1]}{_nick_tail(key)}"
     best = max((n, s) for s, n in spellings.items())[1]
-    return f"{best[:1].upper()}{best[1:]}Shell"
+    return f"{best[:1].upper()}{best[1:]}{_nick_tail(key)}"
 
 
 def _nicknames_of(repos: List[Tuple[str, str]]) -> List[Tuple[str, int]]:
@@ -354,11 +362,224 @@ def nickname_display(key: str) -> str:
     """별칭 key('wp2shell')의 표기 — PoC 저장소 이름에서 가장 많이 쓴 것. 색인에 없으면 빈 글."""
     load_poc_index()
     spellings = _nick_spell.get(key)
-    return _nick_display(spellings) if spellings else ""
+    return _nick_display(key, spellings) if spellings else ""
+
+
+# 숫자 없는 별칭(Zerologon · PrintNightmare · Rapid Reset) — PoC 저장소 이름을 낱말로 나눠 센다. 한 CVE 에서 서로 다른
+# 주인 5명 이상이 쓰고, 색인 전체에서 3개 CVE 이하의 저장소 이름에만 나오는 낱말이어야 한다 — 'check · shell' 같은
+# 흔한 말(2026-11-29 색인: 186개 · 106개 CVE)과 여러 CVE 에 걸친 제품 이름(ubuntu 14개)이 빠진다. 별칭은 한 CVE 에만
+# 몰린다(zerologon · dirtypipe 1개, printnightmare 2개). 그 CVE 의 제목 · 설명 · 제품에 이미 있는 낱말도 뺀다 — 별칭이
+# 아니라 제품 · 기능 이름이다(poc_word_nickname 이 글을 받는다).
+NICKNAME_WORD_MIN_OWNERS = 5
+NICKNAME_WORD_MAX_CVES = 3
+# 고른 낱말을 쓴 주인의 절반 이상이 바로 옆에 같은 낱말을 붙였으면 두 낱말 이름으로 쓴다(Looney → Looney Tunables, 5명 중
+# 3명). 바로 뒤에 같은 한 자리 숫자를 붙였으면 숫자까지 이름이다(CVE-2025-5777 의 CitrixBleed 2 — 2023년의 CitrixBleed 와 다르다).
+NICKNAME_PAIR_SHARE = 0.5
+# 이름을 끊는 흔한 말 — 대문자로 이어 쓴 'ZeroLogonExploit · SMBGhostRCEPoC' 에서 이름만 남기고, 두 낱말 이름에
+# 'Exploit' 같은 말이 붙지 않게 한다('spectre-attack' 이 'Spectre Attack' 이 됐다). 이름의 한 조각이 될 수 있는 말
+# (Tool → ToolShell · Attacks → FragAttacks · Pwn → PwnKit · Shell · Root)은 넣지 않는다.
+_WORD_STOP = frozenset((
+    "poc pocs exploit exploits exploitation exploiting exploiter exp rce lpe privesc scanner scanners scan scanning "
+    "checker checkers check checks checking detect detector detection detections lab labs demo test tests tester "
+    "testing writeup writeups payload payloads vuln vulns vulnerability vulnerabilities vulnerable cve cves nuclei "
+    "template templates metasploit msf module modules python golang rust bash powershell docker env environment setup "
+    "reproduction reproduce reproducer repro mitigation mitigations patch patches patched fix fixes fixed analysis "
+    "research report mass auto automated proof concept study notes playground sandbox walkthrough tryhackme thm htb "
+    "hackthebox ctf challenge honeypot ioc iocs yara sigma rule rules sqli xss ssrf lfi rfi xxe csrf ssti idor "
+    "unauth unauthenticated authenticated bypass injection deserialization upload arbitrary remote code execution "
+    "codeexecution command script scripts hunter hunting finder chain chained fullchain public private advisory blog "
+    "article simple working sample example version main master attack the and for with from via of to in on an by my"
+).split())
+_WORD_CVE = re.compile(r"(?i)cve[-_]?\d{4}[-_]?\d{3,}")
+# 저장소 이름에는 글자 · 숫자 · '.' · '-' · '_' 만 온다 — CVE 번호를 '#' 로 바꿔 낱말 사이를 끊는다.
+_WORD_TOKEN = re.compile(r"[A-Za-z]+|\d+|#")
+_WORD_CAMEL = re.compile(r"PoCs?|[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
+_TEXT_RUN = re.compile(r"[A-Za-z]+")
+# 원문이 별칭으로 적은 이름 — 'known as “PrintNightmare”' · 'aka "Dirty COW."' 처럼 이 말 바로 뒤, 또는 제목이
+# 'Openssh: regresshion - race condition …' 꼴(제품: 이름 - 설명)일 때 그 이름. 'called · named' 는 넣지 않는다 —
+# 'a function called foo' 처럼 이름이 아닌 것에도 쓴다. 괄호 안의 'aka' 는 제품 · 파일의 다른 이름이라 뺀다
+# ('(aka RTCore64.sys …)' · '(aka php-cgi)'). 제목의 이름은 글자 · 숫자로만 된 한 낱말이어야 한다 —
+# 커널 제목 'crypto: algif_aead - Revert …' 의 algif_aead 는 코드 이름이다.
+_AKA = re.compile(r"(?i)\b(?:a\.?k\.?a\.?|also known as|known as|dubbed|nicknamed)\s+(?:the\s+)?")
+_TITLE_NAME = re.compile(r"^\s*[^:\s][^:]{0,40}:\s*([A-Za-z][A-Za-z0-9]*)\s+[-–—]\s")
+_poc_text = ""
+_poc_blocks: List[Tuple[str, int, int]] = []     # (CVE, 시작, 끝) — 낱말 별칭을 처음 찾을 때 저장소 줄을 다시 읽는다
+_poc_words: Dict[str, Dict[str, dict]] = {}      # CVE → {낱말 key: 주인 수 · 표기 · 조각 · 뒤 숫자}, 주인 3명 이상만
+_word_cves: "collections.Counter" = collections.Counter()   # 낱말 key → 그 낱말이 저장소 이름에 나온 CVE 수
+_words_loaded = False
+
+
+def _name_items(name: str) -> list:
+    """저장소 이름 → 차례대로 낱말 덩어리(쓴 대로 조각들의 tuple) · 숫자(str) · 끊김(None).
+
+    CVE 번호 · 흔한 말 · 세 글자가 안 되는 덩어리에서 끊는다. 문장부호로는 끊지 않는다 — 'Rapid-Reset' 은 이어진
+    두 덩어리, 'ZeroLogon' 처럼 대문자로 이어 쓴 것은 한 덩어리다.
+    """
+    items: list = []
+    for tok in _WORD_TOKEN.findall(_WORD_CVE.sub("#", name)):
+        if tok == "#":
+            items.append(None)
+        elif tok.isdigit():
+            items.append(tok)
+        else:
+            run: list = []
+            for part in _WORD_CAMEL.findall(tok) + [None]:
+                if part is not None and part.lower() not in _WORD_STOP:
+                    run.append(part)
+                    continue
+                if run:
+                    items.append(tuple(run) if sum(map(len, run)) >= 3 else None)
+                    run = []
+                if part is not None:
+                    items.append(None)
+    return items
+
+
+def _name_words(name: str) -> List[Tuple[str, str, Tuple[str, ...], str]]:
+    """저장소 이름의 낱말 이름 후보 — (key, 쓴 대로, 조각들, 바로 뒤 한 자리 숫자).
+
+    덩어리 하나와, 문장부호로만 떨어진 이웃 두 덩어리('rapid_reset' → key 'rapidreset', 쓴 대로 'rapid reset').
+    key 는 소문자로 이어 쓴 것이라 'MonikerLink' 와 'Moniker-Link' 가 같은 이름이 된다. 다섯 글자가 안 되면 뺀다.
+    """
+    items = _name_items(name)
+    out = []
+    for i, seg in enumerate(items):
+        if not isinstance(seg, tuple):
+            continue
+        after = items[i + 1] if i + 1 < len(items) else None
+        digit = after if isinstance(after, str) and len(after) == 1 and after in "23456789" else ""
+        out.append(("".join(seg).lower(), "".join(seg), tuple(p.lower() for p in seg), digit))
+        prev = items[i - 1] if i else None
+        if isinstance(prev, tuple):
+            out.append((("".join(prev) + "".join(seg)).lower(), f"{''.join(prev)} {''.join(seg)}",
+                        tuple(p.lower() for p in prev + seg), digit))
+    return [w for w in out if len(w[0]) >= 5]
+
+
+def _words_of(repos: List[Tuple[str, str]]) -> Tuple[set, Dict[str, dict]]:
+    """한 CVE 의 저장소(주인, 이름)에서 — (나온 낱말 key 전부, 서로 다른 주인 3명 이상이 쓴 낱말의 집계).
+
+    주인은 로그인의 첫 조각으로 센다 — 한 곳이 계정을 나라마다 만들어 같은 이름을 올린 것(TAVARDT-Brasil ·
+    TAVARDT-Portugal … 11개가 'http2-kernel-dos-resilience-checker-xx')을 11명으로 세면 그 낱말이 Rapid Reset 을 이겼다.
+    """
+    owners: Dict[str, set] = collections.defaultdict(set)
+    spell: Dict[str, set] = collections.defaultdict(set)
+    forms: Dict[str, set] = collections.defaultdict(set)
+    after: Dict[str, Dict[str, set]] = collections.defaultdict(lambda: collections.defaultdict(set))
+    for owner, name in repos:
+        who = owner.lower().split("-", 1)[0] or owner.lower()
+        for key, shown, parts, digit in _name_words(name):
+            owners[key].add(who)
+            spell[key].add((who, shown))
+            forms[key].add(parts)
+            if digit:
+                after[key][digit].add(who)
+    kept = {key: {"owners": len(who), "spell": collections.Counter(s for _w, s in spell[key]),
+                  "forms": frozenset(forms[key]), "after": {d: len(w) for d, w in after[key].items()}}
+            for key, who in owners.items() if len(who) >= NICKNAME_MIN_OWNERS}
+    return set(owners), kept
+
+
+def _load_words() -> None:
+    """낱말 별칭 집계 — export 만 쓰므로 처음 찾을 때 한 번 만든다(판정 레인은 PoC 색인만 읽는다)."""
+    global _words_loaded
+    load_poc_index()
+    with _lock:
+        if _words_loaded:
+            return
+        _words_loaded = True
+        for cve_id, start, end in _poc_blocks:
+            keys, kept = _words_of(_POC_REPO.findall(_poc_text, start, end))
+            _word_cves.update(keys)
+            if kept:
+                _poc_words[cve_id] = kept
+
+
+def _text_words(text: str) -> Tuple[set, set]:
+    """글의 낱말 — (낱말 · 대문자로 이어 쓴 낱말의 조각 · 이웃 낱말 2 · 3개를 이어 쓴 것('Craft CMS' → craftcms), 낱말 하나하나).
+    모두 소문자다."""
+    runs = _TEXT_RUN.findall(text or "")
+    low = [r.lower() for r in runs]
+    single = set(low)
+    for r in runs:
+        single.update(p.lower() for p in _WORD_CAMEL.findall(r))
+    joined = set(single)
+    for size in (2, 3):
+        joined.update("".join(low[i:i + size]) for i in range(len(low) - size + 1))
+    return joined, single
+
+
+def _word_display(stat: dict) -> str:
+    """가장 많이 쓴 표기 — 대소문자가 섞인 표기(ZeroLogon · SMBGhost)를 먼저, 없으면 낱말마다 첫 글자만 대문자로.
+    주인 절반 이상이 바로 뒤에 같은 한 자리 숫자를 붙였으면 숫자까지 쓴다('CitrixBleed 2')."""
+    spell = stat["spell"]
+    mixed = [(n, s) for s, n in spell.items() if s != s.lower() and s != s.upper()]
+    if mixed:
+        shown = max(mixed)[1]
+    else:
+        shown = " ".join(w[:1].upper() + w[1:] for w in max((n, s) for s, n in spell.items())[1].split(" "))
+    digit, owners = max(stat["after"].items(), key=lambda kv: (kv[1], kv[0]), default=("", 0))
+    if digit and owners >= stat["owners"] * NICKNAME_PAIR_SHARE:
+        shown = f"{shown} {digit}"
+    return shown
+
+
+def named_in_original(title: str, text: str, key: str) -> bool:
+    """원문이 key 를 별칭으로 적었나 — 'known as · aka · dubbed · nicknamed' 바로 뒤 낱말 1~3개, 또는 제목 '제품: 이름 - …'."""
+    body = f"{title or ''} {text or ''}"
+    for m in _AKA.finditer(body):
+        if body[:m.start()].rstrip().endswith("("):
+            continue
+        words = _TEXT_RUN.findall(body, m.end(), m.end() + 80)
+        if key in {"".join(words[:n]).lower() for n in (1, 2, 3)}:
+            return True
+    m = _TITLE_NAME.match(title or "")
+    return bool(m) and m.group(1).lower() == key
+
+
+def poc_word_nickname(cve_id: str, text: str = "", title: str = "", original: str = "") -> str:
+    """PoC 저장소 이름에서 고른 숫자 없는 별칭 하나 — 없으면 빈 글.
+
+    text 에는 그 CVE 의 화면 제목 · 설명과 제품 이름, title · original 에는 원문 제목 · 설명을 준다.
+    그 CVE 에서 가장 많은 주인이 쓴 낱말 하나만 고른다. 주인 수가 같으면 덜 흔한 것(나온 CVE 가 적은 것), 그다음 긴 것
+    ('Rapid' 보다 'Rapid Reset'). 글에 있는 낱말은 별칭이 아니다 — 글의 낱말 안에 든 것('telnet' ⊂ telnetd ·
+    'billing' ⊂ MagnusBilling)과, 조각이 모두 글에 있는 이름('dvr credentials')도 뺀다. 다만 원문에만 있고 원문이 별칭으로
+    적은 이름은 쓴다 — 번역한 화면 글에서 이름이 빠진 것이다(PrintNightmare · regreSSHion).
+    """
+    _load_words()
+    stats = _poc_words.get(str(cve_id).upper())
+    if not stats:
+        return ""
+    shown = _text_words(text)
+    every = _text_words(" ".join((text, title or "", original or "")))
+
+    def written(key: str, words: Tuple[set, set]) -> bool:
+        known, single = words
+        return (key in known or any(len(w) > len(key) and key in w for w in single)
+                or any(len(f) > 1 and all(p in known for p in f) for f in stats[key]["forms"]))
+
+    def usable(key: str) -> bool:
+        if _word_cves[key] > NICKNAME_WORD_MAX_CVES:
+            return False
+        return not written(key, every) or (not written(key, shown) and named_in_original(title, original, key))
+
+    def rank(key: str) -> tuple:
+        return stats[key]["owners"], -_word_cves[key], len(key), key
+
+    picks = [k for k, st in stats.items() if st["owners"] >= NICKNAME_WORD_MIN_OWNERS and usable(k)]
+    if not picks:
+        return ""
+    best = max(picks, key=rank)
+    need = max(NICKNAME_MIN_OWNERS, stats[best]["owners"] * NICKNAME_PAIR_SHARE)
+    longer = [k for k, st in stats.items()
+              if len(k) > len(best) and (k.startswith(best) or k.endswith(best)) and st["owners"] >= need and usable(k)]
+    if longer:
+        best = max(longer, key=rank)
+    return _word_display(stats[best])
 
 
 def load_poc_index() -> Dict[str, List[str]]:
-    global _poc_loaded, _poc_ok
+    global _poc_loaded, _poc_ok, _poc_text
     with _lock:
         if _poc_loaded:
             return _poc_index
@@ -401,9 +622,11 @@ def load_poc_index() -> Dict[str, List[str]]:
                     repos = _POC_REPO.findall(text, m.end(), end)
                     if repos:
                         _poc_counts[cve_id] = len({(o.lower(), r.lower()) for o, r in repos})
+                        _poc_blocks.append((cve_id, m.end(), end))
                         nicks = _nicknames_of(repos)
                         if nicks:
                             _poc_nicks[cve_id] = nicks
+            _poc_text = text
             _poc_ok = bool(_poc_index)
             logger.info(f"  ✅ PoC 인덱스 로드 완료 ({len(_poc_index)}개 CVE 매핑)")
         except Exception as e:
@@ -439,7 +662,7 @@ def poc_count(cve_id: str) -> int:
 def poc_nicknames(cve_id: str) -> List[Tuple[str, int]]:
     """PoC 저장소 이름에서 모은 별칭 — (표기, 그 이름을 쓴 서로 다른 주인 수), 많이 쓴 순."""
     load_poc_index()
-    return [(_nick_display(_nick_spell[key]), n) for key, n in _poc_nicks.get(str(cve_id).upper(), [])]
+    return [(_nick_display(key, _nick_spell[key]), n) for key, n in _poc_nicks.get(str(cve_id).upper(), [])]
 
 
 def tool_nicknames(cve_id: str, nuclei: bool = True, msf: bool = True) -> List[Tuple[str, str]]:
@@ -451,12 +674,12 @@ def tool_nicknames(cve_id: str, nuclei: bool = True, msf: bool = True) -> List[T
     out: List[Tuple[str, str]] = []
     if nuclei:
         tpl = nuclei_template(cve_id)
-        for _key, shown in nickname_parts((tpl or {}).get("name", "")):
-            out.append((f"{shown}Shell", "nuclei"))
+        for key, shown in nickname_parts((tpl or {}).get("name", "")):
+            out.append((f"{shown}{_nick_tail(key)}", "nuclei"))
     if msf:
         for mod in metasploit_modules(cve_id):
-            for _key, shown in nickname_parts(str(mod.get("fullname") or "").replace("/", " ")):
-                out.append((f"{shown[:1].upper()}{shown[1:]}Shell", "metasploit"))
+            for key, shown in nickname_parts(str(mod.get("fullname") or "").replace("/", " ")):
+                out.append((f"{shown[:1].upper()}{shown[1:]}{_nick_tail(key)}", "metasploit"))
     return out
 
 

@@ -53,8 +53,13 @@ def reset_poc():
     es._poc_counts.clear()
     es._poc_nicks.clear()
     es._nick_spell.clear()
+    es._poc_blocks.clear()
+    es._poc_words.clear()
+    es._word_cves.clear()
+    es._poc_text = ""
     es._poc_loaded = False
     es._poc_ok = False
+    es._words_loaded = False
 
 
 # 별칭 — 서로 다른 주인 3명이 같은 이름(표기는 제각각), 한 주인이 두 번 쓴 이름, 페이로드 이름, 대문자로 이어 붙인 이름
@@ -80,6 +85,131 @@ NAMED = """# PoC in GitHub
 - [q/log4shell](https://github.com/q/log4shell)
 - [r/Log4Shell-poc](https://github.com/r/Log4Shell-poc)
 - [s/log4shells-notes](https://github.com/s/log4shells-notes)
+
+### CVE-2026-123007 (2026-11-18)
+- [a/nginx2root-check](https://github.com/a/nginx2root-check)
+- [b/NGINX2Root-CVE-2026-123007](https://github.com/b/NGINX2Root-CVE-2026-123007)
+- [c/Nginx2root-lab](https://github.com/c/Nginx2root-lab)
+- [d/nginx2rootkit](https://github.com/d/nginx2rootkit)
+- [e/pack2theroot](https://github.com/e/pack2theroot)
+- [f/CVE-2026-123007-NGINX2Root-detection-scripts](https://github.com/f/CVE-2026-123007-NGINX2Root-detection-scripts)
+"""
+
+# 숫자 없는 별칭 — 실제 저장소 이름 꼴(2026-11-29 색인)을 줄인 것. 주인 5명 · 3개 CVE 이하 · 글에 없는 낱말
+WORDS = """# PoC in GitHub
+
+## 2020
+### CVE-2020-1472 (2020-08-17)
+- [a/ZeroLogon](https://github.com/a/ZeroLogon)
+- [b/zerologon-scanner](https://github.com/b/zerologon-scanner)
+- [c/CVE-2020-1472-ZeroLogon-Exploit](https://github.com/c/CVE-2020-1472-ZeroLogon-Exploit)
+- [d/ZeroLogonPoC](https://github.com/d/ZeroLogonPoC)
+- [e/zerologon](https://github.com/e/zerologon)
+- [f/netlogon-tester](https://github.com/f/netlogon-tester)
+
+## 2023
+### CVE-2023-44487 (2023-10-10)
+- [f/CVE-2023-44487-Rapid-Reset](https://github.com/f/CVE-2023-44487-Rapid-Reset)
+- [g/rapid_reset](https://github.com/g/rapid_reset)
+- [h/RapidReset](https://github.com/h/RapidReset)
+- [i/HTTP-2-Rapid-Reset-DDos](https://github.com/i/HTTP-2-Rapid-Reset-DDos)
+- [j/rapidreset](https://github.com/j/rapidreset)
+- [TAVARDT-Brasil/http2-dos-resilience-br](https://github.com/TAVARDT-Brasil/http2-dos-resilience-br)
+- [TAVARDT-Portugal/http2-dos-resilience-pt](https://github.com/TAVARDT-Portugal/http2-dos-resilience-pt)
+- [TAVARDT-USA/http2-dos-resilience-us](https://github.com/TAVARDT-USA/http2-dos-resilience-us)
+- [TAVARDT-UK/http2-dos-resilience-uk](https://github.com/TAVARDT-UK/http2-dos-resilience-uk)
+- [TAVARDT-Canada/http2-dos-resilience-ca](https://github.com/TAVARDT-Canada/http2-dos-resilience-ca)
+- [TAVARDT-Mexico/http2-dos-resilience-mx](https://github.com/TAVARDT-Mexico/http2-dos-resilience-mx)
+
+### CVE-2023-4911 (2023-10-03)
+- [k/looney-tunables](https://github.com/k/looney-tunables)
+- [l/Looney-Tunables-CVE-2023-4911](https://github.com/l/Looney-Tunables-CVE-2023-4911)
+- [m/looney_tunables_poc](https://github.com/m/looney_tunables_poc)
+- [n/looney](https://github.com/n/looney)
+- [o/LooneyPwner](https://github.com/o/LooneyPwner)
+- [p/CVE-2023-4911-looney](https://github.com/p/CVE-2023-4911-looney)
+
+## 2025
+### CVE-2025-5777 (2025-06-17)
+- [q/CitrixBleed-2-CVE-2025-5777-PoC-](https://github.com/q/CitrixBleed-2-CVE-2025-5777-PoC-)
+- [r/citrix_bleed_2](https://github.com/r/citrix_bleed_2)
+- [s/cve-2025-5777-citrixbleed2_reproduction](https://github.com/s/cve-2025-5777-citrixbleed2_reproduction)
+- [t/CVE-2025-5777-CitrixBleed](https://github.com/t/CVE-2025-5777-CitrixBleed)
+- [u/CitrixBleed](https://github.com/u/CitrixBleed)
+
+### CVE-2025-21479 (2025-06-03)
+- [a/cheese](https://github.com/a/cheese)
+- [b/cheese-cake](https://github.com/b/cheese-cake)
+- [c/omae-wa-cheese-da](https://github.com/c/omae-wa-cheese-da)
+- [d/cheese-app](https://github.com/d/cheese-app)
+- [e/cheese-app](https://github.com/e/cheese-app)
+- [f/vivo_iqoo_neo_9_root](https://github.com/f/vivo_iqoo_neo_9_root)
+- [g/iqooneo8](https://github.com/g/iqooneo8)
+- [h/iqooneo7speed](https://github.com/h/iqooneo7speed)
+- [i/VIVO-IQOO-Neo9-Root-Tools](https://github.com/i/VIVO-IQOO-Neo9-Root-Tools)
+- [j/iqooneo-root](https://github.com/j/iqooneo-root)
+
+### CVE-2025-27038 (2025-06-03)
+- [k/iqooneo-gpu](https://github.com/k/iqooneo-gpu)
+
+## 2026
+### CVE-2026-24061 (2026-01-21)
+- [a/telnet-bypass](https://github.com/a/telnet-bypass)
+- [b/Telnet-TestVuln-CVE-2026-24061](https://github.com/b/Telnet-TestVuln-CVE-2026-24061)
+- [c/telnet_scan](https://github.com/c/telnet_scan)
+- [d/GNU-Inetutils-telnet-CVE-2026-24061-](https://github.com/d/GNU-Inetutils-telnet-CVE-2026-24061-)
+- [e/telnet-inetutils-auth-bypass](https://github.com/e/telnet-inetutils-auth-bypass)
+
+### CVE-2018-9995 (2018-04-10)
+- [a/CVE-2018-9995_dvr_credentials](https://github.com/a/CVE-2018-9995_dvr_credentials)
+- [b/CVE-2018-9995_dvr_credentials](https://github.com/b/CVE-2018-9995_dvr_credentials)
+- [c/CVE-2018-9995_dvr_credentials](https://github.com/c/CVE-2018-9995_dvr_credentials)
+- [d/CVE-2018-9995_dvr_credentials-dev_tool](https://github.com/d/CVE-2018-9995_dvr_credentials-dev_tool)
+- [e/CVE-2018-9995-DVR-Credentials-Extractor](https://github.com/e/CVE-2018-9995-DVR-Credentials-Extractor)
+
+### CVE-2017-5753 (2018-01-04)
+- [a/spectre-attack](https://github.com/a/spectre-attack)
+- [b/Spectre-PoC](https://github.com/b/Spectre-PoC)
+- [c/spectre-attack-example](https://github.com/c/spectre-attack-example)
+- [d/spectre-attack-demo](https://github.com/d/spectre-attack-demo)
+- [e/Spectre-Vulnerability-CVE-2017-5753-](https://github.com/e/Spectre-Vulnerability-CVE-2017-5753-)
+
+### CVE-2021-34527 (2021-07-02)
+- [a/CVE-2021-34527-PrintNightmare](https://github.com/a/CVE-2021-34527-PrintNightmare)
+- [b/PrintNightmare](https://github.com/b/PrintNightmare)
+- [c/printnightmare-poc](https://github.com/c/printnightmare-poc)
+- [d/PrintNightmare-LPE](https://github.com/d/PrintNightmare-LPE)
+- [e/printnightmare_scanner](https://github.com/e/printnightmare_scanner)
+
+### CVE-2024-6387 (2024-07-01)
+- [a/regreSSHion](https://github.com/a/regreSSHion)
+- [b/CVE-2024-6387-regreSSHion-Scanner](https://github.com/b/CVE-2024-6387-regreSSHion-Scanner)
+- [c/regresshion-check](https://github.com/c/regresshion-check)
+- [d/RegreSSHion](https://github.com/d/RegreSSHion)
+- [e/regreSSHion-exploit](https://github.com/e/regreSSHion-exploit)
+
+### CVE-2026-31430 (2026-04-29)
+- [a/algif_aead-lpe](https://github.com/a/algif_aead-lpe)
+- [b/algif_aead_poc](https://github.com/b/algif_aead_poc)
+- [c/algif-aead-check](https://github.com/c/algif-aead-check)
+- [d/algif_aead](https://github.com/d/algif_aead)
+- [e/algif_aead-exploit](https://github.com/e/algif_aead-exploit)
+
+### CVE-2026-1001 (2026-02-01)
+- [a/toolkit-one](https://github.com/a/toolkit-one)
+- [b/toolkit-two](https://github.com/b/toolkit-two)
+- [c/toolkit-three](https://github.com/c/toolkit-three)
+- [d/toolkit-four](https://github.com/d/toolkit-four)
+- [e/toolkit-five](https://github.com/e/toolkit-five)
+
+### CVE-2026-1002 (2026-02-01)
+- [f/toolkit](https://github.com/f/toolkit)
+
+### CVE-2026-1003 (2026-02-01)
+- [g/toolkit](https://github.com/g/toolkit)
+
+### CVE-2026-1004 (2026-02-01)
+- [h/toolkit](https://github.com/h/toolkit)
 """
 
 
@@ -148,6 +278,101 @@ class NicknameTests(unittest.TestCase):
             self.assertEqual(es.tool_nicknames("CVE-2026-93485"),
                              [("Comment2Shell", "nuclei"), ("React2Shell", "metasploit")])
             self.assertEqual(es.tool_nicknames("CVE-2026-93485", nuclei=False, msf=False), [])
+
+    def test_root_names_follow_the_same_rule(self):
+        self.assertEqual(es.poc_nicknames("CVE-2026-123007"), [("NGINX2Root", 4)],
+                         "주인 a · b · c · f — 소문자가 이어진 nginx2rootkit · 숫자 뒤가 root 가 아닌 pack2theroot 는 빠진다")
+        self.assertEqual(es.nickname_display("nginx2root"), "NGINX2Root", "대문자가 섞인 표기 중 많이 쓴 것(NGINX2 2번 · Nginx2 1번)")
+        self.assertEqual(es.nickname_parts("Nfs2Root nfs2root_demo"), [("nfs2root", "Nfs2"), ("nfs2root", "nfs2")])
+        with mock.patch.object(es, "nuclei_template", return_value={"name": "NGINX < 1.31.9 - HTTP/2 Heap Overflow (Nginx2Root)"}), \
+                mock.patch.object(es, "metasploit_modules", return_value=[{"fullname": "exploit/linux/http/nginx2root_rce"}]):
+            self.assertEqual(es.tool_nicknames("CVE-2026-123007"), [("Nginx2Root", "nuclei"), ("Nginx2Root", "metasploit")],
+                             "끝말 표기는 key 를 따른다(Shell 로 굳어 있지 않다)")
+
+
+class WordNicknameTests(unittest.TestCase):
+    """숫자 없는 별칭 — 한 CVE 에서 주인 5명 이상 · 색인에서 3개 CVE 이하 · 그 CVE 의 글에 없는 낱말 하나"""
+
+    def setUp(self):
+        reset_poc()
+        self.addCleanup(reset_poc)
+        with mock.patch.object(es, "cache_get", return_value=WORDS.encode()):
+            es.load_poc_index()
+
+    def test_name_parts_drop_generic_words(self):
+        self.assertEqual(es._name_items("SMBGhostRCEPoC"), [("SMB", "Ghost"), None, None],
+                         "대문자로 이어 쓴 이름은 한 덩어리, 흔한 말(RCE · PoC)은 끊김")
+        self.assertEqual(es._name_words("CVE-2023-44487-Rapid-Reset"),
+                         [("rapid", "Rapid", ("rapid",), ""), ("reset", "Reset", ("reset",), ""),
+                          ("rapidreset", "Rapid Reset", ("rapid", "reset"), "")])
+        self.assertEqual(es._name_words("citrix_bleed_2")[-1], ("citrixbleed", "citrix bleed", ("citrix", "bleed"), "2"))
+
+    def test_camel_case_name_counts_with_generic_words_removed(self):
+        self.assertEqual(es.poc_word_nickname("CVE-2020-1472", "Netlogon Elevation of Privilege Vulnerability"), "ZeroLogon",
+                         "ZeroLogonPoC · zerologon-scanner 도 같은 이름 — 표기는 대소문자가 섞인 것 중 많이 쓴 것")
+        self.assertEqual(es.poc_word_nickname("CVE-2026-9999"), "", "색인에 없는 CVE")
+
+    def test_two_word_name_and_accounts_of_one_owner(self):
+        text = "The HTTP/2 protocol allows a denial of service because request cancellation can reset many streams quickly"
+        self.assertEqual(es.poc_word_nickname("CVE-2023-44487", text), "Rapid Reset",
+                         "rapid_reset · RapidReset · Rapid-Reset 은 한 이름. TAVARDT-나라 계정 6개는 한 주인이라 dos resilience 는 1명")
+        self.assertNotIn("dosresilience", es._poc_words["CVE-2023-44487"])
+
+    def test_neighbor_word_used_by_half_of_the_owners(self):
+        text = "A buffer overflow was discovered in the GNU C Library's dynamic loader ld.so while processing GLIBC_TUNABLES"
+        self.assertEqual(es.poc_word_nickname("CVE-2023-4911", text), "Looney Tunables",
+                         "looney 5명 중 3명이 tunables 를 바로 옆에 붙였다(tunables 는 글에 있어도 이름의 한 조각)")
+
+    def test_sequel_number_is_part_of_the_name(self):
+        text = "Insufficient input validation leading to memory overread when the NetScaler is configured as a Gateway"
+        self.assertEqual(es.poc_word_nickname("CVE-2025-5777", text), "CitrixBleed 2", "5명 중 3명이 바로 뒤에 2 를 붙였다")
+
+    def test_tie_goes_to_the_rarer_word(self):
+        self.assertEqual(es.poc_word_nickname("CVE-2025-21479", "Memory corruption in GPU micronode"), "Cheese",
+                         "cheese · iqooneo 모두 5명 — iqooneo 는 다른 CVE 저장소 이름에도 나온다(휴대폰 모델 이름)")
+
+    def test_words_in_the_record_are_not_nicknames(self):
+        self.assertEqual(es.poc_word_nickname("CVE-2020-1472", "ZeroLogon (CVE-2020-1472) in Netlogon"), "", "이미 글에 있다")
+        self.assertEqual(es.poc_word_nickname("CVE-2026-24061", "telnetd in GNU Inetutils allows remote authentication bypass"),
+                         "", "telnet 은 글의 telnetd 안에 있다 — 데몬 이름이지 별칭이 아니다")
+        self.assertEqual(es.poc_word_nickname(
+            "CVE-2018-9995", "TBK DVR4104 devices allow attackers to bypass authentication and read credentials"), "",
+            "dvr · credentials 조각이 모두 글에 있다")
+
+    def test_generic_words_do_not_join_a_name(self):
+        self.assertEqual(es.poc_word_nickname("CVE-2017-5753", "speculative execution and branch prediction"), "Spectre",
+                         "spectre-attack 이 5명 중 3명이어도 'Spectre Attack' 이 아니다")
+
+    def test_words_in_many_cves_are_not_nicknames(self):
+        self.assertEqual(es.poc_word_nickname("CVE-2026-1001"), "", "toolkit 은 4개 CVE 저장소 이름에 나온다")
+
+    def test_name_the_original_calls_a_nickname(self):
+        shown = "Windows Print Spooler 원격 코드 실행 취약점 Microsoft Windows"
+        title = "Windows Print Spooler Remote Code Execution Vulnerability"
+        named = "...exploit in the Windows Print Spooler service known as “PrintNightmare”, documented in CVE-2021-34527."
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown, title, named), "PrintNightmare",
+                         "원문에만 있고 원문이 별칭으로 적었다 — 번역한 화면 글에서 빠진 이름")
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown, title, "the PrintNightmare exploit in the spooler"), "",
+                         "원문에 있어도 별칭이라고 적지 않았으면 뺀다")
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown + " (PrintNightmare)", title, named), "",
+                         "화면 글에 이미 있으면 뺀다(Heartbleed · Dirty COW · Shellshock 처럼)")
+
+    def test_name_in_the_original_title_slot(self):
+        shown = "OpenSSH: ssh의 race condition으로 인한 RCE/DoS 취약점 OpenSSH"
+        self.assertEqual(es.poc_word_nickname("CVE-2024-6387", shown, "Openssh: regresshion - race condition in ssh allows rce/dos",
+                                              "A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd)."),
+                         "regreSSHion", "제목 '제품: 이름 - 설명' 의 이름 — 표기는 저장소 이름에서 많이 쓴 것")
+        self.assertEqual(es.poc_word_nickname("CVE-2026-31430", "암호 모듈 복구", "crypto: algif_aead - Revert to operating out-of-place"),
+                         "", "algif_aead 는 코드 이름이다(글자 · 숫자로만 된 한 낱말이 아니다)")
+
+    def test_named_in_original(self):
+        self.assertTrue(es.named_in_original("", 'allows ... memory mapping, aka "Dirty COW."', "dirtycow"), "따옴표 · 두 낱말")
+        self.assertTrue(es.named_in_original("", "related to d1_both.c and t1_lib.c, aka the Heartbleed bug.", "heartbleed"))
+        self.assertFalse(es.named_in_original("", "The driver (aka RTCore64.sys and RTCore32.sys) allows", "rtcore"),
+                         "괄호 안의 aka 는 파일 · 제품의 다른 이름")
+        self.assertFalse(es.named_in_original("", "the flaw known as GhostCat", "ghost"), "낱말 단위로만 견준다")
+        self.assertFalse(es.named_in_original("", "a helper function called widget", "widget"), "called 는 별칭 표시가 아니다")
+        self.assertFalse(es.named_in_original("kernel: net: sched - fix a leak", "", "sched"), "제목의 첫 콜론 뒤 한 낱말만 본다")
 
 
 class CacheSinceTests(unittest.TestCase):
