@@ -6,11 +6,11 @@ class ConfigError(Exception):
     pass
 
 
+# 번역은 gemma 만 쓴다 — gemini 두 모델은 AI 분석이 쓰는 모델이라 하루 한도(각 500회)를 함께 센다.
+# gemma 가 503 이면 gemini 도 대개 503 이라 얻는 것은 적고, 못 한 묶음은 다음 회차가 다시 보낸다(2026-11-29).
 _TRANSLATION_CHAIN = (
     ("gemma-4-31b-it", "gemma_31b"),
     ("gemma-4-26b-a4b-it", "gemma_26b"),
-    ("gemini-3.1-flash-lite", "gemini_31"),
-    ("gemini-3.5-flash-lite", "gemini_35"),
 )
 
 

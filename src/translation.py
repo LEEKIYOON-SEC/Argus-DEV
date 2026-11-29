@@ -94,14 +94,18 @@ _EN_TYPE = re.compile(
     r"(?i)(?<![a-z])("
     r"xss|csrf|xsrf|ssrf|xxe|sqli|rce|lfi|rfi|idor|dos|ddos|redos|uaf|oob|crlf|ssti|toctou|mitm|"
     r"injection|overflow|underflow|over-?read|traversal|bypass|disclosure|leak|leakage|escalation|elevation|"
-    r"execution|deserialization|redirect|redirection|use[- ]after[- ]free|null pointer|dereference|"
+    r"execution|deseriali[sz]ation|redirect|redirection|use[- ]after[- ]free|null pointer|dereference|"
     r"race condition|spoofing|clickjacking|smuggling|forgery|cross[- ]site|scripting|denial|"
     r"out[- ]of[- ]bounds|double[- ]free|format string|hard-?coded|cleartext|plaintext|memory corruption|"
     r"type confusion|buffer|uninitiali[sz]ed|insecure|improper|incorrect|unauthenticated|unauthori[sz]ed|"
     r"arbitrary|privileges?|takeover|hijack|hijacking|poisoning|tampering|enumeration|brute[- ]force|"
     r"side[- ]channel|infinite loop|exhaustion|uncontrolled|prototype pollution|zip slip|file inclusion|"
     r"mass assignment|exposure|crash|deadlock|access control|weak|misconfiguration|fixation|symlink|"
-    r"external entity|padding oracle|sandbox escape|container escape"
+    r"external entity|padding oracle|sandbox escape|container escape|"
+    # 2026-11-29 운영 데이터에서 놓친 것 — 낱말 하나(Authentication · Directory · Upload)는 제품 이름에도 흔해 표현째로 본다
+    r"unquoted|broken authentication|missing authori[sz]ation|missing authentication|assertion failure|"
+    r"reachable assertion|write[- ]what[- ]where|file read|file write|shell upload|invalid pointer|"
+    r"backdoor|credential reflection"
     r")(?![a-z])")
 
 
@@ -266,16 +270,65 @@ CVEs:
 {numbered}"""
 
 
-def single_prompt(it: Dict) -> str:
-    return f"""
-Task: Translate Title and Summarize Description into Korean.
-{TITLE_RULES}
-[Input] {_fields(it, 1500)}
-[Format]
-제목: [Korean Title]
-내용: [Korean Summary (Max 3 lines)]
-Do NOT add intro/outro.
-"""
+_FENCE = re.compile(r"```(?:json)?")
+_NUM = re.compile(r"\s*(\d+)")
+
+
+def _answer_objects(text: str) -> list:
+    """응답에서 답 객체를 꺼낸다 — 통째로 읽히면 그대로, 아니면 '{'마다 하나씩 읽어 온전한 것만."""
+    text = _FENCE.sub("", text or "").strip()
+    try:
+        whole = json.loads(text)
+    except ValueError:
+        whole = None
+    if isinstance(whole, dict):
+        whole = next((v for v in whole.values() if isinstance(v, list)), [whole])
+    if isinstance(whole, list):
+        return [o for o in whole if isinstance(o, dict)]
+    found, decoder = [], json.JSONDecoder()
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except ValueError:
+            i = text.find("{", i + 1)
+            continue
+        if isinstance(obj, dict) and ("title_ko" in obj or "desc_ko" in obj):
+            found.append(obj)
+            i = text.find("{", end)
+        else:
+            i = text.find("{", i + 1)
+    return found
+
+
+def parse_batch_answer(text: str, size: int) -> Dict[int, Tuple[str, str]]:
+    """일괄 번역 응답 → {번호(1부터): (제목, 설명)}. 깨진 응답에서도 온전한 항목은 건진다.
+
+    잘린 응답 · 한 항목만 깨진 응답 · 배열 없이 객체만 늘어놓은 응답에서 읽히는 객체를 모두 쓴다.
+    번호(n)로 맞추고, 0부터 센 번호면 1을 더한다. 번호가 하나도 없으면 항목 수가 같을 때만 순서로 맞춘다
+    (몇 개가 빠졌으면 어느 답이 어느 CVE 것인지 알 수 없다). 제목 · 설명이 둘 다 비면 답이 아니다.
+    """
+    objs = _answer_objects(text)
+    nums = []
+    for o in objs:
+        m = _NUM.match(str(o.get("n", "")))
+        nums.append(int(m.group(1)) if m else None)
+    valid = [n for n in nums if n is not None]
+    if valid and min(valid) == 0 and max(valid) < size and len(set(valid)) == len(valid):
+        nums = [n + 1 if n is not None else None for n in nums]
+    if not any(n is not None and 1 <= n <= size for n in nums):
+        if len(objs) != size:
+            return {}
+        nums = list(range(1, size + 1))
+    out: Dict[int, Tuple[str, str]] = {}
+    for n, o in zip(nums, objs):
+        if n is None or not 1 <= n <= size or n in out:
+            continue
+        title = str(o.get("title_ko") or "").strip()
+        desc = str(o.get("desc_ko") or "").strip()
+        if title or desc:
+            out[n] = (title, desc)
+    return out
 
 
 def review(item: Dict, answer: Tuple[str, str]) -> Dict:
