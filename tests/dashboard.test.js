@@ -1356,11 +1356,14 @@ test('별칭 · 화제도 — 목록 배지 · 별칭 검색 · poc: 검색어 �
     Object.assign(by('CVE-2026-0003'), { has_poc: true, poc_urls: ['https://github.com/b/y'], poc_count: 784,
                                           nicknames: ['PHP2Shell', 'HTTP2Shell'], published: '2026-03-01' });
     Object.assign(by('CVE-2026-0005'), { has_poc: true, poc_urls: ['https://github.com/c/z'], poc_count: 7 });
+    Object.assign(by('CVE-2026-0004'), { nicknames: ['CitrixBleed 2'] });
     _haystack.clear();
   })()`);
   // 검색 — 별칭은 CVE 레코드에 없는 이름이라 검색 문구에 따로 넣는다
   assert.deepEqual(search(d, 'java4shell'), [cve(2)]);
   assert.deepEqual(search(d, 'http2shell'), [cve(3)], '다른 이름으로도 찾는다');
+  assert.deepEqual(search(d, 'citrixbleed2'), [cve(4)], '띄어 쓴 별칭은 붙여 쓴 표기로도 찾는다');
+  assert.deepEqual(search(d, 'citrixbleed 2'), [cve(4)], '띄어 쓴 그대로도 찾는다');
   assert.deepEqual(search(d, 'poc:>=50'), [cve(2), cve(3)]);
   assert.deepEqual(search(d, 'poc:>=100'), [cve(3)]);
   // 목록 — 알림 시각 옆 배지, 마우스를 올리면 출처 · 다른 이름 · 저장소 수
