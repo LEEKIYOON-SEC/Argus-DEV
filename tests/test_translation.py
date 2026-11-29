@@ -92,6 +92,18 @@ class FakeModels:
         return [t for p in self.prompts for t in re.findall(r"^\d+\. Title: (.*?) / ", p, re.MULTILINE)]
 
 
+class RawModels(FakeModels):
+    """응답 글을 그대로 정한다 — 깨진 답을 흉내 낸다."""
+
+    def __init__(self, text):
+        super().__init__(answer=None)
+        self.text = text
+
+    def generate_content(self, model, contents, config=None):
+        self.prompts.append(contents)
+        return types.SimpleNamespace(text=self.text, usage_metadata=None)
+
+
 def _db():
     return TursoStore(url="libsql://test", auth_token="t")
 
@@ -166,6 +178,26 @@ class TranslateRunTests(unittest.TestCase):
         self.use(lambda line: None)
         self.run_once()
         self.assertNotIn("ko_tried", _state(self.db, "CVE-2026-0003"))
+
+    def test_broken_answer_keeps_the_readable_items_and_is_not_resent_one_by_one(self):
+        for i in (1, 2, 3):
+            _add(self.db, f"CVE-2026-004{i}", tier="T0")
+        models = RawModels('[{"n":1,"title_ko":"제품 원격 코드 실행 취약점","desc_ko":"원격으로 코드가 실행된다."},'
+                           '{"n":2,"title_ko":"제품 "따옴표" 취약점","desc_ko":"깨진 항목"},{"n":3,"title_ko":"잘린')
+        main.gemini_client = types.SimpleNamespace(models=models)
+        with mock.patch.dict(config.PERFORMANCE, {"translation_batch_size": 3}):
+            self.assertEqual(self.run_once(), 1)
+            self.assertEqual(len(models.prompts), 1, "깨진 묶음을 한 건씩 다시 보내지 않는다")
+            got = [cid for cid in ("CVE-2026-0041", "CVE-2026-0042", "CVE-2026-0043")
+                   if "title_ko" in _state(self.db, cid)]
+            self.assertEqual(len(got), 1)
+            for cid in ("CVE-2026-0041", "CVE-2026-0042", "CVE-2026-0043"):
+                if cid not in got:
+                    self.assertFalse({"ko_tried", "ko_rule"} & set(_state(self.db, cid)), "못 읽은 항목은 표시 없이")
+            models.text = "Sorry, I can't help with that."
+            self.assertEqual(self.run_once(), 0)
+            self.assertEqual(len(models.prompts), 2, "다음 회차가 못 읽은 두 건을 한 묶음으로 다시 보낸다")
+            self.assertEqual(len(re.findall(r"^\d+\. Title:", models.prompts[-1], re.MULTILINE)), 2)
 
     def test_english_answer_is_marked_once_and_not_sent_again(self):
         title = "Xen Orchestra: Empty-object login token"
@@ -340,14 +372,25 @@ class TitleRuleTests(unittest.TestCase):
                       "WordPress Popup Maker 플러그인 취약점", "IBM Guardium Data Protection의 여러 취약점",
                       "Apache Tomcat Mapper 컴포넌트의 취약점", "BUG-000187511 - ArcGIS Server 보안 취약점",
                       "커널 취약점", "Dell Secure Connect Gateway 5.0 - 애플리케이션 취약점", "Oracle Access Manager 취약점",
-                      "Perforce Helix Authentication Service 취약점", "WordPress File Upload 플러그인 취약점 "):
+                      "Perforce Helix Authentication Service 취약점", "WordPress File Upload 플러그인 취약점 ",
+                      "Oracle Internet Directory 취약점", "Blueimp jQuery-File-Upload 취약점",
+                      "KNX Protocol Connection Authorization Option 1 취약점"):
             self.assertTrue(translation.is_generic_title(title), title)
         for title in ("Apache Tomcat 원격 코드 실행 취약점", "WordPress Foo 플러그인 <= 1.0 - SQL Injection 취약점",
                       "DSP Service의 Use After Free 취약점", "IceWarp Mail Server의 Open redirection 취약점",
                       "WordPress Mail Mint 플러그인 <= 1.19.4 - Broken Access Control 취약점",
                       "WordPress 5.5.2 이전 버전의 XSS 취약점", "Microsoft Windows 서비스 거부 취약점",
                       "VMware vCenter Server Out-of-Bounds Write 취약점", "Apple macOS", "", None,
-                      "Cisco IOS 보안 기능 우회 취약점", "WordPress Broken Link Checker 플러그인 SSRF 취약점"):
+                      "Cisco IOS 보안 기능 우회 취약점", "WordPress Broken Link Checker 플러그인 SSRF 취약점",
+                      # 2026-11-29 운영 데이터에서 유형 없는 제목으로 잘못 센 것
+                      "AnyDesk 5.4.0 - Unquoted Service Path 취약점",
+                      "WordPress LMS 플러그인 <= 1.7.3 - Broken Authentication 취약점",
+                      "ZoneMinder - Missing Authorization 취약점", "OpenLDAP slapd assertion failure 취약점",
+                      "BioStar VIVID LED DJ IOCTL BS_LED64.sys write-what-where 취약점",
+                      "stitionai/devika의 Local File Read 취약점", "Tourism Management System 2.0의 Shell Upload 취약점",
+                      "JavaScript Engine 컴포넌트의 Invalid pointer 취약점",
+                      "WordPress Product Slider Pro 플러그인 < 3.5.4 - Backdoor 취약점",
+                      "Microsoft Windows SMB Credential Reflection 취약점", "Apache Foo Insecure Deserialisation 취약점"):
             self.assertFalse(translation.is_generic_title(title), title)
 
     def test_title_work(self):
@@ -398,12 +441,56 @@ class TitleRuleTests(unittest.TestCase):
         self.assertIn('[{"n":1,"title_ko":"...","desc_ko":"..."},...]', prompt)
         self.assertIn("1. Title: Widget flaw / CWE: CWE-22 Path Traversal / Desc: Line one. Line two.", prompt)
         self.assertIn("2. Title: Widget flaw", prompt)
-        self.assertIn("Name the vulnerability type in the title", translation.single_prompt(item))
-        self.assertIn("제목: [Korean Title]", translation.single_prompt(item))
+        self.assertIn("Name the vulnerability type in the title", prompt)
+
+    def test_translation_does_not_use_the_analysis_models(self):
+        self.assertEqual([m for m, _k in config.TRANSLATION_MODELS], ["gemma-4-31b-it", "gemma-4-26b-a4b-it"])
+        self.assertFalse({k for _m, k in config.TRANSLATION_MODELS} & {k for _m, k in config.ANALYSIS_MODELS},
+                         "번역이 분석 모델의 하루 한도를 함께 쓰면 분석이 밀린다")
+
+
+class BatchAnswerTests(unittest.TestCase):
+    """translation.parse_batch_answer — 깨진 응답에서도 온전한 항목은 건진다."""
+
+    OK = ('[{"n":1,"title_ko":"가 취약점","desc_ko":"가"},{"n":2,"title_ko":"나 취약점","desc_ko":"나"},'
+          '{"n":3,"title_ko":"다 취약점","desc_ko":"다"}]')
+    ALL = {1: ("가 취약점", "가"), 2: ("나 취약점", "나"), 3: ("다 취약점", "다")}
+
+    def parse(self, text, size=3):
+        return translation.parse_batch_answer(text, size)
+
+    def test_whole_answers_in_any_wrapping(self):
+        for text in (self.OK, f"```json\n{self.OK}\n```", f"Here is the JSON:\n{self.OK}\nDone.",
+                     '{"results": ' + self.OK + "}", f"[Korean Title] 형식으로 답합니다.\n{self.OK}"):
+            self.assertEqual(self.parse(text), self.ALL, text[:40])
+
+    def test_broken_answers_keep_the_complete_items(self):
+        cut = self.OK[:self.OK.index('{"n":3') + 20]
+        self.assertEqual(self.parse(cut), {1: self.ALL[1], 2: self.ALL[2]}, "잘린 응답")
+        bad = self.OK.replace('"나 취약점"', '"나 "따옴표" 취약점"')
+        self.assertEqual(self.parse(bad), {1: self.ALL[1], 3: self.ALL[3]}, "가운데 하나만 깨짐")
+        self.assertEqual(self.parse(self.OK[1:-1].replace("},{", "}\n{")), self.ALL, "배열 없이 객체만")
+        self.assertEqual(self.parse(self.OK.replace("},{", "}{")), self.ALL, "쉼표 빠짐")
+
+    def test_numbers(self):
+        zero = self.OK.replace('"n":1', '"n":0').replace('"n":2', '"n":1').replace('"n":3', '"n":2')
+        self.assertEqual(self.parse(zero), self.ALL, "0부터 센 번호")
+        self.assertEqual(self.parse(self.OK.replace('"n":1', '"n":"1."')), self.ALL, "문자로 쓴 번호")
+        no_n = self.OK.replace('"n":1,', "").replace('"n":2,', "").replace('"n":3,', "")
+        self.assertEqual(self.parse(no_n), self.ALL, "번호 없이 수가 같으면 순서로")
+        self.assertEqual(self.parse(no_n.replace(',{"title_ko":"다 취약점","desc_ko":"다"}', "")), {},
+                         "번호 없이 하나가 빠지면 어느 답이 어느 CVE 것인지 모른다")
+        self.assertEqual(self.parse('[{"n":1,"title_ko":"첫 답","desc_ko":"a"},{"n":1,"title_ko":"둘째","desc_ko":"b"}]'),
+                         {1: ("첫 답", "a")})
+        self.assertEqual(self.parse('[{"n":7,"title_ko":"범위 밖","desc_ko":"x"}]'), {})
+
+    def test_nothing_usable(self):
+        for text in ("", "Sorry, I can't help with that.", '[{"n":1,"title_ko":"","desc_ko":""}]', "[1, 2, 3]", None):
+            self.assertEqual(self.parse(text), {}, repr(text))
 
 
 class AnswerParsingTests(unittest.TestCase):
-    """모델 응답 → 답한 항목만. 형식이 깨지면 None."""
+    """모델 응답 → 답한 항목만. 읽을 것이 하나도 없으면 (None, 'parse')."""
 
     def setUp(self):
         for p in (mock.patch.object(rate_limit_manager, "check_and_wait", return_value=True),):
@@ -429,12 +516,12 @@ class AnswerParsingTests(unittest.TestCase):
         self.reply('[{"n": 1, "title_ko": "", "desc_ko": ""}]')
         self.assertEqual(main._translate_chunk_with(chunk, "p", "m", "gemma_31b", 1), (None, "parse"))
 
-    def test_single_answer_lines(self):
-        self.reply("**제목:** Widget 파일 읽기 취약점\n내용: 파일을 읽을 수 있다.\n")
-        self.assertEqual(main._translate_one("p", "m", "gemma_31b", 1),
-                         (("Widget 파일 읽기 취약점", "파일을 읽을 수 있다."), "ok"))
-        self.reply("Sorry, I can't help.")
-        self.assertEqual(main._translate_one("p", "m", "gemma_31b", 1), (None, "parse"))
+    def test_broken_batch_answer_keeps_what_it_can(self):
+        chunk = [{"id": c, "title": c, "description": ""} for c in "ABC"]
+        self.reply('[{"n":1,"title_ko":"가 취약점","desc_ko":"가"},{"n":2,"title_ko":"나 "취약점","desc_ko":"나"},'
+                   '{"n":3,"title_ko":"다 취약')
+        self.assertEqual(main._translate_chunk_with(chunk, "p", "m", "gemma_31b", 1),
+                         ({"A": ("가 취약점", "가")}, "ok"))
 
 
 if __name__ == "__main__":

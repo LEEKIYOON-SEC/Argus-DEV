@@ -1,5 +1,4 @@
 import datetime
-import json
 import os
 import re
 import threading
@@ -217,80 +216,6 @@ _TRANSLATION_STAGES = config.TRANSLATION_MODELS
 _TR_STAGE_ADVANCE = ("skip", "rate", "transient")
 
 
-def generate_korean_summary(item: Dict, retry_on_transient: bool = False) -> Optional[Tuple[str, str]]:
-    """한 건 번역 — 일괄 번역 응답이 깨졌을 때만 쓴다. 답이 없으면 None(원문으로 채우지 않는다)."""
-    prompt = translation.single_prompt(item)
-    max_attempts = 3 if retry_on_transient else 1
-
-    reason = "skip"
-    for model, limiter_key in _TRANSLATION_STAGES:
-        out, reason = _translate_one(prompt, model, limiter_key, max_attempts)
-        if out is not None:
-            _tr_bump("ok")
-            return out
-        if reason not in _TR_STAGE_ADVANCE:
-            break
-    _tr_bump(_TR_REASON_KEY.get(reason, "en_other"))
-    return None
-
-
-_ANSWER_LINE = re.compile(r"^\W*(제목|내용)\W*?[:：]\s*(.*)$")
-
-
-def _translate_one(prompt: str, model: str, limiter_key: str,
-                   max_attempts: int) -> Tuple[Optional[Tuple[str, str]], str]:
-    for attempt in range(1, max_attempts + 1):
-        try:
-            if not rate_limit_manager.check_and_wait(limiter_key):
-                return None, "skip"
-            response = gemini_client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    max_output_tokens=1024,
-                    temperature=0.3,
-                    safety_settings=[types.SafetySetting(
-                        category="HARM_CATEGORY_DANGEROUS_CONTENT",
-                        threshold="BLOCK_NONE"
-                    )],
-                    automatic_function_calling=_NO_AFC,
-                )
-            )
-            gemini_tokens = 0
-            usage = getattr(response, "usage_metadata", None)
-            if usage is not None:
-                gemini_tokens = getattr(usage, "total_token_count", 0) or 0
-            rate_limit_manager.record_call(limiter_key, tokens_used=gemini_tokens)
-
-            text = (response.text or "").strip()
-            found = {}
-            for line in text.split('\n'):
-                m = _ANSWER_LINE.match(line.strip())
-                if m and m.group(1) not in found:
-                    found[m.group(1)] = m.group(2).strip().strip('*').strip()
-            if not (found.get("제목") or found.get("내용")):
-                logger.warning(f"번역 응답 형식 파손({model}) — '제목:' · '내용:' 줄이 없다")
-                return None, "parse"
-            return (found.get("제목", ""), found.get("내용", "")), "ok"
-
-        except Exception as e:
-            msg = str(e)
-            kind = _gemini_error_kind(msg)
-            if kind == "rpd":
-                rate_limit_manager.mark_rpd_exhausted(limiter_key)
-                logger.warning(f"번역 일일 한도(RPD) 소진: {model}")
-                return None, "skip"
-            if kind in ("rate", "transient") and attempt < max_attempts:
-                wait = _gemini_backoff(kind, attempt, msg)
-                logger.warning(f"번역 {kind} 오류({model} {attempt}/{max_attempts}): {e} → {wait:.0f}s 후 재시도")
-                time.sleep(wait)
-                continue
-            logger.warning(f"번역 실패({model} {kind}): {e}")
-            return None, kind
-
-    return None, "transient"
-
-
 _gemini_backoff = gemini_backoff
 
 
@@ -300,7 +225,8 @@ _gemini_error_kind = gemini_error_kind
 _TR_LOCK = threading.Lock()
 _TR_STATS: Dict[str, int] = {}
 _TR_LABELS = [("en_rpd", "일일한도"), ("en_rate", "분당한도"), ("en_transient", "서버오류"),
-              ("en_deadline", "시간초과"), ("en_missing", "답에서 빠짐"), ("en_other", "기타")]
+              ("en_deadline", "시간초과"), ("en_parse", "답 형식 깨짐"), ("en_missing", "답에서 빠짐"),
+              ("en_other", "기타")]
 _TR_REASON_KEY = {"skip": "en_rpd", "rate": "en_rate", "transient": "en_transient",
                   "other": "en_other"}
 
@@ -347,7 +273,7 @@ def generate_korean_summaries_batch(items: List[Dict],
                 f"(배치 {batch_size}건, 동시 {concurrency}콜)")
     started = time.time()
     lock = threading.Lock()
-    state = {"done": 0, "deadline_warned": False, "fell_back": 0}
+    state = {"done": 0, "deadline_warned": False, "broken": 0, "partial": 0}
 
 
     def _do_chunk(chunk: List[Dict]) -> Dict[str, Tuple[str, str]]:
@@ -366,13 +292,14 @@ def generate_korean_summaries_batch(items: List[Dict],
                 out.update(parsed)
                 _tr_bump("ok", len(parsed))
                 _tr_bump("en_missing", len(chunk) - len(parsed))
+                if len(parsed) < len(chunk):
+                    with lock:
+                        state["partial"] += 1
             elif reason == "parse":
+                # 한 건씩 다시 보내지 않는다 — 묶음 하나가 7번(503 이 겹치면 25번) 호출이 되어 회차 시간을 다 썼다.
                 with lock:
-                    state["fell_back"] += len(chunk)
-                for it in chunk:
-                    answer = generate_korean_summary(it, retry_on_transient=True)
-                    if answer is not None:
-                        out[it['id']] = answer
+                    state["broken"] += 1
+                _tr_bump("en_parse", len(chunk))
             else:
                 _tr_bump(_TR_REASON_KEY.get(reason, "en_other"), len(chunk))
         except Exception as e:
@@ -389,8 +316,9 @@ def generate_korean_summaries_batch(items: List[Dict],
         for out in ex.map(_do_chunk, chunks):
             results.update(out)
 
-    if state["fell_back"]:
-        logger.info(f"번역: 배치 응답 형식 파손 {state['fell_back']}건 → 개별 번역으로 재시도")
+    if state["broken"] or state["partial"]:
+        logger.info(f"번역: 답을 읽지 못한 묶음 {state['broken']}개 · 일부만 읽은 묶음 {state['partial']}개 — "
+                    f"못 읽은 항목은 다음 회차가 다시 보낸다")
     _log_translation_summary()
     return results
 
@@ -434,44 +362,16 @@ def _translate_chunk_with(chunk: List[Dict], prompt: str, model: str, limiter_ke
                 tokens = getattr(usage, "total_token_count", 0) or 0
             rate_limit_manager.record_call(limiter_key, tokens_used=tokens)
 
-            text = (response.text or "").strip()
-            text = re.sub(r"```(?:json)?\s*\n?", "", text).strip()
-            try:
-                arr = json.loads(text)
-            except json.JSONDecodeError:
-                m = re.search(r'\[[\s\S]*\]', text)
-                if not m:
-                    logger.warning(f"일괄 번역 파싱 실패 (JSON 배열 없음, 시도 {attempt})")
-                    return None, "parse"
-                arr = json.loads(m.group())
-
-            if not isinstance(arr, list):
-                return None, "parse"
-            by_n: Dict[int, Dict] = {}
-            for o in arr:
-                if isinstance(o, dict):
-                    try:
-                        by_n.setdefault(int(o.get('n', 0)), o)
-                    except (TypeError, ValueError):
-                        continue
-            if not any(1 <= n <= len(chunk) for n in by_n) and len(arr) == len(chunk):
-                # 번호(n)를 빼먹고 순서대로만 답했다 — 순서로 맞춘다
-                by_n = {n: o for n, o in enumerate(arr, 1) if isinstance(o, dict)}
-            out: Dict[str, Tuple[str, str]] = {}
-            for n, it in enumerate(chunk, 1):
-                o = by_n.get(n) or {}
-                title_ko = str(o.get('title_ko') or '').strip()
-                desc_ko = str(o.get('desc_ko') or '').strip()
-                if title_ko or desc_ko:
-                    out[it['id']] = (title_ko, desc_ko)  # 답에서 빠진 항목은 넣지 않는다 — 다음 회차가 다시 보낸다
+            text = response.text or ""
+            # 깨진 답에서도 온전한 항목은 쓴다. 못 읽은 항목은 넣지 않는다 — 다음 회차가 다시 보낸다.
+            answers = translation.parse_batch_answer(text, len(chunk))
+            out = {chunk[n - 1]['id']: answer for n, answer in answers.items()}
             if not out:
-                logger.warning(f"일괄 번역 파싱 실패 (쓸 수 있는 항목 없음, 시도 {attempt})")
+                sample = re.sub(r"\s+", " ", text).strip()
+                logger.warning(f"일괄 번역 답을 읽지 못했다({model} · {len(text)}자): {sample[:160]!r}")
                 return None, "parse"
             return out, "ok"
 
-        except json.JSONDecodeError as e:
-            logger.warning(f"일괄 번역 파싱 실패: {e}")
-            return None, "parse"
         except Exception as e:
             msg = str(e)
             kind = _gemini_error_kind(msg)
