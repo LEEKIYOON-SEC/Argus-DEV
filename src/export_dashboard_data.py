@@ -133,13 +133,16 @@ def refresh_epss(entries: list, epss) -> int:
     return changed
 
 
-def _attention_text(e: dict, originals=None) -> str:
-    """별칭에서 뺄 낱말이 든 글 — 제목 · 설명 · 제품 이름. originals(CVE ID)는 원문 제목 · 설명과 표에서 자른 제품까지 준다."""
-    parts = [str(e.get("title") or ""), str(e.get("description") or "")]
-    parts += [f"{a.get('vendor') or ''} {a.get('product') or ''}" for a in e.get("affected") or [] if isinstance(a, dict)]
+def _attention_text(e: dict, originals=None) -> tuple:
+    """별칭을 가릴 글 — (화면 제목 · 설명과 제품 이름, 원문 제목, 원문 설명).
+    originals(CVE ID)는 (표에서 자르기 전 제품 이름, 원문 제목, 원문 설명)을 준다."""
+    shown = [str(e.get("title") or ""), str(e.get("description") or "")]
+    shown += [f"{a.get('vendor') or ''} {a.get('product') or ''}" for a in e.get("affected") or [] if isinstance(a, dict)]
+    title = text = ""
     if originals:
-        parts.append(originals(e.get("id")))
-    return " ".join(parts)
+        products, title, text = originals(e.get("id"))
+        shown.append(products)
+    return " ".join(shown), title, text
 
 
 def refresh_attention(entries: list, originals=None) -> Optional[tuple]:
@@ -150,7 +153,8 @@ def refresh_attention(entries: list, originals=None) -> Optional[tuple]:
     'PoC 없음'과 어긋나지 않게(실측 2026-11-19: 197행이 판정 뒤에 PoC 가 생겼다). nuclei · Metasploit 이름에서 온
     별칭은 그 행에 템플릿 · 모듈이 있을 때만 싣는다. 표기는 PoC 저장소 이름에서 가장 많이 쓴 것을 먼저 쓴다.
     숫자 꼴 별칭(…2Shell · …2Root)이 없는 행에만 숫자 없는 별칭(Zerologon 등) 하나를 싣는다 — 제목 · 설명 · 제품에 있는
-    낱말은 빼므로 originals(CVE ID → 원문 제목 · 설명과 모든 제품 이름을 이은 글)로 원문도 준다.
+    낱말은 빼므로 originals(CVE ID → (모든 제품 이름, 원문 제목, 원문 설명))로 원문도 준다. 원문에만 있고 원문이 별칭으로
+    적은 이름('known as “PrintNightmare”')은 싣는다.
     PoC 색인을 읽지 못하면 아무것도 바꾸지 않는다(직전 값 유지).
     (별칭을 실은 행 수, PoC 수를 실은 행 수, 그중 숫자 없는 별칭을 실은 행 수)를 돌려준다.
     """
@@ -177,7 +181,7 @@ def refresh_attention(entries: list, originals=None) -> Optional[tuple]:
             if key not in names:
                 names[key] = enrichment_sources.nickname_display(key) or shown
         if not names and e.get("has_poc"):
-            word = enrichment_sources.poc_word_nickname(cve_id, _attention_text(e, originals))
+            word = enrichment_sources.poc_word_nickname(cve_id, *_attention_text(e, originals))
             if word:
                 names[word.lower()] = word
                 worded += 1
@@ -881,14 +885,12 @@ def main(data_dir: str = None):
         print(f"  EPSS 점수를 전량 파일({len(epss):,}행)로 맞춤: {refresh_epss(cve_data, epss):,}건 바뀜", flush=True)
     full_affected = {m["id"]: m["affected"] for m in merged_products}
 
-    def originals(cve_id) -> str:
-        parts = []
-        for f in (fresh_facts.get(cve_id), carried_facts.get(cve_id)):
-            if isinstance(f, dict):
-                parts += [str(f.get("t") or ""), str(f.get("d") or "")]
-        parts += [f"{a.get('vendor') or ''} {a.get('product') or ''}"
-                  for a in full_affected.get(cve_id) or [] if isinstance(a, dict)]
-        return " ".join(parts)
+    def originals(cve_id) -> tuple:
+        f = fresh_facts.get(cve_id) if cve_id in fresh_ids else (carried_facts.get(cve_id) or fresh_facts.get(cve_id))
+        f = f if isinstance(f, dict) else {}
+        products = " ".join(f"{a.get('vendor') or ''} {a.get('product') or ''}"
+                            for a in full_affected.get(cve_id) or [] if isinstance(a, dict))
+        return products, str(f.get("t") or ""), str(f.get("d") or "")
 
     attention = refresh_attention(cve_data, originals)
     if attention is None:

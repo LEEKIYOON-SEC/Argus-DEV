@@ -174,6 +174,27 @@ WORDS = """# PoC in GitHub
 - [d/spectre-attack-demo](https://github.com/d/spectre-attack-demo)
 - [e/Spectre-Vulnerability-CVE-2017-5753-](https://github.com/e/Spectre-Vulnerability-CVE-2017-5753-)
 
+### CVE-2021-34527 (2021-07-02)
+- [a/CVE-2021-34527-PrintNightmare](https://github.com/a/CVE-2021-34527-PrintNightmare)
+- [b/PrintNightmare](https://github.com/b/PrintNightmare)
+- [c/printnightmare-poc](https://github.com/c/printnightmare-poc)
+- [d/PrintNightmare-LPE](https://github.com/d/PrintNightmare-LPE)
+- [e/printnightmare_scanner](https://github.com/e/printnightmare_scanner)
+
+### CVE-2024-6387 (2024-07-01)
+- [a/regreSSHion](https://github.com/a/regreSSHion)
+- [b/CVE-2024-6387-regreSSHion-Scanner](https://github.com/b/CVE-2024-6387-regreSSHion-Scanner)
+- [c/regresshion-check](https://github.com/c/regresshion-check)
+- [d/RegreSSHion](https://github.com/d/RegreSSHion)
+- [e/regreSSHion-exploit](https://github.com/e/regreSSHion-exploit)
+
+### CVE-2026-31430 (2026-04-29)
+- [a/algif_aead-lpe](https://github.com/a/algif_aead-lpe)
+- [b/algif_aead_poc](https://github.com/b/algif_aead_poc)
+- [c/algif-aead-check](https://github.com/c/algif-aead-check)
+- [d/algif_aead](https://github.com/d/algif_aead)
+- [e/algif_aead-exploit](https://github.com/e/algif_aead-exploit)
+
 ### CVE-2026-1001 (2026-02-01)
 - [a/toolkit-one](https://github.com/a/toolkit-one)
 - [b/toolkit-two](https://github.com/b/toolkit-two)
@@ -324,6 +345,34 @@ class WordNicknameTests(unittest.TestCase):
 
     def test_words_in_many_cves_are_not_nicknames(self):
         self.assertEqual(es.poc_word_nickname("CVE-2026-1001"), "", "toolkit 은 4개 CVE 저장소 이름에 나온다")
+
+    def test_name_the_original_calls_a_nickname(self):
+        shown = "Windows Print Spooler 원격 코드 실행 취약점 Microsoft Windows"
+        title = "Windows Print Spooler Remote Code Execution Vulnerability"
+        named = "...exploit in the Windows Print Spooler service known as “PrintNightmare”, documented in CVE-2021-34527."
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown, title, named), "PrintNightmare",
+                         "원문에만 있고 원문이 별칭으로 적었다 — 번역한 화면 글에서 빠진 이름")
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown, title, "the PrintNightmare exploit in the spooler"), "",
+                         "원문에 있어도 별칭이라고 적지 않았으면 뺀다")
+        self.assertEqual(es.poc_word_nickname("CVE-2021-34527", shown + " (PrintNightmare)", title, named), "",
+                         "화면 글에 이미 있으면 뺀다(Heartbleed · Dirty COW · Shellshock 처럼)")
+
+    def test_name_in_the_original_title_slot(self):
+        shown = "OpenSSH: ssh의 race condition으로 인한 RCE/DoS 취약점 OpenSSH"
+        self.assertEqual(es.poc_word_nickname("CVE-2024-6387", shown, "Openssh: regresshion - race condition in ssh allows rce/dos",
+                                              "A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd)."),
+                         "regreSSHion", "제목 '제품: 이름 - 설명' 의 이름 — 표기는 저장소 이름에서 많이 쓴 것")
+        self.assertEqual(es.poc_word_nickname("CVE-2026-31430", "암호 모듈 복구", "crypto: algif_aead - Revert to operating out-of-place"),
+                         "", "algif_aead 는 코드 이름이다(글자 · 숫자로만 된 한 낱말이 아니다)")
+
+    def test_named_in_original(self):
+        self.assertTrue(es.named_in_original("", 'allows ... memory mapping, aka "Dirty COW."', "dirtycow"), "따옴표 · 두 낱말")
+        self.assertTrue(es.named_in_original("", "related to d1_both.c and t1_lib.c, aka the Heartbleed bug.", "heartbleed"))
+        self.assertFalse(es.named_in_original("", "The driver (aka RTCore64.sys and RTCore32.sys) allows", "rtcore"),
+                         "괄호 안의 aka 는 파일 · 제품의 다른 이름")
+        self.assertFalse(es.named_in_original("", "the flaw known as GhostCat", "ghost"), "낱말 단위로만 견준다")
+        self.assertFalse(es.named_in_original("", "a helper function called widget", "widget"), "called 는 별칭 표시가 아니다")
+        self.assertFalse(es.named_in_original("kernel: net: sched - fix a leak", "", "sched"), "제목의 첫 콜론 뒤 한 낱말만 본다")
 
 
 class CacheSinceTests(unittest.TestCase):

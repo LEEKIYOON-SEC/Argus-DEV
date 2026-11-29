@@ -395,6 +395,13 @@ _WORD_CVE = re.compile(r"(?i)cve[-_]?\d{4}[-_]?\d{3,}")
 _WORD_TOKEN = re.compile(r"[A-Za-z]+|\d+|#")
 _WORD_CAMEL = re.compile(r"PoCs?|[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 _TEXT_RUN = re.compile(r"[A-Za-z]+")
+# 원문이 별칭으로 적은 이름 — 'known as “PrintNightmare”' · 'aka "Dirty COW."' 처럼 이 말 바로 뒤, 또는 제목이
+# 'Openssh: regresshion - race condition …' 꼴(제품: 이름 - 설명)일 때 그 이름. 'called · named' 는 넣지 않는다 —
+# 'a function called foo' 처럼 이름이 아닌 것에도 쓴다. 괄호 안의 'aka' 는 제품 · 파일의 다른 이름이라 뺀다
+# ('(aka RTCore64.sys …)' · '(aka php-cgi)'). 제목의 이름은 글자 · 숫자로만 된 한 낱말이어야 한다 —
+# 커널 제목 'crypto: algif_aead - Revert …' 의 algif_aead 는 코드 이름이다.
+_AKA = re.compile(r"(?i)\b(?:a\.?k\.?a\.?|also known as|known as|dubbed|nicknamed)\s+(?:the\s+)?")
+_TITLE_NAME = re.compile(r"^\s*[^:\s][^:]{0,40}:\s*([A-Za-z][A-Za-z0-9]*)\s+[-–—]\s")
 _poc_text = ""
 _poc_blocks: List[Tuple[str, int, int]] = []     # (CVE, 시작, 끝) — 낱말 별칭을 처음 찾을 때 저장소 줄을 다시 읽는다
 _poc_words: Dict[str, Dict[str, dict]] = {}      # CVE → {낱말 key: 주인 수 · 표기 · 조각 · 뒤 숫자}, 주인 3명 이상만
@@ -517,23 +524,44 @@ def _word_display(stat: dict) -> str:
     return shown
 
 
-def poc_word_nickname(cve_id: str, text: str = "") -> str:
-    """PoC 저장소 이름에서 고른 숫자 없는 별칭 하나 — 없으면 빈 글. text 에는 그 CVE 의 제목 · 설명 · 제품 이름을 준다.
+def named_in_original(title: str, text: str, key: str) -> bool:
+    """원문이 key 를 별칭으로 적었나 — 'known as · aka · dubbed · nicknamed' 바로 뒤 낱말 1~3개, 또는 제목 '제품: 이름 - …'."""
+    body = f"{title or ''} {text or ''}"
+    for m in _AKA.finditer(body):
+        if body[:m.start()].rstrip().endswith("("):
+            continue
+        words = _TEXT_RUN.findall(body, m.end(), m.end() + 80)
+        if key in {"".join(words[:n]).lower() for n in (1, 2, 3)}:
+            return True
+    m = _TITLE_NAME.match(title or "")
+    return bool(m) and m.group(1).lower() == key
 
+
+def poc_word_nickname(cve_id: str, text: str = "", title: str = "", original: str = "") -> str:
+    """PoC 저장소 이름에서 고른 숫자 없는 별칭 하나 — 없으면 빈 글.
+
+    text 에는 그 CVE 의 화면 제목 · 설명과 제품 이름, title · original 에는 원문 제목 · 설명을 준다.
     그 CVE 에서 가장 많은 주인이 쓴 낱말 하나만 고른다. 주인 수가 같으면 덜 흔한 것(나온 CVE 가 적은 것), 그다음 긴 것
     ('Rapid' 보다 'Rapid Reset'). 글에 있는 낱말은 별칭이 아니다 — 글의 낱말 안에 든 것('telnet' ⊂ telnetd ·
-    'billing' ⊂ MagnusBilling)과, 조각이 모두 글에 있는 이름('dvr credentials')도 뺀다.
+    'billing' ⊂ MagnusBilling)과, 조각이 모두 글에 있는 이름('dvr credentials')도 뺀다. 다만 원문에만 있고 원문이 별칭으로
+    적은 이름은 쓴다 — 번역한 화면 글에서 이름이 빠진 것이다(PrintNightmare · regreSSHion).
     """
     _load_words()
     stats = _poc_words.get(str(cve_id).upper())
     if not stats:
         return ""
-    known, single = _text_words(text)
+    shown = _text_words(text)
+    every = _text_words(" ".join((text, title or "", original or "")))
+
+    def written(key: str, words: Tuple[set, set]) -> bool:
+        known, single = words
+        return (key in known or any(len(w) > len(key) and key in w for w in single)
+                or any(len(f) > 1 and all(p in known for p in f) for f in stats[key]["forms"]))
 
     def usable(key: str) -> bool:
-        return (_word_cves[key] <= NICKNAME_WORD_MAX_CVES and key not in known
-                and not any(len(w) > len(key) and key in w for w in single)
-                and not any(len(f) > 1 and all(p in known for p in f) for f in stats[key]["forms"]))
+        if _word_cves[key] > NICKNAME_WORD_MAX_CVES:
+            return False
+        return not written(key, every) or (not written(key, shown) and named_in_original(title, original, key))
 
     def rank(key: str) -> tuple:
         return stats[key]["owners"], -_word_cves[key], len(key), key

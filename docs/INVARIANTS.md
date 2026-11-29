@@ -408,6 +408,7 @@ PoC 가 레코드 마지막 갱신 뒤에 생겼다. 색인에 새로 들어오�
 | 판정 때 PoC 가 없던 행(`has_poc` 거짓)에는 PoC 수와 PoC 저장소 이름에서 온 별칭을 싣지 않는다 | 상세의 'PoC-in-GitHub 없음'과 어긋난다(실측 2026-11-19: 197행이 판정 뒤에 PoC 가 생겼다 — 1번 PoC 소스 대조가 새로 들어온 CVE 를 다시 판정한다) |
 | **숫자 없는 별칭**(Zerologon · PrintNightmare · Rapid Reset 등)은 숫자 꼴 별칭이 없는 행에만 **하나** 싣는다. PoC 저장소 이름을 낱말로 나눠(CVE 번호 · 'exploit · poc · scanner' 같은 흔한 말에서 끊고, 대문자로 이어 쓴 이름은 한 덩어리) 한 CVE 에서 **주인 5명 이상**이 쓰고 색인 전체에서 **3개 CVE 이하**의 저장소 이름에만 나오는 낱말 중 주인이 가장 많은 것 | 화제가 된 이름 대부분은 숫자가 없다(2026-11-29: 숫자 꼴 18행 · 숫자 없는 이름 37행). 흔한 말(check 186개 CVE · shell 106)과 여러 CVE 에 걸친 제품 이름(ubuntu 14)은 CVE 수로 걸러지고, 별칭은 한 CVE 에 몰린다(zerologon · dirtypipe 1개, printnightmare 2개) |
 | 숫자 없는 별칭에서 그 CVE 의 **제목 · 설명 · 제품 이름(원문 · 표에서 자르기 전 제품 포함)에 있는 낱말은 뺀다** — 글의 낱말 안에 든 것('telnet' ⊂ telnetd, 'billing' ⊂ MagnusBilling)과 조각이 모두 글에 있는 이름('DVR Credentials')도 | 빼지 않으면 제품 · 기능 이름이 별칭이 된다 — 2026-11-29 운영 데이터에서 37건(vsftpd · moveit · libssh · hikvision · fortiweb …). 화면 제목에 이미 이름이 있는 CVE(Heartbleed · Dirty COW · Shellshock)도 여기서 빠진다 |
+| 단 **원문에만 있고 원문이 별칭으로 적은 이름**은 화면 글(화면 제목 · 설명)과 제품 이름에 없으면 싣는다 — 'known as · aka · dubbed · nicknamed' 바로 뒤 낱말 1~3개(괄호 안의 aka 는 빼고), 또는 원문 제목 '제품: 이름 - 설명' 의 이름(글자 · 숫자로만 된 한 낱말) | 번역한 화면 글에서 이름이 빠졌다 — CVE-2021-34527 은 원문 설명에 'known as “PrintNightmare”'(같은 이름의 CVE-2021-1675 에는 배지가 붙는다), CVE-2024-6387 은 원문 제목 'Openssh: regresshion - race condition …'. 괄호 안 aka 는 '(aka RTCore64.sys …)' · '(aka php-cgi)' 처럼 파일 · 제품의 다른 이름이고, 'called · named' 는 'a function called foo' 에도 쓴다. 커널 제목 'crypto: algif_aead - …' 의 이름 칸은 코드 이름이다 |
 | 숫자 없는 별칭의 주인은 **로그인의 첫 조각**으로 센다(TAVARDT-Brasil · TAVARDT-Portugal 은 한 주인) | 한 곳이 나라별 계정 11개로 같은 이름('http2-kernel-dos-resilience-checker-xx')을 올려 CVE-2023-44487 에 'Dos Resilience' 가 Rapid Reset(9명)을 이겼다 |
 | 고른 낱말을 쓴 주인의 **절반 이상**이 바로 옆에 같은 낱말을 붙였으면 두 낱말 이름(Looney → Looney Tunables, 5명 중 3명), 바로 뒤에 같은 한 자리 숫자를 붙였으면 숫자까지(CitrixBleed 2 · Drupalgeddon 2). 주인 수가 같으면 덜 흔한 낱말(나온 CVE 가 적은 것), 그다음 긴 것. 표기는 그 CVE 저장소 이름에서 대소문자가 섞인 것 중 가장 많이 쓴 것(없으면 낱말마다 첫 글자만 대문자) | 'Rapid' 보다 'Rapid Reset' 이 이름이다. CitrixBleed 는 2023년 CVE-2023-4966 의 이름이다. 'spectre-attack' 처럼 흔한 말이 붙은 것은 이름이 아니다(attack 은 끊는 말). 같은 5명인 휴대폰 모델 이름(iqooneo, 3개 CVE)보다 cheese(2개 CVE)가 그 CVE 에 몰린 이름이다 |
 | 대시보드 '화제 CVE' 칸은 **공개 90일 이내**(검색어 `published:90d` 와 같은 기준) CVE 를 PoC 저장소가 많은 순으로 8건, 같은 수면 최근 공개 순. 칸 설명에 '화제 정도이며 악용 근거는 아님'을 적는다 | 기간을 두지 않으면 Log4Shell(510개) 같은 옛 CVE 가 늘 맨 위다 |
@@ -432,16 +433,19 @@ PoC 저장소 수별 KEV 비율 (전 연도, PoC 색인 11,818건)
 **4차 별칭 보강 실측 (2026-11-29, 운영 cves.json 21,620행 · PoC 색인 12,524개 CVE)**
 
 ```
-별칭이 붙은 행 16 → 55 (숫자 꼴 18 · 숫자 없는 이름 37). 바뀐 39행은 모두 새로 붙은 것 — 있던 별칭은 그대로
+별칭이 붙은 행 16 → 57 (숫자 꼴 18 · 숫자 없는 이름 39). 바뀐 41행은 모두 새로 붙은 것 — 있던 별칭은 그대로
   숫자 꼴 새로 2: NGINX2Root(CVE-2026-123007 · 15명) · Nfs2Root(CVE-2026-99362 · 3명)
+  원문이 별칭으로 적어 붙은 2: PrintNightmare(CVE-2021-34527) · regreSSHion(CVE-2024-6387) — 원문이 별칭으로 적은
+  낱말(주인 3명 이상)은 7개 CVE 의 8개, 나머지는 화면 제목에 있거나(Heartbleed · Dirty COW · Shellshock)
+  주인 5명이 안 되거나(POODLE 4명 · GHOST 4명) 3개 CVE 넘게 나온다(ghost 9개 · dirty 7개)
 처음 규칙에서 잘못 잡힌 6건 → 규칙을 고침
   Telnet(telnetd) · Billing(MagnusBilling) · DVR Credentials → 글에 있는 낱말로 뺌
   Dos Resilience → 한 주인의 여러 계정 → Rapid Reset   · Spectre Attack → Spectre (attack 은 끊는 말)
   IQOO Neo 9(휴대폰 모델) → Cheese (같은 5명이면 덜 흔한 낱말)
-공개 자료로 이름 확인(2026-11-29 검색): 37건 중 36건이 보도 · 공급사 자료에 그 이름으로 나온다
-  Cheese 는 취약점 별칭이라기보다 공개 PoC 도구 이름(zhuowei/cheese). Nfs2Root 는 공개 자료가 없다(주인 3명)
-글에 있어서 빠진 실제 이름: Heartbleed · Dirty COW · Shellshock(화면 제목에 있다),
-  PrintNightmare(CVE-2021-34527 원문 설명에만) · regreSSHion(CVE-2024-6387 원문 제목에만 — 번역 제목에서 빠졌다)
+공개 자료로 이름 확인(2026-11-29 검색): 처음 39건 중 37건이 보도 · 공급사 자료에 그 이름으로 나온다
+  Cheese 는 취약점 별칭이라기보다 공개 PoC 도구 이름(zhuowei/cheese). Nfs2Root 는 공개 자료가 없다(주인 3명).
+  둘 다 규칙대로 싣기로 했다(2026-11-29)
+글에 있어서 빠지는 실제 이름: Heartbleed · Dirty COW · Shellshock(화면 제목에 있다)
 집계 시간: 낱말 집계 0.2초(export 가 처음 찾을 때 한 번) — 판정 레인은 PoC 색인만 읽고 낱말은 세지 않는다
 ```
 | bulk-lane 이 최상위에서 실패하면 **실패로 끝낸다**(Slack 경고 뒤 다시 던짐). export · 배포는 `if: always()` 라 이어서 돈다 | 예외를 삼키면 실행이 초록으로 끝나 Actions 목록에서 실패가 보이지 않았다 |
@@ -1096,8 +1100,8 @@ TZ=UTC node --test tests/*.test.js                          # 아래 여섯 파�
 | `tests/test_notifier.py` | `notifier.py` — 바깥 글 이스케이프 · section/header 길이 한도 · 쓸 수 있는 첫 참고 링크만 버튼으로 · 4xx 는 재시도하지 않고 429 는 재시도 · 보낼 것이 없으면 요약을 보내지 않음 · '공식 룰 발견'은 탐지 룰만 세고 함께 찾은 nuclei 는 '점검 템플릿 (탐지 룰 아님)'으로 탐지 룰 뒤에 덧붙임 · 즉시 알림 머리글(T0 '🚨 즉시 대응' · T1 '⚠️ 악용 임박') · 묶음 요약의 등급 이름 |
 | `tests/test_record_dates.py` | CVE 레코드 갱신 시각 — `record_time`(UTC 초 단위 · 시간대 없으면 UTC · 소수점 일곱 자리 · 못 읽으면 '') · `parse_record` 의 `record_updated`(출처에 없으면 '') · 상태와 함께 저장 · `event_time`(알림 · 레코드 갱신 중 늦은 것, KST · 없으면 공개일 · 저장 시각은 넣지 않음) · 정비로 다시 저장한 옛 CVE 는 24시간에 안 듦 · 알림 · 레코드 갱신은 듦 · 스키마 5 · `get_ids_missing_state_key`('' 제외 · 최근 저장 순 · 키 이름 검증) · 백필이 `updated_at` 을 바꾸지 않음 · 백필(채움 · 출처에 없음 '' · 못 받은 것은 그대로 · 전량 export 요청 · 시간 예산 · 대상 없음) |
 | `tests/test_tier.py` | `risk.py` · `export_dashboard_data._tier_of` — Metasploit 만이면 T1(즉시 알림) · KEV · VulnCheck · SSVC active 가 있으면 T0 · 이미 알린 행은 다시 알리지 않음 · 근거 순서 · 저장 T0 + 발화 이력 Metasploit → T1 · 관측된 악용은 T0 그대로 · 발화 이력으로 저장 등급을 높이지 않음 · 알린 등급보다 낮추지 않음 · 발화 이력 없는 옛 행 · 알림 트리거가 아닌 키 무시 · 지금 신호가 우선 · 보존 대상 그대로 |
-| `tests/test_signal_snapshot.py` | PoC 색인 — 별칭(주인 3명 이상 · 표기는 색인 전체에서 · 대문자로 이어 붙인 이름 · 페이로드 이름 제외 · nuclei · Metasploit 이름 · …2Root) · 숫자 없는 별칭(흔한 말 끊기 · 두 낱말 · 뒤 숫자 · 한 주인의 여러 계정 · 덜 흔한 낱말 먼저 · 글에 있는 낱말 · 글 낱말 안의 낱말 · 조각이 모두 글에 있는 이름 제외 · 4개 CVE 이상 제외 · 흔한 말이 붙은 두 낱말 제외) · 저장소 수 · 링크 · 공개일 파싱(날짜 없는 제목 · 링크 없는 제목 · 번호가 틀린 제목) · 이번 시(時)에 받은 것만 재사용 · `cache_get(since=)` · PoC 소스 최초 기록 예외(공개 90일 이내 · 날짜 없음 · 추적 안 함만, 최신순으로 여러 회차에 걸쳐, 전부면 기록만) · 다른 소스의 순서 · 재시드가 PoC 스냅샷을 남겨 둠 · `WEAPONIZABLE_CWE` 의 CWE-288 과 메모리 손상 제외 |
-| `tests/test_export_facts.py` 의 `AttentionRefreshTests` | export 의 별칭 · PoC 수 갱신 — 이어받은 행도 지금 색인으로 · 등급은 그대로 · 판정 때 PoC 가 없던 행은 PoC 값을 빼고 · nuclei 이름은 PoC 없이도 · 색인을 못 읽으면 그대로 · 숫자 없는 별칭은 숫자 꼴이 없고 PoC 가 있던 행만 · 화면 글 · 표의 제품 · 원문을 함께 넘김(`MainTests` 는 main 이 원문과 자르기 전 제품을 넘기는지) |
+| `tests/test_signal_snapshot.py` | PoC 색인 — 별칭(주인 3명 이상 · 표기는 색인 전체에서 · 대문자로 이어 붙인 이름 · 페이로드 이름 제외 · nuclei · Metasploit 이름 · …2Root) · 숫자 없는 별칭(흔한 말 끊기 · 두 낱말 · 뒤 숫자 · 한 주인의 여러 계정 · 덜 흔한 낱말 먼저 · 글에 있는 낱말 · 글 낱말 안의 낱말 · 조각이 모두 글에 있는 이름 제외 · 4개 CVE 이상 제외 · 흔한 말이 붙은 두 낱말 제외 · 원문이 별칭으로 적은 이름(known as · aka · 제목 '제품: 이름 -')은 화면 글에 없으면 싣고, 괄호 안 aka · called · 코드 이름 제목은 아님) · 저장소 수 · 링크 · 공개일 파싱(날짜 없는 제목 · 링크 없는 제목 · 번호가 틀린 제목) · 이번 시(時)에 받은 것만 재사용 · `cache_get(since=)` · PoC 소스 최초 기록 예외(공개 90일 이내 · 날짜 없음 · 추적 안 함만, 최신순으로 여러 회차에 걸쳐, 전부면 기록만) · 다른 소스의 순서 · 재시드가 PoC 스냅샷을 남겨 둠 · `WEAPONIZABLE_CWE` 의 CWE-288 과 메모리 손상 제외 |
+| `tests/test_export_facts.py` 의 `AttentionRefreshTests` | export 의 별칭 · PoC 수 갱신 — 이어받은 행도 지금 색인으로 · 등급은 그대로 · 판정 때 PoC 가 없던 행은 PoC 값을 빼고 · nuclei 이름은 PoC 없이도 · 색인을 못 읽으면 그대로 · 숫자 없는 별칭은 숫자 꼴이 없고 PoC 가 있던 행만 · 화면 글과 제품, 원문 제목, 원문 설명을 나눠 넘김(`MainTests` 는 main 이 원문과 자르기 전 제품을 넘기는지) |
 | `tests/dashboard.test.js` 의 별칭 테스트 2개 | 목록 배지(출처 · 다른 이름 · 저장소 수) · 별칭 검색 · `poc:` 검색어 · 상세 배지와 PoC 행 저장소 수 · 화제 CVE 칸(공개 90일 이내 · 많은 순) · 뷰 모델 없이도 배지 · 검색 |
 | `tests/test_store_patch.py` | `TursoStore.patch_states`(메모리 SQLite 로 같은 SQL) — 고친 키만 바뀌고 그 사이의 변경이 남음 · `affected` 를 고치면 벤더 표시 갱신 · 상태 없는 행 · 없는 ID 는 만들지 않음 · 키 이름 검증 · 전량 export 표시 읽기/지우기 · 보존 조회의 offset |
 | `tests/test_translation.py` | 번역 — 실제 `main.translate_tracked` · 메모리 SQLite 의 실제 쿼리 · 가짜 모델로: 서버 오류 · 시간 초과 · 답에서 빠진 항목은 표시 없이 다음 회차에 다시 보냄 · 영어 답은 '시도함'을 적고 같은 규칙이면 다시 안 보냄 · 판 없는 옛 '시도함'은 다시 봄 · CVE 번호뿐인 제목은 설명 · CWE 로(지시문에 '(none)' · 제품 · CWE 이름) · CVE 번호 답은 제목이 아님 · 알림 등급 → 최근 공개 → 번호 순서, 먼저 한 행은 다시 안 보냄 · 유형 없는 제목만 다시 만들고 답에도 유형이 없으면 안 씀 · 유형 있는 '…취약점'은 표시만 · 다시 만들기는 남은 한도 안에서 회차 상한까지 등급 순. 쿼리(우선 대상 · 제외 · 순서 · 꺼내는 키) · 판정(제목 필요 · 유형 없는 제목 · 영어 유형 표현과 제품 이름 가르기 · CWE 이름 · 표가 없으면 번호 · 영향 제품 · 답 → 저장 키) · 지시문 · 번역은 분석 모델을 쓰지 않음 · 깨진 묶음 답(잘림 · 한 항목 깨짐 · 객체만 · 쉼표 빠짐 · 0부터 센 번호 · 감싼 객체 · 번호 없이 하나 빠지면 버림 · 읽을 것이 없으면 (None, 'parse')) · 깨진 답이면 읽은 항목만 쓰고 한 건씩 다시 보내지 않으며 못 읽은 항목은 표시 없이 다음 회차에 한 묶음으로 |

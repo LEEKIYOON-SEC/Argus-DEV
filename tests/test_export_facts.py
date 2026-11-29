@@ -193,12 +193,14 @@ class MainTests(unittest.TestCase):
         self.live_products = {"CVE-2026-0102": [{"vendor": "Acme", "product": f"Part{n}"} for n in range(5)]}
         self._main(({"CVE-2026-0102": {"o": ["ai", "ai"], "t": "Old one (carried)", "d": "Carried original text"}}, "ok"))
         originals = self.attention.call_args.args[1]
-        carried = originals("CVE-2026-0102")
-        for part in ("Old one (carried)", "Carried original text", "Acme Part0", "Acme Part4"):
-            self.assertIn(part, carried, "이어받은 행은 배포본의 원문과 표에서 자르기 전 제품 전부")
-        fresh = originals("CVE-2026-0101")
-        for part in ("Acme Widget RCE", "A remote code execution vulnerability in Acme Widget", "Acme Widget"):
-            self.assertIn(part, fresh, "이번에 바뀐 행은 이번 회차의 원문")
+        products, title, text = originals("CVE-2026-0102")
+        self.assertEqual((title, text), ("Old one (carried)", "Carried original text"), "이어받은 행은 배포본의 원문")
+        for part in ("Acme Part0", "Acme Part4"):
+            self.assertIn(part, products, "표에서 자르기 전 제품 전부")
+        products, title, text = originals("CVE-2026-0101")
+        self.assertEqual(title, "Acme Widget RCE", "이번에 바뀐 행은 이번 회차의 원문")
+        self.assertTrue(text.startswith("A remote code execution vulnerability in Acme Widget"))
+        self.assertIn("Acme Widget", products)
 
     def test_unreadable_product_index_falls_back_to_full_export(self):
         self.live_products = None
@@ -297,7 +299,8 @@ class AttentionRefreshTests(unittest.TestCase):
                 mock.patch.object(es, "poc_count", side_effect=lambda c: counts.get(c, 0)), \
                 mock.patch.object(es, "poc_nicknames", side_effect=lambda c: nicks.get(c, [])), \
                 mock.patch.object(es, "tool_nicknames", side_effect=tool), \
-                mock.patch.object(es, "poc_word_nickname", side_effect=lambda c, text="": words.get(c, "")) as self.word, \
+                mock.patch.object(es, "poc_word_nickname",
+                                  side_effect=lambda c, text="", title="", original="": words.get(c, "")) as self.word, \
                 mock.patch.object(es, "nickname_display", side_effect=lambda k: {"wp2shell": "WP2Shell"}.get(k, "")):
             return ex.refresh_attention(entries, originals)
 
@@ -334,15 +337,18 @@ class AttentionRefreshTests(unittest.TestCase):
                 {"id": "CVE-2026-0002", "has_poc": False},
                 {"id": "CVE-2026-0002", "has_poc": True, "title": "rtmutex 제목", "description": "한국어 설명",
                  "affected": [{"vendor": "Linux", "product": "Kernel"}]}]
-        self.assertEqual(self.run_refresh(rows, originals=lambda c: f"{c} 원문 제목 · 원문 설명 · 표에서 자른 제품"), (3, 1, 1))
+        originals = lambda c: (f"{c} 표에서 자른 제품", f"{c} 원문 제목", f"{c} 원문 설명")  # noqa: E731
+        self.assertEqual(self.run_refresh(rows, originals=originals), (3, 1, 1))
         self.assertEqual(rows[0]["nicknames"], ["Java4Shell"], "숫자 꼴 별칭이 있으면 낱말 별칭은 찾지 않는다")
         self.assertEqual(rows[1]["nicknames"], ["Comment2Shell"])
         self.assertNotIn("nicknames", rows[2], "판정 때 PoC 가 없던 행에는 PoC 저장소 이름에서 온 별칭을 싣지 않는다")
         self.assertEqual(rows[3]["nicknames"], ["GhostLock"])
         self.assertEqual([c.args[0] for c in self.word.call_args_list], ["CVE-2026-0002"], "찾는 것은 마지막 행 하나뿐")
-        text = self.word.call_args.args[1]
-        for part in ("rtmutex 제목", "한국어 설명", "Linux Kernel", "CVE-2026-0002 원문 제목 · 원문 설명 · 표에서 자른 제품"):
-            self.assertIn(part, text, "화면 글 · 표의 제품 · 원문을 모두 넘긴다 — 그 안의 낱말은 별칭이 아니다")
+        cve_id, shown, title, original = self.word.call_args.args
+        for part in ("rtmutex 제목", "한국어 설명", "Linux Kernel", "CVE-2026-0002 표에서 자른 제품"):
+            self.assertIn(part, shown, "화면 글 · 표의 제품 · 자르기 전 제품 — 그 안의 낱말은 별칭이 아니다")
+        self.assertEqual((title, original), ("CVE-2026-0002 원문 제목", "CVE-2026-0002 원문 설명"),
+                         "원문은 따로 — 원문이 별칭으로 적은 이름은 화면 글에 없으면 쓴다")
 
 
 class EpssRefreshTests(unittest.TestCase):
