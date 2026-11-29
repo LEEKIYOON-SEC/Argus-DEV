@@ -220,7 +220,8 @@
     return { state, counts, reasons: state === 'yes' ? [] : reasons, releases };
   }
 
-  // 목록·검색·통계용 판정. deps: { packages, lifecycle, products, today, affectedCount }
+  // 목록·검색·통계용 판정. deps: { packages, lifecycle, products, today, affectedCount, patch }
+  // patch: 목록용 패키지 파일(버전 없이 이름만)을 쓸 때 build_context.js 가 미리 센 '고친 버전 있음' 판정 — 없으면 packages 로 센다.
   function signals(cve, deps) {
     const d = deps || {};
     const f = scoreFacts(cve);
@@ -235,7 +236,7 @@
       AUTOMATABLE: auto === 'yes' ? 'yes' : auto === 'no' ? 'no' : 'unknown',
       RANSOMWARE: cve.is_kev_ransomware ? 'yes' : 'unknown',
       EOL_AFFECTED: lcf.state,
-      PATCH_AVAILABLE: patchState(d.packages),
+      PATCH_AVAILABLE: d.patch || patchState(d.packages),
       PUBLIC_DETECTION: detectionState(cve),
       HIGH_EPSS: epssHigh(cve),
       CRITICAL_CVSS: f.cvss === null ? 'unknown' : t(f.cvss >= CVSS_CRITICAL),
@@ -890,6 +891,44 @@
     return ['cves', 'products', 'packages', 'lifecycle', 'aliases'].every(k => (a[k] || null) === (b[k] || null));
   }
 
+  /* ---------- 목록 파일 · 상세 조각 — 화면이 받는 양을 줄인다(build_context.js 가 만들고 화면이 읽는다) ---------- */
+
+  // 상세에서만 쓰는 필드 — 목록 파일(cves-list.json)에서 빼고 상세 조각(detail/NNN.json)에만 싣는다.
+  // 실측 2026-11-29: cves.json 65.8MB 중 analysis 34% · rules 11% · references 8% — 목록 · 검색 · 필터 · 대시보드는 읽지 않는다.
+  // 룰은 출처 화면의 '룰이 온 곳' 건수만 목록에서 쓰므로 rule_sources(ruleSourcesOf)로 줄여 싣는다.
+  const DETAIL_ONLY = ['analysis', 'rules', 'references', 'poc_urls', 'metasploit_modules', '_nuclei_url', '_exploit_db_url',
+                       'cvss_vector', 'ai_detail', 'ai_url', 'triggers', 'alerted', 'updated', 'nuclei_severity'];
+  // 조각 수 — 조각 하나는 CVE 40여 건(압축 50KB 안팎). 바꾸면 화면과 CI 가 이 값 하나를 같이 쓴다.
+  const DETAIL_SHARDS = 512;
+
+  function detailShardOf(id) {
+    return parseInt(hashString(String(id || '').toUpperCase()), 16) % DETAIL_SHARDS;
+  }
+
+  function detailShardFile(n) {
+    return `detail/${String(n).padStart(3, '0')}.json`;
+  }
+
+  // 룰이 온 곳(sigma · splunk · yara · et-open · snort-community …) — 출처 화면 건수용.
+  function ruleSourcesOf(cve) {
+    const r = (cve && cve.rules) || {};
+    const seen = new Set(['sigma', 'splunk', 'yara'].filter(k => r[k]));
+    for (const n of r.network || []) {
+      const s = ruleSource(n);
+      if (s) seen.add(s);
+    }
+    return [...seen];
+  }
+
+  // 목록 행 — 상세 전용 필드를 뺀다. 룰이 있으면 온 곳만 남긴다.
+  function listRowOf(cve) {
+    const out = {};
+    for (const [k, v] of Object.entries(cve || {})) if (!DETAIL_ONLY.includes(k)) out[k] = v;
+    const sources = ruleSourcesOf(cve);
+    if (sources.length) out.rule_sources = sources;
+    return out;
+  }
+
   return {
     EPSS_P_HIGH, EPSS_SCORE_HIGH, CVSS_CRITICAL, URL, ENGINES, ENGINE_ORDER, RULE_FAMILIES, engineInfo, RULE_LICENSE, ruleSource, ruleTerms,
     ET_FILES, ruleSid, ruleLink,
@@ -901,5 +940,6 @@
     stateQuery, correlationQuery, parseRelease,
     MATRIX, yesQuery, trendDays, SEVERITIES, aggregate, aggregateItem, RECENT_SIGNALS, recentOf,
     qualityChecks, hashString, fingerprint, sameFingerprint,
+    DETAIL_ONLY, DETAIL_SHARDS, detailShardOf, detailShardFile, ruleSourcesOf, listRowOf,
   };
 });

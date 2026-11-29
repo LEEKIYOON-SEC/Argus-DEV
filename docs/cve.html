@@ -190,9 +190,11 @@
           <summary>내보내기</summary>
           <div class="menu-list">
             <button type="button" class="export-btn" onclick="exportData('csv')" title="지금 목록을 CSV로 저장">CSV</button>
-            <button type="button" class="export-btn" onclick="exportData('json')" title="지금 목록을 JSON으로 저장">JSON</button>
+            <button type="button" class="export-btn" onclick="exportData('json')" title="지금 목록을 JSON으로 저장 — 목록 칸만(AI 분석 · 탐지 룰 · 참고 링크는 빠짐)">JSON</button>
             <button type="button" class="export-btn" onclick="exportData('stix')" title="지금 목록을 STIX 2.1로 저장">STIX 2.1</button>
             <button type="button" class="export-btn" onclick="exportHighRiskByMonth()" title="선택한 기간의 Critical · High만 CSV로 저장">고위험만 CSV</button>
+            <p class="menu-note">JSON은 목록 칸만 담습니다. AI 분석 · 탐지 룰 · 참고 링크까지 전체가 필요하면
+              <a href="data/cves.json" download>data/cves.json</a>(전체 CVE, 큰 파일)을 받으세요.</p>
           </div>
         </details>
         <button type="button" class="help-btn" aria-expanded="false" aria-controls="list-help">설명</button>

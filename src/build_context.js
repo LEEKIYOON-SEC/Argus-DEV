@@ -4,6 +4,7 @@
 // 판정 규칙은 브라우저와 같은 docs/js/context.js · lifecycle.js 를 그대로 쓴다(다시 구현하지 않는다).
 // 담는 것: CVE별 수명주기 매핑(비싼 조인) · 기준일 통계 · 입력 지문 · 데이터 품질 점검.
 // CVE별 신호는 담지 않는다 — cves.json 필드에서 브라우저가 바로 계산하므로 중복만 늘어난다.
+// 화면용 파일도 만든다 — 목록 파일(cves-list.json) · 목록용 패키지(cve-packages-list.json) · 상세 조각(detail/NNN.json).
 const fs = require('fs');
 const path = require('path');
 
@@ -216,6 +217,106 @@ function build(inputs, now) {
   };
 }
 
+/* ---------- 화면용 파일 — 목록 파일 · 목록용 패키지 · 상세 조각 (휴대폰에서 받는 양을 줄인다) ----------
+ * 실측 2026-11-29(휴대폰 조건: Pixel 5 · CPU 4배 느리게 · 4G): 목록 21~23초 · 14.7MB, 알림 링크로 연 상세 20.5초 · 17.7MB.
+ * cves.json(전체)은 그대로 둔다 — export 증분 병합 · 이 스크립트 · 다른 쓰임이 읽는다. 화면만 아래 파일을 먼저 쓰고,
+ * 없거나 형식이 다르면 예전처럼 전체 파일을 받는다.
+ */
+const PAGES_SCHEMA = 1;
+const LIST_FILE = 'cves-list.json';
+const PACKAGES_LIST_FILE = 'cve-packages-list.json';
+
+// 목록용 패키지 — 이름만(검색 · 목록 표시 · 데이터 지문의 항목 수가 전체와 같게) + 고친 버전이 있는 CVE.
+// 배포판 버전 목록(전체 38.8MB 의 대부분)은 상세 조각에만 싣는다.
+function packagesList(packages) {
+  if (!packages || !packages.packages) return null;
+  const out = Object.fromEntries(Object.entries(packages).filter(([k]) => k !== 'packages'));
+  const lite = {};
+  const fixed = [];
+  for (const [id, m] of Object.entries(packages.packages)) {
+    lite[id] = Object.fromEntries(Object.keys(m || {}).map(name => [name, {}]));
+    if (CTX.hasFix(m)) fixed.push(id);
+  }
+  return Object.assign(out, { lite: PAGES_SCHEMA, packages: lite, fixed });
+}
+
+// CVE 하나의 출처 공개일 — 조치 문구는 번호 대신 글로(조각마다 사전을 싣지 않게).
+function evidenceEntry(evidence, id) {
+  if (!evidence || evidence.schema !== 1) return null;
+  const out = {};
+  const kev = (evidence.kev || {})[id];
+  if (kev) out.kev = [kev[0], kev[1], Number.isInteger(kev[2]) ? (evidence.actions || [])[kev[2]] || '' : '', kev[3], kev[4]];
+  if ((evidence.edb || {})[id]) out.edb = evidence.edb[id];
+  if ((evidence.msf || {})[id]) out.msf = evidence.msf[id];
+  return Object.keys(out).length ? out : null;
+}
+
+// 상세 조각 — CVE 번호의 해시로 나눈다(CTX.detailShardOf, 화면과 같은 함수). 조각에는 상세를 그리는 데 드는 것을 다 싣는다:
+// 전체 행(자르기 전 영향 제품 포함) · 패키지 버전 · 원문 · 출처 공개일. 알림 링크는 이 조각 하나로 상세를 그린다.
+function buildPages(inputs, now) {
+  const { cves, stats, products, packages, facts, evidence } = inputs;
+  const affectedOf = productDecoder(products);
+  const pk = (packages && packages.packages) || {};
+  const ff = (facts && facts.schema === 1 && facts.facts) || {};
+  const statsAt = (stats && stats.generated_at) || '';
+  const head = {
+    schema: PAGES_SCHEMA, generator: 'src/build_context.js', generated_at: now.toISOString(), stats_at: statsAt,
+    facts_at: (facts && facts.generated_at) || null,
+    evidence_at: (evidence && evidence.generated_at) || null,
+    evidence_sources: (evidence && evidence.sources) || null,
+  };
+  const shards = Array.from({ length: CTX.DETAIL_SHARDS }, (_, n) => Object.assign({ shard: n }, head, { cves: {} }));
+  for (const cve of cves) {
+    const id = String(cve.id || '').toUpperCase();
+    if (!id) continue;
+    const entry = { row: Object.assign({}, cve, { affected: affectedOf(cve) }) };
+    if (pk[id]) entry.packages = pk[id];
+    if (ff[id]) entry.facts = ff[id];
+    const ev = evidenceEntry(evidence, id);
+    if (ev) entry.evidence = ev;
+    shards[CTX.detailShardOf(id)].cves[id] = entry;
+  }
+  return {
+    list: { schema: PAGES_SCHEMA, generator: 'src/build_context.js', generated_at: now.toISOString(), stats_at: statsAt,
+            shards: CTX.DETAIL_SHARDS, rows: cves.map(CTX.listRowOf) },
+    packages: packagesList(packages),
+    shards,
+  };
+}
+
+// 쓰는 순서: 조각(임시 폴더에 다 쓴 뒤 바꿔 끼움) → 목록용 패키지 → 목록 파일. 화면은 목록 파일이 있을 때만 조각을 찾으므로
+// 목록 파일을 맨 마지막에 쓰고, 도중에 실패하면 목록 파일을 지워 예전처럼 전체 파일로 동작하게 한다.
+function writePages(dataDir, pages) {
+  const listPath = path.join(dataDir, LIST_FILE);
+  const pkgPath = path.join(dataDir, PACKAGES_LIST_FILE);
+  const dir = path.join(dataDir, 'detail');
+  const tmp = `${dir}.tmp`;
+  const old = `${dir}.old`;
+  try {
+    for (const p of [listPath, pkgPath]) if (fs.existsSync(p)) fs.unlinkSync(p);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    let bytes = 0;
+    for (const s of pages.shards) {
+      const text = JSON.stringify(s);
+      bytes += Buffer.byteLength(text);
+      fs.writeFileSync(path.join(tmp, path.basename(CTX.detailShardFile(s.shard))), text);
+    }
+    fs.rmSync(old, { recursive: true, force: true });
+    if (fs.existsSync(dir)) fs.renameSync(dir, old);
+    fs.renameSync(tmp, dir);
+    fs.rmSync(old, { recursive: true, force: true });
+    if (pages.packages) writeAtomic(pkgPath, JSON.stringify(pages.packages));
+    writeAtomic(listPath, JSON.stringify(pages.list));
+    return { shards: pages.shards.length, shardBytes: bytes, listBytes: fs.statSync(listPath).size,
+             packagesBytes: pages.packages ? fs.statSync(pkgPath).size : 0 };
+  } catch (e) {
+    for (const p of [listPath, pkgPath]) { try { fs.unlinkSync(p); } catch (_) { /* 없음 */ } }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
+}
+
 function parseArgs(argv) {
   const out = { dataDir: path.join(ROOT, 'docs', 'data'), out: null, evidenceOut: null, today: null,
                 cacheDir: process.env.ARGUS_CACHE_DIR || path.join(ROOT, '.cache', 'rulesets') };
@@ -243,6 +344,7 @@ function main(argv) {
     packages: readJson(args.dataDir, 'cve-packages.json', false),
     lifecycle: readJson(args.dataDir, 'lifecycle.json', false),
     aliases: readJson(args.dataDir, 'lifecycle_aliases.json', false),
+    facts: readJson(args.dataDir, 'cve-facts.json', false),
     kevCatalog: readKevCatalog(args.cacheDir),
   };
   if (!Array.isArray(inputs.cves) || !inputs.cves.length) throw new Error('cves.json 이 비었다');
@@ -274,6 +376,18 @@ function main(argv) {
   } else {
     console.log(`  원 출처 캐시(${path.relative(ROOT, args.cacheDir) || args.cacheDir})가 없음 → cve-evidence.json 은 이월본을 그대로 둔다`);
   }
+
+  // 화면용 파일은 맥락 파일과 따로 — 실패해도 맥락 파일은 남기고, 화면은 전체 파일(cves.json)로 동작한다.
+  const pagesStarted = Date.now();
+  try {
+    const w = writePages(args.dataDir, buildPages(inputs, now));
+    const mb = n => (n / 1e6).toFixed(1);
+    console.log(`  화면용 파일: ${LIST_FILE} ${mb(w.listBytes)}MB · ${PACKAGES_LIST_FILE} ${mb(w.packagesBytes)}MB`
+                + ` · 상세 조각 ${w.shards}개 ${mb(w.shardBytes)}MB (${Date.now() - pagesStarted} ms)`);
+  } catch (e) {
+    console.error(`[!] 화면용 파일을 만들지 못함: ${e.message} — 화면은 전체 파일(cves.json)로 동작한다`);
+    return 1;
+  }
   return 0;
 }
 
@@ -298,4 +412,5 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, buildEvidence, parseCsv, productDecoder, readKevCatalog, parseArgs, main };
+module.exports = { build, buildEvidence, parseCsv, productDecoder, readKevCatalog, parseArgs, main,
+                   buildPages, writePages, packagesList, evidenceEntry, LIST_FILE, PACKAGES_LIST_FILE };

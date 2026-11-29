@@ -558,6 +558,8 @@ details.menu[open] > summary { border-color: var(--accent); }
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
 .menu-list .export-btn { height: 34px; padding: 0 10px; border: none; border-radius: 6px; background: none; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
 .menu-list .export-btn:hover { background: var(--surface-3); }
+.menu-list .menu-note { margin: 4px 0 2px; padding: 6px 10px 4px; border-top: 1px solid var(--border); max-width: 260px;
+  color: var(--text-muted); font-size: 12px; line-height: 1.5; }
 
 .filter-bar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
