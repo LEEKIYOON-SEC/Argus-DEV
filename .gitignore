@@ -5,3 +5,4 @@ __pycache__/
 /Argus-README.pdf
 /Argus-Deck.pdf
 docs/data/*.json
+docs/data/detail*/

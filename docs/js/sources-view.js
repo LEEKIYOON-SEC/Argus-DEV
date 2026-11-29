@@ -29,9 +29,8 @@ function ruleSourceCounts() {
   if (!dataReady || !CTX || !CTX.ruleSource) return {};
   const out = { sigma: 0, 'et-open': 0, 'snort-community': 0, splunk: 0, yara: 0 };
   for (const c of allCves) {
-    const r = c.rules || {};
-    const seen = new Set(['sigma', 'splunk', 'yara'].filter(k => r[k]));
-    for (const n of r.network || []) seen.add(CTX.ruleSource(n));
+    // 목록 파일(cves-list.json)은 룰 본문 대신 온 곳만 싣는다(rule_sources) — 전체 파일이면 룰에서 센다. 규칙은 context.js 하나.
+    const seen = new Set(c.rule_sources || (CTX.ruleSourcesOf ? CTX.ruleSourcesOf(c) : []));
     for (const sid of seen) if (sid in out) out[sid] += 1;
   }
   return out;

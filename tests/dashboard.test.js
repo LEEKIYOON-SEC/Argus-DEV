@@ -66,9 +66,31 @@ function semantic(out) {
   return o;
 }
 
+// 의도한 변경(2026-11, 5차 휴대폰 속도) — JSON 내보내기 버튼은 목록 칸만 담는다: 상세 전용 필드를 빼고, 룰은 온 곳만
+// rule_sources 로(목록 파일 cves-list.json 과 같은 꼴). 전체 필드는 data/cves.json 을 안내한다. 변경 전 기준에서 그 필드를 뺀 것과 같아야 한다.
+const DETAIL_FIELDS = ['analysis', 'rules', 'references', 'poc_urls', 'metasploit_modules', '_nuclei_url', '_exploit_db_url',
+                       'cvss_vector', 'ai_detail', 'ai_url', 'triggers', 'alerted', 'updated', 'nuclei_severity'];
+function listJson(exp) {
+  const rows = JSON.parse(exp.content).map(r => {
+    const out = {};
+    for (const [k, v] of Object.entries(r)) if (!DETAIL_FIELDS.includes(k)) out[k] = v;
+    const rules = r.rules || {};
+    const src = ['sigma', 'splunk', 'yara'].filter(k => rules[k])
+      .concat((rules.network || []).map(n => (/community/i.test(n.source || '') ? 'snort-community' : 'et-open')));
+    if (src.length) out.rule_sources = [...new Set(src)];
+    return out;
+  });
+  return Object.assign({}, exp, { content: JSON.stringify(rows, null, 2) });
+}
+const baselineNow = () => {
+  const base = semantic(BASELINE);
+  base.exports.btnJson = listJson(base.exports.btnJson);
+  return base;
+};
+
 test('회귀: 검색·필터·정렬·페이지·통계·필터 목록·CSV/JSON/STIX 가 변경 전과 같다', () => {
   const now = semantic(collect(legacyOrder(dashboard())));
-  const base = semantic(BASELINE);
+  const base = baselineNow();
   for (const section of Object.keys(base)) {
     for (const key of Object.keys(base[section])) {
       assert.deepEqual(now[section][key], base[section][key], `${section}.${key}`);
@@ -77,7 +99,7 @@ test('회귀: 검색·필터·정렬·페이지·통계·필터 목록·CSV/JSON
 });
 
 test('회귀: 수명주기 데이터를 못 받아도 기존 동작이 같다', () => {
-  assert.deepEqual(semantic(collect(legacyOrder(dashboard({ lifecycle: false })))), semantic(BASELINE));
+  assert.deepEqual(semantic(collect(legacyOrder(dashboard({ lifecycle: false })))), baselineNow());
 });
 
 test('회귀: 수명주기·파생 모듈이 없어도 목록·검색·내보내기가 동작한다', () => {
@@ -1356,11 +1378,14 @@ test('별칭 · 화제도 — 목록 배지 · 별칭 검색 · poc: 검색어 �
     Object.assign(by('CVE-2026-0003'), { has_poc: true, poc_urls: ['https://github.com/b/y'], poc_count: 784,
                                           nicknames: ['PHP2Shell', 'HTTP2Shell'], published: '2026-03-01' });
     Object.assign(by('CVE-2026-0005'), { has_poc: true, poc_urls: ['https://github.com/c/z'], poc_count: 7 });
+    Object.assign(by('CVE-2026-0004'), { nicknames: ['CitrixBleed 2'] });
     _haystack.clear();
   })()`);
   // 검색 — 별칭은 CVE 레코드에 없는 이름이라 검색 문구에 따로 넣는다
   assert.deepEqual(search(d, 'java4shell'), [cve(2)]);
   assert.deepEqual(search(d, 'http2shell'), [cve(3)], '다른 이름으로도 찾는다');
+  assert.deepEqual(search(d, 'citrixbleed2'), [cve(4)], '띄어 쓴 별칭은 붙여 쓴 표기로도 찾는다');
+  assert.deepEqual(search(d, 'citrixbleed 2'), [cve(4)], '띄어 쓴 그대로도 찾는다');
   assert.deepEqual(search(d, 'poc:>=50'), [cve(2), cve(3)]);
   assert.deepEqual(search(d, 'poc:>=100'), [cve(3)]);
   // 목록 — 알림 시각 옆 배지, 마우스를 올리면 출처 · 다른 이름 · 저장소 수
