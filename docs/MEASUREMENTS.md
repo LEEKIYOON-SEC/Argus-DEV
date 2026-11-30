@@ -8,6 +8,23 @@
 
 ---
 
+## 2026-11-30 · 7차 조사 — 시험 CSP
+
+```
+①전 코드의 사본에 CSP 를 씌워 실데이터(11-29 18:32 UTC export)로 화면 다섯 개를 열고 버튼을 눌러 봄
+  CSP  default-src 'none'; script-src 'self'; style-src 'self'(엄격) 또는 + 'unsafe-inline'(style 속성 허용);
+       img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'
+  화면은 모두 그려지고 데이터도 받음(같은 사이트 data/ 만 쓴다)
+  막힌 것(열고 누르는 동안) — 페이지 안 스크립트 1~2번 · 인라인 핸들러 70~140번 · 인라인 style 54~108번(엄격일 때만, 허용하면 0)
+  멈춘 버튼 — 영향 제품 순위 · 다음 쪽 · 목록 행 · CSV 내려받기 · 룰 본문 · 수명주기 '더 보기'. 데이터 출처 링크는 페이지를 새로 열어서만 이동
+  addEventListener 로 단 버튼(수명주기 분류 · 제품 칸)은 정상 · CSP 없는 사본(대조군)에서는 같은 검사가 모두 정상
+① 뒤 같은 사본(style 속성 허용 CSP) — 화면 다섯 개 모두 CSP 위반 0, 위 버튼 모두 동작(데이터 출처 링크도 그 자리에서)
+  저장한 테마 · 메뉴 상태는 문서를 읽는 중(본문 스크립트 전)에 이미 적용 · 콘솔 오류 없음
+소스(①전) — 인라인 onclick 16곳(cve.html 8 · 화면 스크립트 8) · 페이지 안 스크립트 1 · style 속성 11곳(색 점 4 · 막대 폭 · 위치 7) · eval 류 · 외부 자원 없음
+  예전 화면 기준값(tests/fixtures/dashboard_baseline.json)에 onclick 31 · style 87
+운영 사이트 응답 머리(이 컨테이너에서 받음) — CSP 없음. GitHub Pages 는 응답 헤더를 정할 수 없어 <meta> 로만 넣을 수 있다
+```
+
 ## 2026-11-30 · 3차 마무리 반영 뒤 하루 번역 (운영 export 대조)
 
 ```
