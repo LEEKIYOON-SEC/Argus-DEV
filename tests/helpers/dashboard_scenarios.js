@@ -4,7 +4,7 @@
 // tests/dashboard.test.js 가 같은 목록을 지금 코드로 돌려 비교한다.
 const { filterIds, RESET } = require('./dashboard_vm');
 
-// 2026-11 필터 정리에서 지운 것(INVARIANTS §6) — 예전 has: 값(msf · rules · patched)과 예전 KPI 신호 버튼(activeFilters.signals).
+// 2026-11-23 필터 정리에서 지운 것(DECISIONS) — 예전 has: 값(msf · rules · patched)과 예전 KPI 신호 버튼(activeFilters.signals).
 // 기준 파일에는 남아 있고, dashboard.test.js 의 semantic() 이 비교에서 빼고 같은 뜻의 새 검색어로 따로 대조한다.
 const SEARCHES = [
   '', 'cvss:>=9', 'cvss:<5', 'cvss:=9.8', 'epss:>=10', 'epss:<1', 'tier:t0', 'tier:t2',

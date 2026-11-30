@@ -1,4 +1,4 @@
-"""소스측 대조 — PoC-in-GitHub 소스(최초 기록 예외 · 최신순) · PoC 색인 날짜 · 이번 시(時) 캐시 · CWE-288 (INVARIANTS §2 · §3)"""
+"""소스측 대조 — PoC-in-GitHub 소스(최초 기록 예외 · 최신순) · PoC 색인 날짜 · 이번 시(時) 캐시 · CWE-288 (INVARIANTS §2 · §3 · §6-3)"""
 import datetime
 import os
 import sys

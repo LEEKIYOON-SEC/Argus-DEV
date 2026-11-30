@@ -1,4 +1,4 @@
-"""fast-lane 워터마크 — 실패 · 시간 부족 · 격리 (INVARIANTS §2)"""
+"""fast-lane 워터마크 — 실패 · 시간 부족 · 격리 (INVARIANTS §1)"""
 import datetime
 import os
 import sys

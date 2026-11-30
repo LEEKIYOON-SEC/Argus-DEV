@@ -10,52 +10,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { loadDashboard, readJson } = require('./helpers/dashboard_vm');
+const { loadDashboard } = require('./helpers/dashboard_vm');
+const { TODAY, NOW, inputs, siteFiles } = require('./helpers/site_files');
 const CTX = require('../docs/js/context.js');
 const { build, buildPages, writePages, productDecoder, LIST_FILE, PACKAGES_LIST_FILE } = require('../src/build_context.js');
 
-const TODAY = '2026-09-27';
-const ALIASES = require('../data/lifecycle_aliases.json');
 const FILES = ['lifecycle.js', 'context.js', 'entities.js', 'cwe-data.js', 'cwe.js', 'viewmodel.js', 'cve-dashboard.js',
                'cve-detail.js', 'dashboard-view.js', 'lifecycle-view.js', 'sources-view.js'].map(f => ({ file: `docs/js/${f}` }));
 const SECS = ['d-threat', 'd-remedy', 'd-product', 'd-lifecycle', 'd-evidence', 'd-tech', 'd-ai'];
-
-function inputs() {
-  return {
-    cves: readJson('dashboard_cves.json'),
-    stats: readJson('dashboard_stats.json'),
-    products: readJson('dashboard_products.json'),
-    packages: readJson('dashboard_packages.json'),
-    lifecycle: readJson('lifecycle_sample.json'),
-    aliases: ALIASES,
-    facts: { schema: 1, generated_at: '2026-09-27T03:10:00+00:00', facts: {
-      'CVE-2026-0002': { o: ['ai', 'ai'], t: 'Fixture original title', d: 'Fixture original description for the record.' },
-    } },
-    evidence: { schema: 1, generated_at: '2026-09-27T03:20:00+00:00',
-      sources: { 'cisa-kev': { fetched_at: '2026-09-27T02:00:00+00:00', catalog_version: '2026.09.27', released: '', entries: 1 } },
-      actions: ['Apply mitigations per vendor instructions.'],
-      kev: { 'CVE-2026-0001': ['2026-09-20', '2026-10-11', 0, [], 'Fixture KEV name'] },
-      edb: { 'CVE-2026-0002': [['50001', '2026-09-10', '2026-09-11', 1, 'webapps', 'php']] }, msf: {} },
-    kevCatalog: null,
-  };
-}
-
-const NOW = new Date(`${TODAY}T12:00:00Z`);
-
-// 배포본 — 주소(쿼리 빼고) → 내용. over 로 파일을 빼거나(undefined) 바꾼다.
-function siteFiles(over = {}) {
-  const inp = inputs();
-  const pages = buildPages(inp, NOW);
-  const files = {
-    'data/stats.json': inp.stats, 'data/cve-context.json': build(inp, NOW), 'data/cves.json': inp.cves,
-    'data/cve-packages.json': inp.packages, 'data/cve-products.json': inp.products, 'data/lifecycle.json': inp.lifecycle,
-    'data/lifecycle_aliases.json': ALIASES, 'data/cve-facts.json': inp.facts, 'data/cve-evidence.json': inp.evidence,
-    [`data/${LIST_FILE}`]: pages.list, [`data/${PACKAGES_LIST_FILE}`]: pages.packages,
-  };
-  for (const s of pages.shards) files[`data/${CTX.detailShardFile(s.shard)}`] = s;
-  for (const [k, v] of Object.entries(over)) { if (v === undefined) delete files[k]; else files[k] = v; }
-  return files;
-}
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 

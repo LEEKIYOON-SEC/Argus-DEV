@@ -37,13 +37,29 @@ from rule_manager import missing as rule_manager_missing
 
 KST = pytz.timezone('Asia/Seoul')
 
-try:
-    gemini_client = genai.Client(
-        api_key=os.environ.get("GEMINI_API_KEY"),
-        http_options=types.HttpOptions(timeout=120_000),
-    )
-except Exception:
-    gemini_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+# Gemini 클라이언트는 처음 쓸 때 만든다(_gemini) — main 을 들여오기만 해서는 만들지 않는다. 검사는 여기에 가짜를 넣는다.
+gemini_client = None
+_GEMINI_LOCK = threading.Lock()
+
+
+def _new_gemini_client():
+    try:
+        return genai.Client(
+            api_key=os.environ.get("GEMINI_API_KEY"),
+            http_options=types.HttpOptions(timeout=120_000),
+        )
+    except Exception:
+        return genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+
+def _gemini():
+    """Gemini 클라이언트 — 처음 부를 때 한 번만 만든다. 번역 묶음이 여러 스레드에서 동시에 부르므로 잠가서 만든다."""
+    global gemini_client
+    if gemini_client is None:
+        with _GEMINI_LOCK:
+            if gemini_client is None:
+                gemini_client = _new_gemini_client()
+    return gemini_client
 
 
 _TOKENS_PER_ITEM = 250
@@ -341,9 +357,11 @@ def _translate_chunk_with(chunk: List[Dict], prompt: str, model: str, limiter_ke
                           max_attempts: int) -> Tuple[Optional[Dict[str, Tuple[str, str]]], str]:
     for attempt in range(1, max_attempts + 1):
         try:
+            # 한도 자리를 잡기 전에 만든다 — 만들다 실패하면(기타 오류) 자리를 쓰지 않고 다음 회차가 다시 보낸다.
+            client = _gemini()
             if not rate_limit_manager.check_and_wait(limiter_key):
                 return None, "skip"
-            response = gemini_client.models.generate_content(
+            response = client.models.generate_content(
                 model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
@@ -417,6 +435,7 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
 
         found_count = 0
         template_only = 0
+        unsent = 0
 
         for record in candidates:
             if deadline_ts is not None and time.time() > deadline_ts:
@@ -447,12 +466,23 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
 
                     full = db.get_cve(cve_id) or {}
                     title_ko = (full.get('last_alert_state') or {}).get('title_ko') or cve_id
-                    notifier.send_official_rule_update(
+                    sent = notifier.send_official_rule_update(
                         cve_id=cve_id,
                         title=title_ko,
                         rules_info=rules,
                         dashboard_url=_cve_url(cve_id),
-                    )
+                    ) is not False
+                    if not sent:
+                        # 즉시 알림과 같다 — 찾은 룰을 저장하면 이 CVE 는 재확인 대상에서 빠져 알림이 다시 나가지 않는다.
+                        # 저장하지 않고 '곧 다시 확인'으로만 남긴다(다음 확인 때 다시 찾아 다시 알린다).
+                        unsent += 1
+                        logger.error(f"{cve_id} 공식 룰 알림 전송 실패 — 찾은 룰을 저장하지 않는다 (다음 확인 때 다시 알린다)")
+                        db.upsert_cve({
+                            "id": cve_id,
+                            "last_rule_check_at": _recheck_soon(),
+                            "updated_at": now_iso
+                        })
+                        continue
 
                     db.upsert_cve({
                         "id": cve_id,
@@ -494,8 +524,9 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
             db, rule_manager.search_public_only, known,
             now=lambda: datetime.datetime.now(KST).isoformat(), soon=_recheck_soon,
             deadline_ts=deadline_ts)
-        logger.info(f"=== 공식 룰 재발견 체크 완료 (탐지 룰 발견: {found_count}건 · nuclei 템플릿만: {template_only}건 · "
-                    f"스냅샷 갱신: {refreshed}건) ===")
+        logger.info(f"=== 공식 룰 재발견 체크 완료 (탐지 룰 발견: {found_count}건"
+                    + (f"(알림 실패 — 다시 확인 {unsent}건)" if unsent else "")
+                    + f" · nuclei 템플릿만: {template_only}건 · 스냅샷 갱신: {refreshed}건) ===")
 
     except Exception as e:
         logger.error(f"공식 룰 체크 프로세스 실패: {e}")

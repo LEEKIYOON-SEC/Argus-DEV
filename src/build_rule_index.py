@@ -30,7 +30,7 @@ ALL_ENGINES = frozenset(("sigma", "nuclei", "splunk", "yara", "snort2", "snort3"
 MAX_PER_ENGINE = 3
 
 # 룰마다 CVE 를 적는 방식이 다르다 — 'CVE-2026-1' 문자열만 찾으면 메시지에 번호가 없는 룰을 통째로 놓친다
-# (INVARIANTS §6: Snort 3 Community 는 1,031건 중 17건만 잡혔다).
+# (MEASUREMENTS 2026-10-22: Snort 3 Community 는 1,031건 중 17건만 잡혔다).
 _REF_CVE = re.compile(r'reference\s*:\s*cve\s*,\s*(?:CVE-)?(\d{4}-\d{4,})', re.IGNORECASE)  # Snort · Suricata
 _TAG_CVE = re.compile(r'\bcve\.(\d{4}-\d{4,})\b', re.IGNORECASE)  # Sigma 태그 cve.2021-44228
 _NAME_CVE = re.compile(r'CVE_(\d{4})_(\d{4,})', re.IGNORECASE)  # YARA 룰 이름 EXPL_Log4j_CVE_2021_44228
@@ -251,7 +251,7 @@ def collect_network(index: Dict[str, List[Dict]]) -> Set[str]:
         n = skipped = 0
         for line in content.splitlines():
             stripped = line.strip()
-            # 주석 처리된 룰은 제조사가 기본으로 꺼 둔 룰이다 — 싣지 않는다(INVARIANTS §6).
+            # 주석 처리된 룰은 제조사가 기본으로 꺼 둔 룰이다 — 싣지 않는다(INVARIANTS §6-2).
             if not stripped or stripped.startswith("#") or "alert" not in stripped:
                 continue
             # ET Open 배포본은 SID 범위마다 라이선스가 다르다 — BSD 범위 밖(GPLv2 · ET Pro)은 싣지 않는다.

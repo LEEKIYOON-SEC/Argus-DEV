@@ -1,4 +1,4 @@
-"""번역 — 실패는 표시하지 않는다 · 우선 순서 · 제목 규칙 · '제품 이름 + 취약점' 다시 만들기 (INVARIANTS '3차 개선')"""
+"""번역 — 실패는 표시하지 않는다 · 우선 순서 · 제목 규칙 · '제품 이름 + 취약점' 다시 만들기 (INVARIANTS §6-4 · DECISIONS 2026-11-25 '3차 개선')"""
 import datetime
 import json
 import os
