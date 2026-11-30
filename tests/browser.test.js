@@ -158,17 +158,24 @@ async function scanInPage() {
   return out;
 }
 
-const READY = "typeof dataReady !== 'undefined' && dataReady === true";
-const detailDone = id => `(() => { const m = document.getElementById('modal-id'); const b = document.getElementById('modal-body');
-  return !!m && m.textContent === ${JSON.stringify(id)} && !!b && b.textContent.length > 200 && !/불러오는 중|받는 중/.test(b.textContent)
-    && typeof detailFiles === 'object' && detailFiles.facts !== undefined && detailFiles.evidence !== undefined; })()`;
+// 화면 준비 조건 — [화면 안에서 돌 함수, 넘길 값]. 문자열로 넘기면 CSP(eval 금지)에 막히므로 함수로 둔다(settle · until 이 쓴다).
+const READY = [() => typeof dataReady !== 'undefined' && dataReady === true];
+const ROWS_READY = [() => typeof dataReady !== 'undefined' && dataReady === true && document.querySelectorAll('#cve-table-body tr[data-id]').length > 0];
+const detailDone = id => [cid => {
+  const m = document.getElementById('modal-id'); const b = document.getElementById('modal-body');
+  return !!m && m.textContent === cid && !!b && b.textContent.length > 200 && !/불러오는 중|받는 중/.test(b.textContent)
+    && typeof detailFiles === 'object' && detailFiles.facts !== undefined && detailFiles.evidence !== undefined;
+}, id];
 
 async function openPage(browser, base, width, url, expectMissing = [], opts = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...opts });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', e => problems.push(`스크립트 오류: ${String(e).slice(0, 200)}`));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`콘솔 오류: ${m.text().slice(0, 200)}`); });
+  page.on('console', m => {
+    if (m.type() !== 'error' || /Failed to load resource/.test(m.text())) return;
+    problems.push(`${/Content Security Policy/.test(m.text()) ? 'CSP 위반' : '콘솔 오류'}: ${m.text().slice(0, 200)}`);
+  });
   page.on('requestfailed', r => problems.push(`요청 실패: ${r.url()} ${(r.failure() || {}).errorText || ''}`));
   page.on('response', r => {
     const rel = r.url().replace(base, '').split('?')[0];
@@ -179,8 +186,8 @@ async function openPage(browser, base, width, url, expectMissing = [], opts = {}
 }
 
 // 준비 조건 뒤에도 나중에 받는 파일(수명주기 전체 목록 등)이 있어 요청이 멎을 때까지 기다린다.
-async function settle(page, ready) {
-  await page.waitForFunction(ready, null, { timeout: 60000, polling: 50 });
+async function settle(page, [fn, arg]) {
+  if (!(await until(page, fn, arg, 60000))) throw new Error('화면 준비 조건을 60초 안에 채우지 못함');
   await page.waitForLoadState('networkidle', { timeout: 60000 });
   await page.waitForTimeout(150);
 }
@@ -221,7 +228,7 @@ async function checkViews(browser, base, width, detailIds, mode) {
 async function rowClick(browser, base, width, id, expectMissing = []) {
   const s = await openPage(browser, base, width, 'cve.html?view=cves', expectMissing);
   try {
-    await settle(s.page, `${READY} && document.querySelectorAll('#cve-table-body tr[data-id]').length > 0`);
+    await settle(s.page, ROWS_READY);
     // 그 CVE 만 남겨 첫 쪽에 오게 한다(검색창 미리보기는 띄우지 않는다 — 행을 가린다).
     await s.page.evaluate(q => { activeFilters.search = q; applyFilters(); }, id);
     await s.page.locator(`#cve-table-body tr[data-id="${id}"]`).first().click();
@@ -375,6 +382,36 @@ test('브라우저 화면 — 휴대폰 폭 가로 넘침 · 상세 열림 · �
     });
     await t.test('누르면 하는 일(data-action) — 버튼 · 링크 · 행을 실제로 눌러 본다', async () => {
       assert.deepEqual(await actionChecks(browser, rows), []);
+    });
+    // 위 검사들의 'CSP 위반 없음'이 뜻이 있으려면 CSP 가 실제로 걸려 있어야 한다 — 페이지 안 스크립트를 넣어 막히는지 본다.
+    await t.test('CSP 가 실제로 걸려 있다 — 페이지 안 스크립트를 넣으면 막히고 위반이 남는다', async () => {
+      const s = await openPage(browser, rows, 1280, 'cve.html', [], { isMobile: false, hasTouch: false });
+      try {
+        await settle(s.page, READY);
+        const ran = await s.page.evaluate(() => {
+          const el = document.createElement('script');
+          el.textContent = 'window.__inline = 1';
+          document.head.appendChild(el);
+          return window.__inline === 1;
+        });
+        await s.page.waitForTimeout(200);
+        assert.equal(ran, false, '페이지 안 스크립트가 돌았다 — CSP 가 없다');
+        assert.ok(s.problems.some(p => p.startsWith('CSP 위반')), '막았다는 위반 기록이 콘솔에 남는다');
+      } finally {
+        await s.context.close();
+      }
+    });
+    await t.test('index.html — CSP 아래에서 대시보드로 넘어가고 위반 · 오류가 없다', async () => {
+      const s = await openPage(browser, rows, 1280, 'index.html', [], { isMobile: false, hasTouch: false });
+      try {
+        const moved = await until(s.page, () => /\/cve\.html$/.test(location.pathname) && typeof dataReady !== 'undefined' && dataReady === true,
+                                  undefined, 60000);
+        assert.ok(moved, 'cve.html 로 넘어가 그려진다');
+        await s.page.waitForLoadState('networkidle', { timeout: 60000 });
+        assert.deepEqual(s.problems, []);
+      } finally {
+        await s.context.close();
+      }
     });
   } finally {
     await browser.close();

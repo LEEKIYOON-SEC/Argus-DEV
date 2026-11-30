@@ -2,6 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <!-- CSP — 스크립트는 이 사이트 파일만(페이지 안 스크립트 · 인라인 핸들러 · eval 불가), 연결 · 이미지도 이 사이트만. style 속성만 허용한다.
+       GitHub Pages 는 응답 헤더를 정할 수 없어 여기 둔다. 다른 것보다 먼저 와야 한다(INVARIANTS §6-6). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Argus · CVE 위협 인텔리전스</title>
   <meta name="description" content="CVE별로 악용 여부, 공개 익스플로잇, 영향 제품과 지원 상태, 조치 방법, 탐지 룰을 출처와 함께 보여 주는 위협 인텔리전스 대시보드입니다.">

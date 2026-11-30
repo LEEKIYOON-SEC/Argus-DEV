@@ -219,3 +219,21 @@ test('페이지 안 스크립트 · 인라인 이벤트 핸들러가 없고, 쓰
   const d = loadDashboard([{ file: 'docs/js/cve-dashboard.js' }]);
   assert.deepEqual([...used].sort(), JSON.parse(d.run('JSON.stringify([...ACTIONS.keys()].sort())')), 'HTML 의 data-action 과 처리표가 서로 맞다');
 });
+
+// CSP — 두 페이지 머리에서 charset 바로 다음(스크립트 · 스타일보다 먼저). GitHub Pages 는 응답 헤더를 정할 수 없어 <meta> 로 둔다.
+// 정책을 넓히면 막던 길이 열리고, 새 코드가 정책에 걸리면 그 기능이 운영에서 조용히 멈춘다(위반은 브라우저 콘솔에만) — 실제 동작은 browser.test.
+const CSP = {
+  'cve.html': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+  'index.html': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
+};
+test('CSP — 두 페이지 머리 맨 앞에 정한 정책 그대로 (INVARIANTS §6-6)', () => {
+  for (const [rel, pol] of Object.entries(CSP)) {
+    const html = fs.readFileSync(path.join(ROOT, 'docs', rel), 'utf8');
+    const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>')).replace(/<!--[\s\S]*?-->/g, '');
+    const tags = [...head.matchAll(/<(meta|link|script|style|title)\b[^>]*>/gi)].map(m => m[0]);
+    assert.equal(tags[0], '<meta charset="UTF-8">', `${rel}: charset 가 처음`);
+    assert.equal(tags[1], `<meta http-equiv="Content-Security-Policy" content="${pol}">`, `${rel}: 그다음이 CSP`);
+    assert.equal((html.match(/Content-Security-Policy/g) || []).length, 1, `${rel}: CSP 는 하나`);
+    assert.doesNotMatch(pol, /unsafe-eval|script-src[^;]*unsafe-inline|\*/, `${rel}: eval · 페이지 안 스크립트 · 아무 곳이나 허용하지 않는다`);
+  }
+});
