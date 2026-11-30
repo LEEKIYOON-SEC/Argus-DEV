@@ -124,7 +124,7 @@ test('출처 단위 집계 · 동시 발생 · 일별 심각도 · 최근 공개
   assert.equal(st.cooccur['CISA_KEV|PUBLIC_EXPLOIT'], st.correlations.KEV_PUBLIC_EXPLOIT);
   assert.equal(Object.keys(st.cooccur).length, (CTX.MATRIX.length * (CTX.MATRIX.length - 1)) / 2);
   // 일별 — export 의 daily_trend 와 같은 날짜 창(기준 시각의 UTC 날짜까지 30일), 공개일 × 심각도를 직접 센 값과 같다.
-  // (fixture stats.json 의 daily_trend 는 손으로 줄인 값이라 기준으로 쓰지 않는다 — 실데이터 대조는 INVARIANTS §13)
+  // (fixture stats.json 의 daily_trend 는 손으로 줄인 값이라 기준으로 쓰지 않는다 — 실데이터 대조는 MEASUREMENTS 2026-09-27)
   const days = CTX.trendDays(inputs.stats.generated_at, 30);
   assert.equal(st.daily.length, 30);
   assert.equal(st.daily[29].date, inputs.stats.generated_at.slice(0, 10));

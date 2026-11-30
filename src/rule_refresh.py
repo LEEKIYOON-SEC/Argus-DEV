@@ -1,4 +1,4 @@
-"""색인에는 있는데 화면(룰 스냅샷)에 없는 룰 채우기 (INVARIANTS §6).
+"""색인에는 있는데 화면(룰 스냅샷)에 없는 룰 채우기 (INVARIANTS §6-2).
 
 룰 스냅샷은 CVE 를 분석하거나 다시 확인할 때만 만든다. 그래서 주간 색인(build_rule_index)에 새 룰이 들어와도 룰이
 하나라도 있던 CVE 는 그대로였다. 색인이 '룰이 늘어난 CVE' 목록을 적어 넘기던 방식은 매시 실행이 그 목록을 다 보기 전에
@@ -21,7 +21,7 @@ from logger import logger
 
 RULE_KEYS = ("network", "sigma", "yara", "nuclei", "splunk")
 # 탐지 룰 — 로그 · 트래픽 · 파일에서 공격을 찾는 룰. nuclei 는 대상에 요청을 보내 취약한지 확인하는 점검 템플릿이라 넣지 않는다
-# (화면의 PUBLIC_DETECTION 과 같은 기준, INVARIANTS §6 '필터 정리'). 알림 · 주간 보고가 쓴다. DB 의 has_official_rules 는
+# (화면의 PUBLIC_DETECTION 과 같은 기준, DECISIONS 2026-11-23 '필터 정리'). 알림 · 주간 보고가 쓴다. DB 의 has_official_rules 는
 # 예전처럼 룰 색인에서 무엇이든(nuclei 포함) 찾았다는 뜻이고, 이 구분은 저장된 스냅샷으로 한다(DB 를 고치지 않는다).
 DETECTION_KEYS = ("network", "sigma", "yara", "splunk")
 CHECK_KEYS = ("nuclei",)

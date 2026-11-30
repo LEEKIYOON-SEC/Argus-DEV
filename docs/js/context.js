@@ -90,7 +90,7 @@
   ];
   const SIGNAL = Object.fromEntries(SIGNALS.map(s => [s.code, s]));
   const SIGNAL_BY_KEY = Object.fromEntries(SIGNALS.map(s => [s.key, s.code]));
-  // 같은 신호의 다른 이름. 예전 값(patched · rules)은 2026-11 필터 정리에서 지웠다(INVARIANTS §6).
+  // 같은 신호의 다른 이름. 예전 값(patched · rules)은 2026-11-23 필터 정리에서 지웠다(DECISIONS).
   Object.assign(SIGNAL_BY_KEY, { exploited: 'EXPLOITATION_CONFIRMED', automatable: 'AUTOMATABLE' });
 
   // 신호 조합 — 두 신호가 모두 yes 일 때만 만든다. '!' 는 명시적 no (unknown 은 해당 없음).

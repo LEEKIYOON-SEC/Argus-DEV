@@ -1,4 +1,4 @@
-"""CVE 레코드 갱신 시각 — 수집(record_updated) · 저장 · 화면 시각(date) · 기존 행 백필 (INVARIANTS §6 '2차 개선')"""
+"""CVE 레코드 갱신 시각 — 수집(record_updated) · 저장 · 화면 시각(date) · 기존 행 백필 (DECISIONS 2026-11-24 '2차 개선')"""
 import datetime as dt
 import os
 import sqlite3

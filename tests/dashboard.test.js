@@ -34,10 +34,10 @@ const unesc = t => String(t).replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace
 // 변경 전(0f68020) 기준과 의미로 비교한다 — 목록·상세는 새 화면이라 HTML 대신 행 ID 순서·ID·제목만.
 // has:nuclei · has:edb · has:ransom · has:foo 는 기존 버그(전부 통과)를 고쳤으므로 아래에서 따로 확인한다.
 const FIXED_BUGS = ['has:nuclei', 'has:edb', 'has:ransom', 'has:foo'];
-// 의도한 변경 — 대시보드 KPI 정의(INVARIANTS §6): CISA KEV 는 is_kev 만, 무기화 = Metasploit ∪ Exploit-DB(nuclei 제외),
+// 의도한 변경 — 대시보드 KPI 정의(INVARIANTS §6-5): CISA KEV 는 is_kev 만, 무기화 = Metasploit ∪ Exploit-DB(nuclei 제외),
 // 24시간 칸 설명은 '신규'가 아니라 '알림·갱신'. 새 값은 아래 'KPI' 테스트가 확인한다. 예전 묶음(KPI_TILES)은 그대로 비교한다.
 const CHANGED_KPI = ['stat-kev', 'stat-weapon', 'stat-24h-sub'];
-// 2026-11 필터 정리(INVARIANTS §6)에서 지운 것 — 예전 has: 값(msf · rules · patched)과 예전 KPI 신호 버튼(activeFilters.signals ·
+// 2026-11-23 필터 정리(DECISIONS)에서 지운 것 — 예전 has: 값(msf · rules · patched)과 예전 KPI 신호 버튼(activeFilters.signals ·
 // KPI_TILES). 같은 뜻의 새 검색어가 있는 것은 아래 '필터 정리' 테스트가 변경 전 값과 대조한다. 조건 줄(ui.chips)은 신호 버튼 대신
 // 검색어 has:kev 로 걸어 칩 구성이 달라졌다 — 같은 테스트가 새 칩을 확인한다.
 const REMOVED = {
