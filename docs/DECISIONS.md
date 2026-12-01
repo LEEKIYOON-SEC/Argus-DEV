@@ -43,6 +43,7 @@
 - **영향**: 운영에 들어가는 것은 `src/` 의 config · risk · notifier · pipeline · fast_lane · main · signal_snapshot · state · rule_manager ·
   rule_refresh · build_rule_index · seed_turso · store/base · store/turso_store. Slack 메시지 모양이 바뀐다 — '🛡️ Argus 요약' 이 없어지고
   '📦 Argus 묶음 알림' · '🔄 탐지 룰 갱신'(한 통 · 묶음)이 생긴다. pipeline_state 에 `rule_update_baseline` 키가 생긴다.
+- **반영 뒤 실측**: 실측 기록 2026-12-01 '8차 운영 확인'.
 
 ## 2026-11-30 · 7차 ② — CSP 켜기
 
