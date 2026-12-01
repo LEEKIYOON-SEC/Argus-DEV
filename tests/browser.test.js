@@ -158,17 +158,24 @@ async function scanInPage() {
   return out;
 }
 
-const READY = "typeof dataReady !== 'undefined' && dataReady === true";
-const detailDone = id => `(() => { const m = document.getElementById('modal-id'); const b = document.getElementById('modal-body');
-  return !!m && m.textContent === ${JSON.stringify(id)} && !!b && b.textContent.length > 200 && !/불러오는 중|받는 중/.test(b.textContent)
-    && typeof detailFiles === 'object' && detailFiles.facts !== undefined && detailFiles.evidence !== undefined; })()`;
+// 화면 준비 조건 — [화면 안에서 돌 함수, 넘길 값]. 문자열로 넘기면 CSP(eval 금지)에 막히므로 함수로 둔다(settle · until 이 쓴다).
+const READY = [() => typeof dataReady !== 'undefined' && dataReady === true];
+const ROWS_READY = [() => typeof dataReady !== 'undefined' && dataReady === true && document.querySelectorAll('#cve-table-body tr[data-id]').length > 0];
+const detailDone = id => [cid => {
+  const m = document.getElementById('modal-id'); const b = document.getElementById('modal-body');
+  return !!m && m.textContent === cid && !!b && b.textContent.length > 200 && !/불러오는 중|받는 중/.test(b.textContent)
+    && typeof detailFiles === 'object' && detailFiles.facts !== undefined && detailFiles.evidence !== undefined;
+}, id];
 
-async function openPage(browser, base, width, url, expectMissing = []) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+async function openPage(browser, base, width, url, expectMissing = [], opts = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...opts });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', e => problems.push(`스크립트 오류: ${String(e).slice(0, 200)}`));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`콘솔 오류: ${m.text().slice(0, 200)}`); });
+  page.on('console', m => {
+    if (m.type() !== 'error' || /Failed to load resource/.test(m.text())) return;
+    problems.push(`${/Content Security Policy/.test(m.text()) ? 'CSP 위반' : '콘솔 오류'}: ${m.text().slice(0, 200)}`);
+  });
   page.on('requestfailed', r => problems.push(`요청 실패: ${r.url()} ${(r.failure() || {}).errorText || ''}`));
   page.on('response', r => {
     const rel = r.url().replace(base, '').split('?')[0];
@@ -179,8 +186,8 @@ async function openPage(browser, base, width, url, expectMissing = []) {
 }
 
 // 준비 조건 뒤에도 나중에 받는 파일(수명주기 전체 목록 등)이 있어 요청이 멎을 때까지 기다린다.
-async function settle(page, ready) {
-  await page.waitForFunction(ready, null, { timeout: 60000, polling: 50 });
+async function settle(page, [fn, arg]) {
+  if (!(await until(page, fn, arg, 60000))) throw new Error('화면 준비 조건을 60초 안에 채우지 못함');
   await page.waitForLoadState('networkidle', { timeout: 60000 });
   await page.waitForTimeout(150);
 }
@@ -221,7 +228,7 @@ async function checkViews(browser, base, width, detailIds, mode) {
 async function rowClick(browser, base, width, id, expectMissing = []) {
   const s = await openPage(browser, base, width, 'cve.html?view=cves', expectMissing);
   try {
-    await settle(s.page, `${READY} && document.querySelectorAll('#cve-table-body tr[data-id]').length > 0`);
+    await settle(s.page, ROWS_READY);
     // 그 CVE 만 남겨 첫 쪽에 오게 한다(검색창 미리보기는 띄우지 않는다 — 행을 가린다).
     await s.page.evaluate(q => { activeFilters.search = q; applyFilters(); }, id);
     await s.page.locator(`#cve-table-body tr[data-id="${id}"]`).first().click();
@@ -234,6 +241,102 @@ async function rowClick(browser, base, width, id, expectMissing = []) {
   }
 }
 
+// 쪽 넘김을 보려고 이 검사에서만 행을 더 넣는다(한 쪽 50건). 다른 검사의 기준값과 상관없다.
+function addRows(inp) {
+  addLongCve(inp);
+  const base = inp.cves.find(c => c.id === 'CVE-2026-0002');
+  for (let i = 0; i < 60; i++) inp.cves.push(Object.assign(JSON.parse(JSON.stringify(base)), { id: `CVE-2025-${90000 + i}` }));
+}
+
+// 화면 안 조건을 Node 쪽에서 되풀이해 본다 — 판정을 함수로 넘긴다(문자열 판정은 CSP 의 eval 금지에 걸린다).
+async function until(page, fn, arg, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await page.evaluate(fn, arg).catch(() => false)) return true;
+    if (Date.now() > end) return false;
+    await page.waitForTimeout(100);
+  }
+}
+
+// 누르면 하는 일(data-action) — 인라인 onclick 을 문서 한 곳의 클릭 처리(ACTIONS)로 바꿨다. 실제로 눌러 버튼마다 동작을 본다.
+// 누르기 전에 남긴 표시(window.__probe)로, 페이지를 새로 열지 않고 그 자리에서 바뀌었는지도 본다.
+async function actionChecks(browser, base) {
+  const found = [];
+  const press = async (s, label, sel, done) => {
+    const el = s.page.locator(sel).first();
+    if (!(await el.count())) { found.push(`${label}: ${sel} 가 없음`); return; }
+    const before = await el.evaluate(e => {
+      window.__probe = 1;
+      for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+      e.scrollIntoView({ block: 'center' });
+      return e.textContent;
+    });
+    try { await el.click({ timeout: 5000 }); } catch (e) { found.push(`${label}: 누르지 못함 — ${String(e.message).split('\n')[0]}`); return; }
+    if (!(await until(s.page, done, before))) found.push(`${label}: 동작하지 않음`);
+    else if (!(await s.page.evaluate(() => window.__probe === 1))) found.push(`${label}: 페이지를 새로 열었다`);
+  };
+  const download = async (s, label, sel, name) => {
+    const el = s.page.locator(sel).first();
+    if (!(await el.count())) { found.push(`${label}: ${sel} 가 없음`); return; }
+    await el.evaluate(e => { e.closest('details').open = true; });
+    const [dl] = await Promise.all([s.page.waitForEvent('download', { timeout: 8000 }).catch(() => null),
+                                    el.click({ timeout: 5000 }).catch(e => found.push(`${label}: 누르지 못함 — ${String(e.message).split('\n')[0]}`))]);
+    if (!dl) found.push(`${label}: 내려받지 않음`);
+    else if (!name.test(dl.suggestedFilename())) found.push(`${label}: 파일 이름 ${dl.suggestedFilename()}`);
+  };
+  const views = [
+    ['목록', 'cve.html?view=cves', READY, async s => {
+      await press(s, '다음 쪽', '#next-btn', () => currentPage === 2);
+      await press(s, '이전 쪽', '#prev-btn', () => currentPage === 1);
+      await download(s, '내보내기 CSV', '.export-btn[data-format="csv"]', /^argus-cves-\d{4}-\d{2}-\d{2}\.csv$/);
+      await download(s, '내보내기 JSON', '.export-btn[data-format="json"]', /^argus-cves-\d{4}-\d{2}-\d{2}\.json$/);
+      await download(s, '내보내기 STIX', '.export-btn[data-format="stix"]', /^argus-cves-stix-\d{4}-\d{2}-\d{2}\.json$/);
+      await download(s, '고위험만 CSV', '.export-btn[data-action="export-high"]', /^argus-highrisk-all\.csv$/);
+      await s.page.evaluate(() => { activeFilters.search = 'CVE-2026'; applyFilters(); });
+      await press(s, '조건 칩 지우기', '#active-chips [data-action="clear-filter"]', () => activeFilters.search === '');
+      await press(s, '목록 행', '#cve-table-body tr[data-id]', () => /[?&]cve=/.test(location.search));
+    }],
+    ['상세', 'cve.html?cve=CVE-2026-0001', detailDone('CVE-2026-0001'), async s => {
+      // 룰 목록은 탐지 룰 줄의 '자세히'로 여는 칸 안에 있다.
+      await press(s, '탐지 룰 자세히', 'button.ev-toggle[data-panel="detection"]', () => !document.getElementById('d-panel-detection').hidden);
+      await press(s, '룰 본문', '.rule-body-btn', () => document.querySelector('.rule-body-btn').getAttribute('aria-expanded') === 'true');
+      await press(s, '룰 복사', '.copy-btn', before => document.querySelector('.copy-btn').textContent !== before);
+      await press(s, '상세의 데이터 출처 링크', '#modal-body a[data-action="open-sources"]', () => /[?&]view=sources/.test(location.search));
+    }],
+    ['상세 닫기', 'cve.html?cve=CVE-2026-0001', detailDone('CVE-2026-0001'), async s => {
+      await press(s, '상세 닫기', '#detail-back', () => !/[?&]cve=/.test(location.search));
+    }],
+    ['대시보드', 'cve.html', READY, async s => {
+      // 영향 제품 순위는 접어 둔 칸 안에 있다.
+      await press(s, '영향 제품 순위 펼치기', '.fold-btn[aria-controls="fold-products"]', () => !document.getElementById('fold-products').hidden);
+      await press(s, '영향 제품 순위', '.dist-clickable', () => !!activeFilters.product && currentView === 'cves');
+      await press(s, '하단 데이터 출처 링크', 'footer a[data-action="open-sources"]', () => /[?&]view=sources/.test(location.search));
+    }],
+    ['수명주기', 'cve.html?view=lifecycle', READY, async s => {
+      await s.page.locator('.lc-cat-head').first().click();
+      const picks = s.page.locator('.lc-pick');
+      for (let i = 0; i < await picks.count() && !(await s.page.locator('.lc-detail .lc-toggle').count()); i++) {
+        await picks.nth(i).click();
+      }
+      await press(s, '지난 버전 더 보기', '.lc-detail .lc-toggle', before => {
+        const b = document.querySelector('.lc-detail .lc-toggle');
+        return !!b && b.textContent !== before;
+      });
+    }],
+  ];
+  for (const [label, url, ready, run] of views) {
+    const s = await openPage(browser, base, 1280, url, [], { isMobile: false, hasTouch: false });
+    try {
+      await settle(s.page, ready);
+      await run(s);
+      found.push(...s.problems.map(p => `${label}: ${p}`));
+    } finally {
+      await s.context.close();
+    }
+  }
+  return found;
+}
+
 test('브라우저 화면 — 휴대폰 폭 가로 넘침 · 상세 열림 · 오류 없음', { timeout: 300000 }, async t => {
   const browser = await launch(t);
   if (!browser) return;
@@ -244,8 +347,10 @@ test('브라우저 화면 — 휴대폰 폭 가로 넘침 · 상세 열림 · �
   writeSite(listDir, files);
   writeSite(fullDir, Object.fromEntries(Object.entries(files).filter(([k]) =>
     k !== `data/${LIST_FILE}` && k !== `data/${PACKAGES_LIST_FILE}` && !k.startsWith('data/detail/'))));
-  const servers = [await serve(listDir), await serve(fullDir)];
-  const [list, full] = servers.map(s => `http://127.0.0.1:${s.address().port}`);
+  const rowsDir = path.join(tmp, 'rows');
+  writeSite(rowsDir, siteFiles({}, addRows));
+  const servers = [await serve(listDir), await serve(fullDir), await serve(rowsDir)];
+  const [list, full, rows] = servers.map(s => `http://127.0.0.1:${s.address().port}`);
   try {
     for (const width of WIDTHS) {
       await t.test(`${width}px — 화면 넷과 상세(화면용 파일 있음)`, async () => {
@@ -274,6 +379,39 @@ test('브라우저 화면 — 휴대폰 폭 가로 넘침 · 상세 열림 · �
       const click = await rowClick(browser, full, 393, LONG_ID, missing);
       assert.equal(click.mode, 'full');
       assert.deepEqual([...found, ...click.found], []);
+    });
+    await t.test('누르면 하는 일(data-action) — 버튼 · 링크 · 행을 실제로 눌러 본다', async () => {
+      assert.deepEqual(await actionChecks(browser, rows), []);
+    });
+    // 위 검사들의 'CSP 위반 없음'이 뜻이 있으려면 CSP 가 실제로 걸려 있어야 한다 — 페이지 안 스크립트를 넣어 막히는지 본다.
+    await t.test('CSP 가 실제로 걸려 있다 — 페이지 안 스크립트를 넣으면 막히고 위반이 남는다', async () => {
+      const s = await openPage(browser, rows, 1280, 'cve.html', [], { isMobile: false, hasTouch: false });
+      try {
+        await settle(s.page, READY);
+        const ran = await s.page.evaluate(() => {
+          const el = document.createElement('script');
+          el.textContent = 'window.__inline = 1';
+          document.head.appendChild(el);
+          return window.__inline === 1;
+        });
+        await s.page.waitForTimeout(200);
+        assert.equal(ran, false, '페이지 안 스크립트가 돌았다 — CSP 가 없다');
+        assert.ok(s.problems.some(p => p.startsWith('CSP 위반')), '막았다는 위반 기록이 콘솔에 남는다');
+      } finally {
+        await s.context.close();
+      }
+    });
+    await t.test('index.html — CSP 아래에서 대시보드로 넘어가고 위반 · 오류가 없다', async () => {
+      const s = await openPage(browser, rows, 1280, 'index.html', [], { isMobile: false, hasTouch: false });
+      try {
+        const moved = await until(s.page, () => /\/cve\.html$/.test(location.pathname) && typeof dataReady !== 'undefined' && dataReady === true,
+                                  undefined, 60000);
+        assert.ok(moved, 'cve.html 로 넘어가 그려진다');
+        await s.page.waitForLoadState('networkidle', { timeout: 60000 });
+        assert.deepEqual(s.problems, []);
+      } finally {
+        await s.context.close();
+      }
     });
   } finally {
     await browser.close();

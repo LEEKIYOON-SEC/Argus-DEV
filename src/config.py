@@ -34,6 +34,13 @@ class ArgusConfig:
         ("gemini-3.1-flash-lite", "gemini_31"),
     )
 
+    # Slack 묶음 기준 — 출처 하나에서 한 회차에 새로 생긴 것이 이 건수를 넘거나, 한 회차에 하나씩 보낸 알림이 이 건수에
+    # 닿으면 그다음부터는 CVE 마다 보내지 않고 회차 끝에 한 통으로 묶는다. 탐지 룰 갱신 알림도 같은 기준이다.
+    # KEV 새 등재(risk.KEV_TRIGGERS)는 늘 하나씩 보낸다(DECISIONS 2026-12-01 '8차').
+    ALERTS = {
+        "bundle_over": 10,
+    }
+
     ANALYSIS_PARAMS = {
         "temperature": 0.3,
         "top_p": 0.9,

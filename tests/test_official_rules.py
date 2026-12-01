@@ -100,9 +100,19 @@ class FakeSlack:
     def __init__(self, ok=True):
         self.ok = ok
         self.sent = []
+        self.updates = []
+        self.digests = []
 
     def send_official_rule_update(self, cve_id, title, rules_info, dashboard_url=None):
         self.sent.append({"cve_id": cve_id, "title": title, "rules": rules_info, "url": dashboard_url})
+        return self.ok
+
+    def send_rule_update(self, cve_id, title, changes, dashboard_url=None):
+        self.updates.append({"cve_id": cve_id, "title": title, "texts": [c["text"] for c in changes], "url": dashboard_url})
+        return self.ok
+
+    def send_rule_update_digest(self, items, dashboard_url=None):
+        self.digests.append([i["id"] for i in items])
         return self.ok
 
 
@@ -120,7 +130,8 @@ class OfficialRuleTests(unittest.TestCase):
 
     BUILT = _at(days=-1)
 
-    def run_check(self, db, slack, index, answers=None, built=None, deadline=None, index_ok=True, clock=None):
+    def run_check(self, db, slack, index, answers=None, built=None, deadline=None, index_ok=True, clock=None,
+                  updates_on=False):
         answers = answers if answers is not None else {cve: (rules, True) for cve, rules in index.items()}
 
         class Rules:
@@ -135,6 +146,7 @@ class OfficialRuleTests(unittest.TestCase):
                    mock.patch.object(main, "rule_manager_ids", return_value=list(index)),
                    mock.patch.object(main, "rule_manager_built_at", return_value=built or self.BUILT),
                    mock.patch.object(main, "rule_manager_missing", lambda cve_id, snapshot: snapshot != index.get(cve_id)),
+                   mock.patch.object(main, "_rule_updates_on", return_value=updates_on),
                    mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/Argus"})]
         if clock is not None:
             patches.append(mock.patch.object(main, "time", types.SimpleNamespace(time=clock, sleep=time.sleep)))
@@ -229,11 +241,41 @@ class OfficialRuleTests(unittest.TestCase):
         self.assertEqual([s["cve_id"] for s in slack.sent], ["CVE-2026-0001"])
         self.assertEqual(db.wrote("CVE-2026-0002"), [])  # 쿨다운을 쓰지 않아 다음 실행이 그대로 이어받는다
 
-    def test_cve_that_already_had_detection_rules_is_refreshed_without_an_alert(self):
+    def test_first_index_with_update_alerts_refreshes_without_an_alert(self):
+        # 갱신 알림을 처음 켠 색인까지의 차이는 알림 없이 화면만 맞춘다(main._rule_updates_on)
         db, slack = FakeDB([_row("CVE-2026-0001", snapshot=SIGMA, checked=_at(days=-10))]), FakeSlack()
         self.run_check(db, slack, {"CVE-2026-0001": SIGMA_V2})
-        self.assertEqual(slack.sent, [])
+        self.assertEqual((slack.sent, slack.updates, slack.digests), ([], [], []))
         self.assertEqual(db.rows["CVE-2026-0001"]["rules_snapshot"], SIGMA_V2)
+
+    def test_changed_rule_on_a_cve_with_rules_is_announced_then_saved(self):
+        old = _rules(network=[{"engine": "suricata7", "source": "Suricata 7 ET Open", "url": "",
+                               "code": 'alert http any any -> any any (content:"/a"; sid:2027094; rev:3;)'}])
+        new = _rules(network=[{"engine": "suricata7", "source": "Suricata 7 ET Open", "url": "",
+                               "code": 'alert http any any -> any any (content:"/b"; sid:2027094; rev:4;)'}])
+        db, slack = FakeDB([_row("CVE-2017-6334", snapshot=old, checked=_at(days=-10), title="Netgear RCE")]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2017-6334": new}, updates_on=True)
+        self.assertEqual(slack.sent, [], "'공식 룰 발견'은 탐지 룰이 없던 CVE 에만")
+        self.assertEqual(slack.updates, [{"cve_id": "CVE-2017-6334", "title": "Netgear RCE",
+                                          "texts": ["ET Open SID 2027094 rev 3 → 4 (Suricata 7) — 탐지 조건 바뀜"],
+                                          "url": "https://owner.github.io/Argus/cve.html?cve=CVE-2017-6334"}])
+        self.assertEqual(db.rows["CVE-2017-6334"]["rules_snapshot"], new)
+        self.run_check(db, slack, {"CVE-2017-6334": new}, updates_on=True)
+        self.assertEqual(len(slack.updates), 1, "다음 회차는 다시 알리지 않는다")
+
+    def test_failed_update_alert_keeps_the_old_snapshot(self):
+        old = _rules(sigma={"engine": "sigma", "source": "SigmaHQ", "url": "https://example.invalid/r.yml",
+                            "code": "title: a\ndetection:\n  sel: x\n"})
+        new = _rules(sigma={"engine": "sigma", "source": "SigmaHQ", "url": "https://example.invalid/r.yml",
+                            "code": "title: a\ndetection:\n  sel: y\n"})
+        db = FakeDB([_row("CVE-2026-0001", snapshot=old, checked=_at(days=-10))])
+        self.run_check(db, FakeSlack(ok=False), {"CVE-2026-0001": new}, updates_on=True)
+        self.assertEqual(db.rows["CVE-2026-0001"]["rules_snapshot"], old)
+        self.assertSoon(db.rows["CVE-2026-0001"]["last_rule_check_at"])
+        ok = FakeSlack()
+        self.run_check(db, ok, {"CVE-2026-0001": new}, updates_on=True)
+        self.assertEqual([u["cve_id"] for u in ok.updates], ["CVE-2026-0001"], "다음 확인 때 다시 알린다")
+        self.assertEqual(db.rows["CVE-2026-0001"]["rules_snapshot"], new)
 
     def test_slack_failure_saves_nothing_and_the_next_check_alerts_again(self):
         db = FakeDB([_row("CVE-2026-0001", title="제목")])
@@ -267,6 +309,26 @@ class OfficialRuleTests(unittest.TestCase):
         self.assertEqual(rule_refresh.due(db.get_rule_rows(list(index)), built, missing)[0], [])
         self.assertEqual([r["id"] for r in rule_refresh.due(db.get_rule_rows(list(index)), _at(), missing)[0]],
                          ["CVE-2026-0001"])
+
+
+class RuleUpdatesOnTests(unittest.TestCase):
+    """탐지 룰 갱신 알림은 처음 켠 회차의 색인을 기준으로 기록하고, 그 뒤에 만든 색인부터 켠다"""
+
+    def check(self, built, baseline):
+        written = []
+        with mock.patch.object(main.pstate, "read_rule_update_baseline", return_value=baseline), \
+                mock.patch.object(main.pstate, "write_rule_update_baseline", written.append):
+            return main._rule_updates_on(built), written
+
+    def test_first_run_records_the_index_and_stays_quiet(self):
+        self.assertEqual(self.check("2026-11-29T12:33:25+00:00", ""), (False, ["2026-11-29T12:33:25+00:00"]))
+
+    def test_later_index_turns_alerts_on(self):
+        self.assertEqual(self.check("2026-12-06T03:40:00+00:00", "2026-11-29T12:33:25+00:00"), (True, []))
+        self.assertEqual(self.check("2026-11-29T12:33:25+00:00", "2026-11-29T12:33:25+00:00"), (False, []))
+
+    def test_old_index_without_a_build_time_records_nothing(self):
+        self.assertEqual(self.check("", ""), (False, []))
 
 
 class GeminiClientTests(unittest.TestCase):

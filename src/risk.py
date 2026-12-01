@@ -58,6 +58,11 @@ ALERTING_TRIGGERS: FrozenSet[str] = frozenset(
     t.key for t in _TRIGGERS if t.tier in ALERTING_TIERS
 )
 
+# KEV 새 등재(CISA · VulnCheck) — 이 트리거가 처음 켜진 알림은 묶지 않고 늘 하나씩 보낸다. CVE 가 오래됐어도,
+# 다른 출처의 대량 변경과 같은 회차에 들어와도 같다(DECISIONS 2026-12-01 '8차'). SSVC active 는 지난 5주 알림
+# 164건 모두 KEV 와 함께 켜져 따로 두지 않는다.
+KEV_TRIGGERS: FrozenSet[str] = frozenset({"kev", "kev_ransomware", "vulncheck_kev"})
+
 
 def parse_vector(vector: Optional[str]) -> Dict[str, str]:
     out: Dict[str, str] = {}

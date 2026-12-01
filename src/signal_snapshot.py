@@ -147,6 +147,13 @@ class Diff:
     source: Source
     added: List[str]
     known: Set[str] = field(default_factory=set)
+    # 상한(cap)을 적용하기 전, 이번에 새로 생긴 전체 건수 — 묶음 기준을 넘으면 이 출처의 알림은 회차 끝에 한 통으로 묶는다.
+    pending: int = 0
+
+
+    def bulk(self, over: int) -> bool:
+        """출처 쪽이 한꺼번에 바뀌었는가(새로 생긴 것이 over 건을 넘음) — 2026-11-23 Exploit-DB 일괄 수정 같은 경우."""
+        return self.pending > over
 
 
 def sweep(store, cap: int, fast_only: bool = False,
@@ -190,7 +197,7 @@ def _sweep_one(store, source: Source, cap: int) -> Optional[Diff]:
         picked = _ordered(source, pending)[:cap]
         logger.info(f"[{source.label}] 스냅샷 최초 기록 {len(known):,}건 · 바로 판정할 것 {len(pending):,}건 "
                     f"(이번 {len(picked)}건, 나머지는 다음 실행)")
-        return Diff(source=source, added=picked, known=known)
+        return Diff(source=source, added=picked, known=known, pending=len(pending))
 
     if stored_digest == new_digest:
         logger.debug(f"[{source.label}] 변화 없음 (digest 일치)")
@@ -213,7 +220,7 @@ def _sweep_one(store, source: Source, cap: int) -> Optional[Diff]:
                        f"— 나머지는 다음 실행이 이어받는다")
     logger.info(f"🚨 [{source.label}] 신규 {len(picked)}건: {picked[:5]}"
                 f"{' …' if len(picked) > 5 else ''}")
-    return Diff(source=source, added=picked, known=known)
+    return Diff(source=source, added=picked, known=known, pending=len(added))
 
 
 def commit(store, diff: Diff, processed: List[str]) -> None:

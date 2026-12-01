@@ -483,6 +483,25 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(diff.added, [], "'본 것'이 비면 다음 회차가 집합을 읽지 못한다 — 이번은 기록만")
         self.assertEqual(store.get_snapshot_ids("t"), ids)
 
+    def test_pending_counts_everything_new_before_the_cap(self):
+        # 묶음 기준은 이번에 새로 생긴 전체 건수로 본다 — 2026-11-23 Exploit-DB 는 2,837건이 새로 생겨 회차마다 80건씩 처리했다
+        store = FakeStore()
+        store.save_snapshot("t", "old", {"CVE-2020-1"})
+        ids = {"CVE-2020-1"} | {f"CVE-2026-{1000 + i}" for i in range(15)}
+        diff = ss._sweep_one(store, self.source(ids), cap=5)
+        self.assertEqual((len(diff.added), diff.pending), (5, 15))
+        self.assertTrue(diff.bulk(10))
+        self.assertFalse(diff.bulk(15), "기준을 '넘어야' 묶는다")
+        ss.commit(store, diff, diff.added)
+        diff = ss._sweep_one(store, self.source(ids), cap=5)
+        self.assertEqual(diff.pending, 10, "다음 회차는 남은 것으로 센다")
+        self.assertFalse(diff.bulk(10))
+
+    def test_first_record_catch_up_counts_what_is_judged(self):
+        src = self.source({"CVE-2026-1", "CVE-2026-2", "CVE-2026-3"}, catch_up=lambda up, st: {"CVE-2026-2", "CVE-2026-3"})
+        diff = ss._sweep_one(FakeStore(), src, cap=1)
+        self.assertEqual((diff.added, diff.pending), (["CVE-2026-2"], 2))
+
     def test_order_for_other_sources_is_unchanged(self):
         store = FakeStore()
         store.save_snapshot("t", "old", {"CVE-2020-1"})

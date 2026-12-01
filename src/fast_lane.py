@@ -71,7 +71,7 @@ def _evaluate_changes(changes: List[feed.Change], collector: Collector, db: Stor
             outcomes.append(pipeline.Outcome(change.cve_id, "skipped"))
             continue
 
-        out = pipeline.process(st, db, notifier, rows=rows)
+        out = pipeline.process(st, db, notifier, rows=rows, source="CVE 레코드 변경")
         outcomes.append(out)
         if out.needs_retry:
             failed_at[change.cve_id] = change.batch_at
@@ -91,6 +91,10 @@ def _sweep_signals(collector: Collector, db: Store, notifier: SlackNotifier,
             logger.warning(f"⏰ [{diff.source.label}] 시간 예산 도달 — 나머지는 다음 회차")
             break
         targets = {t: signal_snapshot.cve_of(t) for t in diff.added}
+        hold = diff.bulk(config.ALERTS["bundle_over"])
+        if hold:
+            logger.info(f"[{diff.source.label}] 새로 생긴 것 {diff.pending:,}건 — 이번 회차 알림은 묶음으로 "
+                        f"(KEV 새 등재는 하나씩)")
         records, absent = feed.fetch_records(
             list(targets.values()), workers=config.PERFORMANCE["max_workers"] * 2)
         processed: List[str] = [t for t, c in targets.items() if c in absent]
@@ -111,7 +115,8 @@ def _sweep_signals(collector: Collector, db: Store, notifier: SlackNotifier,
                 processed.append(token)
                 continue
             out = pipeline.process(st, db, notifier,
-                                   reason_prefix=f"[{diff.source.label}] ", rows=rows)
+                                   reason_prefix=f"[{diff.source.label}] ", rows=rows,
+                                   hold=hold, source=diff.source.label)
             outcomes.append(out)
             if not out.needs_retry:
                 processed.append(token)
@@ -231,8 +236,7 @@ def run() -> None:
     else:
         outcomes += _sweep_signals(collector, db, notifier, epss_index, deadline, rows)
 
-    tracked = sum(1 for o in outcomes if o.status == "tracked" and o.fresh)
-    notifier.send_batch_summary(dashboard_url=_dashboard_url(), tracked=tracked)
+    pipeline.flush_digest(db, notifier, _dashboard_url())
     logger.info(pipeline.summarize(outcomes))
     logger.info(f"fast-lane 완료 · {time.time() - started:.1f}초")
 

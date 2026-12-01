@@ -6,7 +6,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-for _k in ("SLACK_WEBHOOK_URL", "GEMINI_API_KEY", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+for _k in ("GH_TOKEN", "SLACK_WEBHOOK_URL", "GEMINI_API_KEY", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
     os.environ.setdefault(_k, "test")  # 테스트는 어디에도 접속하지 않는다
 
 import notifier as nt  # noqa: E402
@@ -128,23 +128,123 @@ class OfficialRuleTests(unittest.TestCase):
         self.assertLess(joined.index("SNORT3"), joined.index("nuclei 점검 템플릿"), "탐지 룰 다음에")
 
 
-class SummaryTests(unittest.TestCase):
-    def test_nothing_to_report_sends_nothing(self):
-        sent = Sent()
-        with mock.patch.object(nt.requests, "post", sent):
-            self.assertTrue(nt.SlackNotifier().send_batch_summary(tracked=0))
-        self.assertEqual(sent.payloads, [])
+def texts(payload):
+    out = []
+    for b in payload["blocks"]:
+        if b.get("type") in ("section", "header"):
+            out.append(b["text"]["text"])
+        if b.get("type") == "context":
+            out += [e["text"] for e in b["elements"]]
+    return "\n".join(out)
 
-    def test_counts_use_the_tier_names(self):
+
+def buttons(payload):
+    return [(e["text"]["text"], e["url"]) for b in payload["blocks"] if b.get("type") == "actions" for e in b["elements"]]
+
+
+class DigestTests(unittest.TestCase):
+    """회차 끝 묶음 — 하나씩 보내지 않은 알림만 담는다. T2 관찰 등록 · 되풀이 요약은 없다(2026-12 8차)"""
+
+    def test_nothing_held_sends_nothing(self):
         sent = Sent()
-        n = nt.SlackNotifier()
-        n.collect_alert(cve(), "KEV 등재", risk.T0)
-        n.collect_alert(cve(id="CVE-2026-0002", is_kev=False), "Metasploit 모듈 공개", risk.T1)
         with mock.patch.object(nt.requests, "post", sent):
-            self.assertTrue(n.send_batch_summary(tracked=0))
-        text = sent.payloads[0]["blocks"][1]["text"]["text"]
-        self.assertIn("• 🚨 *T0 관측된 악용:* 1건", text)
-        self.assertIn("• ⚠️ *T1 악용 임박:* 1건", text)
+            self.assertTrue(nt.SlackNotifier().send_digest(dashboard_url="https://example.github.io/Argus/cve.html"))
+        self.assertEqual(sent.payloads, [], "하나씩 보낸 알림만 있던 회차 · T2 만 생긴 회차는 아무것도 보내지 않는다")
+
+    def test_digest_lists_sources_tiers_and_the_first_items(self):
+        sent = Sent()
+        n = nt.SlackNotifier(bundle_over=10)
+        for i in range(9):
+            n.hold_alert(cve(id=f"CVE-2020-{1000 + i}", cvss=5.0 + i / 10, is_kev=False), "[Exploit-DB] Exploit-DB 공개 익스플로잇 등재",
+                         risk.T1, source="Exploit-DB", new_triggers={"exploitdb"})
+        n.hold_alert(cve(id="CVE-2026-0009", is_kev=False), "Metasploit 모듈 공개", risk.T1, new_triggers={"metasploit"})
+        n.hold_alert(cve(id="CVE-2019-0001", cvss=4.0), "VulnCheck KEV 등재", risk.T0, source="Exploit-DB")
+        with mock.patch.object(nt.requests, "post", sent):
+            self.assertTrue(n.send_digest(dashboard_url="https://example.github.io/Argus/cve.html"))
+        [payload] = sent.payloads
+        body = texts(payload)
+        self.assertEqual(payload["blocks"][0]["text"]["text"], "📦 Argus 묶음 알림 (11건)")
+        self.assertIn("• 출처: Exploit-DB 10건 · CVE 레코드 변경 1건", body, "출처 없이 묶인 것은 레코드 변경")
+        self.assertIn("• 🚨 *T0 관측된 악용:* 1건", body)
+        self.assertIn("• ⚠️ *T1 악용 임박:* 10건", body)
+        items = [line for line in body.split("\n") if line.startswith("• `")]
+        self.assertEqual(len(items), 8)
+        self.assertTrue(items[0].startswith("• `CVE-2019-0001`"), "T0 먼저, 같은 등급은 CVSS 높은 것부터")
+        self.assertIn("… 외 3건", body)
+        self.assertIn("KEV 새 등재는 묶지 않고 따로", body)
+        self.assertEqual(buttons(payload), [("📊 대시보드", "https://example.github.io/Argus/cve.html")])
+        self.assertEqual(n.held_alerts(), [], "보낸 뒤에 비운다")
+
+    def test_failed_digest_keeps_what_was_held(self):
+        n = nt.SlackNotifier()
+        n.hold_alert(cve(), "이유", risk.T1, new_triggers={"exploitdb"})
+        with mock.patch.object(nt.requests, "post", Sent(status=400)), mock.patch.object(nt.time, "sleep"):
+            self.assertFalse(n.send_digest())
+        self.assertEqual([h["id"] for h in n.held_alerts()], ["CVE-2026-0001"], "실패하면 부른 쪽이 이력을 남기지 않는다")
+
+    def test_same_cve_twice_in_a_run_is_one_line(self):
+        n = nt.SlackNotifier()
+        n.hold_alert(cve(), "a", risk.T1, source="Exploit-DB", new_triggers={"exploitdb"})
+        n.hold_alert(cve(), "b", risk.T1, source="EPSS", new_triggers={"epss_critical"})
+        [held] = n.held_alerts()
+        self.assertEqual((held["reason"], held["source"], held["new_triggers"]), ("a", "Exploit-DB", ["epss_critical", "exploitdb"]))
+
+    def test_budget_counts_only_sent_non_kev_alerts(self):
+        n = nt.SlackNotifier(bundle_over=2)
+        with mock.patch.object(nt.requests, "post", Sent()), \
+                mock.patch.object(nt.package_index, "fixes_for", return_value={}):
+            n.send_alert(cve(), "KEV 등재", risk.T0, kev_new=True)
+            n.send_alert(cve(), "KEV 등재", risk.T0, kev_new=True)
+            self.assertFalse(n.should_hold(), "KEV 새 등재는 세지 않는다")
+            n.send_alert(cve(is_kev=False), "nuclei", risk.T1)
+        with mock.patch.object(nt.requests, "post", Sent(status=400)), \
+                mock.patch.object(nt.package_index, "fixes_for", return_value={}):
+            self.assertFalse(n.send_alert(cve(is_kev=False), "nuclei", risk.T1))
+        self.assertFalse(n.should_hold(), "보내지 못한 알림은 세지 않는다")
+        with mock.patch.object(nt.requests, "post", Sent()), \
+                mock.patch.object(nt.package_index, "fixes_for", return_value={}):
+            n.send_alert(cve(is_kev=False), "nuclei", risk.T1)
+        self.assertTrue(n.should_hold(), "하나씩 보낸 것이 기준에 닿으면 그다음부터 묶는다")
+
+
+class RuleUpdateTests(unittest.TestCase):
+    """'탐지 룰 갱신' — CVE 하나에 한 통, 한 회차에 많으면 묶음 한 통"""
+
+    CHANGES = [{"kind": "updated", "label": "ET Open SID 2027094 rev 4",
+                "text": "ET Open SID 2027094 rev 3 → 4 (Snort 2.9 · Suricata 5 · Suricata 7) — 탐지 조건 바뀜",
+                "rule": {"engine": "suricata7", "source": "Suricata 7 ET Open", "code": "alert http any any -> any any (sid:2027094; rev:4;)"}},
+               {"kind": "added", "label": "Sigma web_x", "text": "Sigma web_x modified 2026-11-20",
+                "rule": {"engine": "sigma", "source": "SigmaHQ", "code": "title: <x>"}}]
+
+    def test_one_message_per_cve(self):
+        sent = Sent()
+        with mock.patch.object(nt.requests, "post", sent):
+            self.assertTrue(nt.SlackNotifier().send_rule_update("CVE-2017-6334", "Netgear <DGN2200> RCE", self.CHANGES,
+                                                                dashboard_url="https://example.github.io/Argus/cve.html?cve=CVE-2017-6334"))
+        [payload] = sent.payloads
+        body = texts(payload)
+        self.assertEqual(payload["blocks"][0]["text"]["text"], "🔄 탐지 룰 갱신: CVE-2017-6334")
+        self.assertIn("*Netgear &lt;DGN2200&gt; RCE*", body)
+        self.assertIn("*갱신* · ET Open SID 2027094 rev 3 → 4 (Snort 2.9 · Suricata 5 · Suricata 7) — 탐지 조건 바뀜", body)
+        self.assertIn("*새 룰* · Sigma web_x modified 2026-11-20", body)
+        self.assertIn("*🟢 ET Open SID 2027094 rev 4* (Suricata 7 ET Open)", body, "새 본문을 함께 싣는다")
+        self.assertIn("title: &lt;x&gt;", body)
+        self.assertEqual(buttons(payload), [("상세 리포트", "https://example.github.io/Argus/cve.html?cve=CVE-2017-6334")])
+
+    def test_digest_for_many_cves(self):
+        sent = Sent()
+        items = [{"id": f"CVE-2026-{1000 + i}", "title": f"제목 {i}", "changes": self.CHANGES if i % 2 else self.CHANGES[:1],
+                  "url": f"https://example.github.io/Argus/cve.html?cve=CVE-2026-{1000 + i}"} for i in range(12)]
+        with mock.patch.object(nt.requests, "post", sent):
+            self.assertTrue(nt.SlackNotifier().send_rule_update_digest(items))
+        [payload] = sent.payloads
+        body = texts(payload)
+        self.assertEqual(payload["blocks"][0]["text"]["text"], "🔄 탐지 룰 갱신 12건 (묶음)")
+        self.assertIn("• 룰 갱신 12건 · 새 룰 6건 (CVE 기준)", body)
+        self.assertEqual(len([line for line in body.split("\n") if line.startswith("• `")]), 8)
+        self.assertIn("외 1건 <https://example.github.io/Argus/cve.html?cve=CVE-2026-1001|상세>", body)
+        self.assertIn("… 외 4건", body)
+        self.assertEqual(buttons(payload), [], "대시보드 주소가 없으면 버튼을 넣지 않는다")
 
 
 if __name__ == "__main__":

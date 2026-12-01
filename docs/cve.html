@@ -2,17 +2,14 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <!-- CSP — 스크립트는 이 사이트 파일만(페이지 안 스크립트 · 인라인 핸들러 · eval 불가), 연결 · 이미지도 이 사이트만. style 속성만 허용한다.
+       GitHub Pages 는 응답 헤더를 정할 수 없어 여기 둔다. 다른 것보다 먼저 와야 한다(INVARIANTS §6-6). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Argus · CVE 위협 인텔리전스</title>
   <meta name="description" content="CVE별로 악용 여부, 공개 익스플로잇, 영향 제품과 지원 상태, 조치 방법, 탐지 룰을 출처와 함께 보여 주는 위협 인텔리전스 대시보드입니다.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%231f6feb' d='M12 1.5 3.5 5v6.2c0 5.4 3.6 10.4 8.5 11.8 4.9-1.4 8.5-6.4 8.5-11.8V5z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round' d='m8.3 12 2.5 2.5 4.9-5'/%3E%3C/svg%3E">
-  <script>
-    // 저장한 테마와 메뉴 접기 상태를 그리기 전에 적용한다(깜빡임 방지). 저장소가 막혀 있으면 기본값을 쓴다.
-    try {
-      const t = localStorage.getItem('argus-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-      if (localStorage.getItem('argus-nav') === 'rail') document.documentElement.dataset.nav = 'rail';
-    } catch (e) {}
-  </script>
+  <script src="js/boot.js"></script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -189,10 +186,10 @@
         <details class="menu export-menu">
           <summary>내보내기</summary>
           <div class="menu-list">
-            <button type="button" class="export-btn" onclick="exportData('csv')" title="지금 목록을 CSV로 저장">CSV</button>
-            <button type="button" class="export-btn" onclick="exportData('json')" title="지금 목록을 JSON으로 저장 — 목록 칸만(AI 분석 · 탐지 룰 · 참고 링크는 빠짐)">JSON</button>
-            <button type="button" class="export-btn" onclick="exportData('stix')" title="지금 목록을 STIX 2.1로 저장">STIX 2.1</button>
-            <button type="button" class="export-btn" onclick="exportHighRiskByMonth()" title="선택한 기간의 Critical · High만 CSV로 저장">고위험만 CSV</button>
+            <button type="button" class="export-btn" data-action="export" data-format="csv" title="지금 목록을 CSV로 저장">CSV</button>
+            <button type="button" class="export-btn" data-action="export" data-format="json" title="지금 목록을 JSON으로 저장 — 목록 칸만(AI 분석 · 탐지 룰 · 참고 링크는 빠짐)">JSON</button>
+            <button type="button" class="export-btn" data-action="export" data-format="stix" title="지금 목록을 STIX 2.1로 저장">STIX 2.1</button>
+            <button type="button" class="export-btn" data-action="export-high" title="선택한 기간의 Critical · High만 CSV로 저장">고위험만 CSV</button>
             <p class="menu-note">JSON은 목록 칸만 담습니다. AI 분석 · 탐지 룰 · 참고 링크까지 전체가 필요하면
               <a href="data/cves.json" download>data/cves.json</a>(전체 CVE, 큰 파일)을 받으세요.</p>
           </div>
@@ -289,16 +286,16 @@
       </div>
 
       <div class="pagination">
-        <button id="prev-btn" onclick="changePage(-1)">&laquo; 이전</button>
+        <button id="prev-btn" data-action="page" data-step="-1">&laquo; 이전</button>
         <span class="page-info" id="page-info">-</span>
-        <button id="next-btn" onclick="changePage(1)">다음 &raquo;</button>
+        <button id="next-btn" data-action="page" data-step="1">다음 &raquo;</button>
       </div>
      </div>
 
      <!-- ===================== CVE 상세 (넓은 화면에서는 목록 오른쪽) ===================== -->
      <div id="view-detail" class="view" hidden>
       <div class="detail-bar" id="detail-bar">
-        <button type="button" class="back-btn" id="detail-back" onclick="closeModal()"><span aria-hidden="true">←</span> <span id="detail-origin">목록</span></button>
+        <button type="button" class="back-btn" id="detail-back" data-action="close-detail"><span aria-hidden="true">←</span> <span id="detail-origin">목록</span></button>
         <span class="detail-pos" id="detail-pos"></span>
         <span class="detail-steps">
           <button type="button" class="nav-btn" id="detail-prev" title="이전 CVE (←)" disabled>‹ 이전</button>
@@ -423,7 +420,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS AS IS AND AN
       </p>
       <p class="notice-line">
         <span>출처 데이터를 모아 보여 주는 화면입니다. 대응하기 전에 제조사 권고문을 확인하세요.</span>
-        <span>출처별 이용 조건: <a href="?view=sources" onclick="openSources(event)">데이터 출처</a></span>
+        <span>출처별 이용 조건: <a href="?view=sources" data-action="open-sources">데이터 출처</a></span>
       </p>
     </footer>
   </div>

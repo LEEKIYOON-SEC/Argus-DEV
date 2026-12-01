@@ -22,7 +22,10 @@ test('cve.html — 화면마다 view-* 와 사이드바 항목이 있고, 스크
   // 최근 본 CVE 는 사이드바가 아니라 검색창에서(빈 검색창을 누르면)
   assert.doesNotMatch(HTML, /data-view="detail"|id="side-detail/, '사이드바의 최근 본 CVE 한 건 칸은 없앴다');
   const scripts = [...HTML.matchAll(/<script src="js\/([^"]+)"><\/script>/g)].map(m => m[1]);
-  assert.deepEqual(scripts, ['lifecycle.js', 'context.js', 'entities.js', 'cwe-data.js', 'cwe.js', 'viewmodel.js', 'cve-dashboard.js',
+  // boot.js 는 머리에서 스타일보다 먼저 — 저장한 테마 · 메뉴 상태를 그리기 전에 적용한다(깜빡임 방지).
+  const head = HTML.slice(0, HTML.indexOf('</head>'));
+  assert.ok(head.includes('<script src="js/boot.js"></script>') && head.indexOf('js/boot.js') < head.indexOf('css/style.css'), 'boot.js 는 머리, 스타일보다 먼저');
+  assert.deepEqual(scripts, ['boot.js', 'lifecycle.js', 'context.js', 'entities.js', 'cwe-data.js', 'cwe.js', 'viewmodel.js', 'cve-dashboard.js',
                              'cve-detail.js', 'dashboard-view.js', 'lifecycle-view.js', 'sources-view.js']);
   for (const s of scripts) assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'js', s)), s);
   assert.doesNotMatch(HTML, /chart\.js/, '예전 추이 차트 스크립트는 없앴다');
@@ -67,7 +70,7 @@ test('하단은 늘 보이는 고지만, 출처별 이용 조건은 데이터 �
                         'Copyright 2020 endoflife.date contributors', 'FIRST.org']) {
     assert.ok(footer.includes(notice), notice);
   }
-  assert.match(footer, /href="\?view=sources" onclick="openSources\(event\)"/, '조건은 데이터 출처 화면으로 보낸다');
+  assert.match(footer, /href="\?view=sources" data-action="open-sources"/, '조건은 데이터 출처 화면으로 보낸다');
   assert.doesNotMatch(footer, /Gemini|Gemma|Google AI Studio|무료 티어|Turso|Slack/, 'AI 도구 · 요금제 · 운영 구성은 싣지 않는다');
   const sources = HTML.slice(HTML.indexOf('id="view-sources"'), HTML.indexOf('</main>'));
   // 약관 원문 — cve.org 이용약관 문구 그대로(CVE™). 사본에 저작권 표기와 이 문구를 함께 실어야 한다.
@@ -197,4 +200,40 @@ test('뷰 모델 스크립트가 없어도 목록 · 검색 · 상세 머리글�
   d.run("showDetail('CVE-2026-0001')");
   assert.equal(d.el('modal-id').textContent, 'CVE-2026-0001');
   assert.match(d.el('modal-body').innerHTML, /id="d-product"[\s\S]*id="d-tech"/);
+});
+
+// 페이지 안 스크립트 · 인라인 이벤트 핸들러를 쓰지 않는다 — CSP(script-src 'self')가 막는다(INVARIANTS §6-6).
+// 누르면 하는 일은 data-action 과 cve-dashboard.js 의 ACTIONS 한 곳에 둔다.
+test('페이지 안 스크립트 · 인라인 이벤트 핸들러가 없고, 쓰는 data-action 은 모두 ACTIONS 에 있다', () => {
+  const read = rel => [rel, fs.readFileSync(path.join(ROOT, 'docs', rel), 'utf8')];
+  const pages = ['cve.html', 'index.html'].map(read);
+  const scripts = fs.readdirSync(path.join(ROOT, 'docs', 'js')).filter(f => f.endsWith('.js')).sort().map(f => read(`js/${f}`));
+  for (const [rel, text] of pages) {
+    for (const m of text.matchAll(/<script\b([^>]*)>/gi)) assert.match(m[1], /\ssrc="/, `${rel}: 페이지 안 스크립트`);
+  }
+  for (const [rel, text] of [...pages, ...scripts]) {
+    assert.doesNotMatch(text, /<[a-z][^<>]*\son[a-z]+\s*=/i, `${rel}: 인라인 이벤트 핸들러(on…=)`);
+    assert.doesNotMatch(text, /javascript:/i, `${rel}: javascript: 주소`);
+  }
+  const used = new Set([...pages, ...scripts].flatMap(([, t]) => [...t.matchAll(/data-action="([a-z-]+)"/g)].map(m => m[1])));
+  const d = loadDashboard([{ file: 'docs/js/cve-dashboard.js' }]);
+  assert.deepEqual([...used].sort(), JSON.parse(d.run('JSON.stringify([...ACTIONS.keys()].sort())')), 'HTML 의 data-action 과 처리표가 서로 맞다');
+});
+
+// CSP — 두 페이지 머리에서 charset 바로 다음(스크립트 · 스타일보다 먼저). GitHub Pages 는 응답 헤더를 정할 수 없어 <meta> 로 둔다.
+// 정책을 넓히면 막던 길이 열리고, 새 코드가 정책에 걸리면 그 기능이 운영에서 조용히 멈춘다(위반은 브라우저 콘솔에만) — 실제 동작은 browser.test.
+const CSP = {
+  'cve.html': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+  'index.html': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
+};
+test('CSP — 두 페이지 머리 맨 앞에 정한 정책 그대로 (INVARIANTS §6-6)', () => {
+  for (const [rel, pol] of Object.entries(CSP)) {
+    const html = fs.readFileSync(path.join(ROOT, 'docs', rel), 'utf8');
+    const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>')).replace(/<!--[\s\S]*?-->/g, '');
+    const tags = [...head.matchAll(/<(meta|link|script|style|title)\b[^>]*>/gi)].map(m => m[0]);
+    assert.equal(tags[0], '<meta charset="UTF-8">', `${rel}: charset 가 처음`);
+    assert.equal(tags[1], `<meta http-equiv="Content-Security-Policy" content="${pol}">`, `${rel}: 그다음이 CSP`);
+    assert.equal((html.match(/Content-Security-Policy/g) || []).length, 1, `${rel}: CSP 는 하나`);
+    assert.doesNotMatch(pol, /unsafe-eval|script-src[^;]*unsafe-inline|\*/, `${rel}: eval · 페이지 안 스크립트 · 아무 곳이나 허용하지 않는다`);
+  }
 });

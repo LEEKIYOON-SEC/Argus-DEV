@@ -47,13 +47,14 @@ const REMOVED = {
   stats: ['kpi'],
 };
 // 영향 제품 순위의 툴팁 문구만 바꿨다(말투 정리). 칸 구성 · 숫자 · 누르면 거는 필터는 그대로 비교한다.
-// 제품 이름은 이제 onclick 코드가 아니라 data-product 에 싣는다(이름의 따옴표 · 역슬래시가 코드로 읽히지 않게). 걸리는 필터는 같다.
+// 제품 이름은 코드가 아니라 data-product 에 싣고, 누르면 data-action="filter-product" 가 그 값으로 필터를 건다(이름의 따옴표 ·
+// 역슬래시가 코드로 읽히지 않게). 걸리는 필터는 같다.
 // 의도한 변경(2026-11) — 알림 등급순에서 같은 등급 안의 순서를 알림 시각 최신순 → CISA KEV · 공개일 · EPSS 순으로 바꿨다.
 // 변경 전 기준과 대조할 때만 그 한 단계(withinTier)를 꺼서 예전처럼 알림 시각 최신순으로 두고 나머지 동작을 그대로 비교한다.
 // 새 순서는 '알림 등급순 — 같은 등급 안은 …' 테스트가 확인한다.
 const legacyOrder = d => { d.run('withinTier = () => 0;'); return d; };
 const noTitles = html => String(html).replace(/ title="[^"]*"/g, '')
-  .replace(/data-product="([^"]*)" onclick="filterByProduct\(this\.dataset\.product\)"/g, "onclick=\"filterByProduct('$1')\"");
+  .replace(/data-product="([^"]*)" data-action="filter-product"/g, "onclick=\"filterByProduct('$1')\"");
 function semantic(out) {
   const o = JSON.parse(JSON.stringify(out));
   o.ui.rows = rowIds(o.ui.rows);
@@ -360,7 +361,7 @@ test('탐지 룰 목록 — 룰마다 한 줄에 라이선스 전문 · 저작�
   assert.match(items[2], /href="https:\/\/github\.com\/fboldewin\/YARA-rules\/blob\/x\/r\.yar"[^>]*>원문 ↗/);
   assert.doesNotMatch(items[2], /rule-body-btn|copy-btn/, '본문이 없으면 본문 · 복사 버튼도 없다');
   // 본문은 처음에 닫혀 있고 '본문'으로 펼친다. 한 줄짜리 룰도 줄을 바꿔 끝까지 보이게(CSS).
-  assert.match(items[0], /<button type="button" class="rule-body-btn" onclick="toggleRuleBody\(this\)" aria-expanded="false" aria-controls="d-rule-0">본문<\/button>/);
+  assert.match(items[0], /<button type="button" class="rule-body-btn" data-action="rule-body" aria-expanded="false" aria-controls="d-rule-0">본문<\/button>/);
   assert.match(items[0], /<pre class="rule-preview" id="d-rule-0" hidden>title: s<\/pre>/);
   // BSD · MIT 저장소의 YARA 룰은 저작권 문구를 함께 적는다 (문구는 export 가 원 저장소 LICENSE 에서 옮김)
   const bsd = d.run(`renderRuleList({ id: 'CVE-Y', rules: { yara: { engine: 'yara', source: 'YARA Forge', license: 'BSD-2-Clause',
@@ -1350,12 +1351,16 @@ test('제품 · 벤더 목록에서 고른 이름은 같은 이름만 — 옆에
   assert.deepEqual(ids(filterIds(d, "activeFilters.vendor = 'oracle';")), [cve(6), cve(15)]);
 });
 
-test('영향 제품 순위 — 이름을 onclick 코드에 넣지 않는다 (따옴표 · 역슬래시가 든 이름)', () => {
+test('영향 제품 순위 — 이름을 코드에 넣지 않는다 (따옴표 · 역슬래시가 든 이름)', () => {
   const d = dashboard();
-  d.run(`renderProductBars([{ product: "O'Reilly \\\\'); alert(1); ('", vendor: 'x', count: 3 }])`);
+  const name = "O'Reilly \\'); alert(1); ('";
+  d.run(`renderProductBars([{ product: ${JSON.stringify(name)}, vendor: 'x', count: 3 }])`);
   const html = d.el('product-dist').innerHTML;
-  assert.match(html, /onclick="filterByProduct\(this\.dataset\.product\)"/);
-  assert.doesNotMatch(html, /filterByProduct\('/);
+  assert.match(html, /data-action="filter-product"/);
+  assert.doesNotMatch(html, /onclick|filterByProduct\(/, '누르면 하는 일은 ACTIONS 한 곳 — HTML 에 코드가 없다');
+  // 누르면 data-product 값(브라우저가 이스케이프를 되돌린 글) 그대로 필터가 걸린다
+  d.run(`ACTIONS.get('filter-product')({ dataset: { product: ${JSON.stringify(name)} } })`);
+  assert.equal(d.run('activeFilters.product'), name.toLowerCase());
   d.run(`renderProductBars([{ product: 'a" onmouseover="alert(1)', vendor: '', count: 1 }])`);
   assert.match(d.el('product-dist').innerHTML, /data-product="a&quot; onmouseover=&quot;alert\(1\)"/, '큰따옴표는 속성 값 안에서 이스케이프된다');
 });

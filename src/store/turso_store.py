@@ -168,7 +168,8 @@ class TursoStore(Store):
             logger.info(f"  {label} 저장 {min(i + len(chunk), len(updates)):,}/{len(updates):,}")
         return done
 
-    _PATCH_COLS = ("cvss_score", "has_official_rules", "rules_snapshot", "last_rule_check_at")
+    # last_alert_at — 묶음 알림을 보낸 뒤에 남기는 알림 시각(pipeline.record_held).
+    _PATCH_COLS = ("cvss_score", "has_official_rules", "rules_snapshot", "last_rule_check_at", "last_alert_at")
 
     def _patch_sql(self, item: Dict) -> Tuple[str, tuple]:
         patch = item.get("patch") or {}

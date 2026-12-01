@@ -221,11 +221,31 @@ class MissingTests(unittest.TestCase):
         self.assertEqual(snap["yara"]["url"], YARA_DRL["url"], "본문을 실을 수 있는 YARA 가 앞선다")
         self.assertFalse(rm.missing("CVE-2026-109618", snap))
 
-    def test_new_revision_of_the_same_rule_is_not_missing(self):
+    def test_new_revision_of_the_same_rule_is_seen_again(self):
         snap = self.made_now()
         for r in snap["network"]:
-            r["code"] = r["code"].replace("rev:1", "rev:2")
-        self.assertFalse(rm.missing("CVE-2026-109618", snap), "네트워크 룰은 출처와 SID 로 견준다")
+            r["code"] = r["code"].replace("rev:1", "rev:0")
+        self.assertTrue(rm.missing("CVE-2026-109618", snap),
+                        "같은 SID 라도 rev 가 다르면 다시 본다 — 2026-12 전에는 보지 않아 화면에 옛 판이 남았다(운영 57건)")
+
+    def test_sigma_and_splunk_versions_come_from_the_index(self):
+        index = {"CVE-2026-0001": [{"engine": "sigma", "source": "SigmaHQ", "url": "https://github.com/SigmaHQ/sigma/blob/master/r.yml",
+                                    "ver": "2026-11-20"},
+                                   {"engine": "splunk", "source": "Splunk ESCU", "ver": "7",
+                                    "url": "https://github.com/splunk/security_content/blob/develop/detections/d.yml"}]}
+        snap = {"network": [], "yara": None, "nuclei": None,
+                "sigma": {"engine": "sigma", "source": "SigmaHQ", "url": index["CVE-2026-0001"][0]["url"],
+                          "code": "title: x\ndate: 2021-08-25\nmodified: 2026-11-20\n"},
+                "splunk": {"engine": "splunk", "source": "Splunk ESCU", "url": index["CVE-2026-0001"][1]["url"],
+                           "code": "name: d\nversion: 7\nsearch: x\n"}}
+        with mock.patch.object(rm, "_index", return_value=index):
+            self.assertFalse(rm.missing("CVE-2026-0001", snap), "판이 같다")
+            index["CVE-2026-0001"][1]["ver"] = "8"
+            self.assertTrue(rm.missing("CVE-2026-0001", snap), "Splunk version 7 → 8")
+            index["CVE-2026-0001"][1]["ver"] = ""
+            self.assertFalse(rm.missing("CVE-2026-0001", snap), "판을 적지 않은 옛 색인은 판을 견주지 않는다")
+            index["CVE-2026-0001"][0]["ver"] = "2026-11-30"
+            self.assertTrue(rm.missing("CVE-2026-0001", snap), "Sigma modified 가 바뀌었다")
 
     def test_snapshot_without_an_indexed_rule_or_with_moved_link_is_missing(self):
         snap = self.made_now()
@@ -308,6 +328,199 @@ class RefreshKnownTests(unittest.TestCase):
         ticks = iter([0, 100])
         done, writes, calls = self.run_refresh(results, deadline_ts=50, clock=lambda: next(ticks))
         self.assertEqual((done, calls), (1, ["CVE-2026-0001"]))
+
+
+def et(variant, sid, rev, body='content:"/cgi-bin/ViewLog.asp"; depth:20;', created="2019_03_20", updated="2019_03_20"):
+    return {"engine": {"Snort 2.9": "snort2", "Suricata 5": "suricata5", "Suricata 7": "suricata7"}[variant],
+            "source": f"{variant} ET Open", "url": "", "license": "BSD-3-Clause",
+            "code": f'alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"ET EXPLOIT Netgear RCE (CVE-2017-6334)"; '
+                    f'flow:established,to_server; {body} reference:cve,2017-6334; classtype:attempted-admin; '
+                    f'sid:{sid}; rev:{rev}; metadata:created_at {created}, updated_at {updated};)'}
+
+
+ALL_ET = ("Snort 2.9", "Suricata 5", "Suricata 7")
+EMPTY = {"sigma": None, "network": [], "yara": None, "nuclei": None, "splunk": None}
+BUILT_DEC = "2026-12-06T03:40:00+00:00"
+
+
+def snap(*network, **single):
+    out = dict(EMPTY, network=list(network))
+    out.update(single)
+    return out
+
+
+def sigma(modified="2026-11-20", detection="selection:\n    cs-uri-query|contains: '/x'"):
+    return {"engine": "sigma", "source": "SigmaHQ", "license": "DRL-1.1",
+            "url": "https://github.com/SigmaHQ/sigma/blob/master/rules/web/web_cve_2017_6334.yml",
+            "code": f"title: x\nid: 1\ndate: 2021-08-25\nmodified: {modified}\nlogsource:\n    category: webserver\n"
+                    f"detection:\n    {detection}\n    condition: selection\nlevel: high\n"}
+
+
+def splunk(version, search="| tstats count from datamodel=Web where Web.url=\"*ViewLog.asp*\""):
+    return {"engine": "splunk", "source": "Splunk ESCU", "license": "Apache-2.0",
+            "url": "https://github.com/splunk/security_content/blob/develop/detections/web/netgear_rce.yml",
+            "code": f"name: Netgear RCE\nid: 7\nversion: {version}\ncreation_date: '2025-04-16'\n"
+                    f"modification_date: '2026-11-25'\ndescription: d{version}\nsearch: '{search}'\nhow_to_implement: x\n"}
+
+
+def yara(commit, body="$a = \"x\""):
+    return {"engine": "yara", "source": "YARA Forge", "license": "BSD-2-Clause",
+            "url": f"https://github.com/ditekshen/detection/blob/{commit}/yara/indicator_office.yar#L1-L9",
+            "code": f'rule INDICATOR_RTF_EXPLOIT_CVE_2017_0199_1 {{\n meta:\n  author = "d"\n  date = "2021-01-01"\n'
+                    f' strings:\n  {body}\n condition:\n  all of them\n}}'}
+
+
+class ChangesTests(unittest.TestCase):
+    """이미 탐지 룰이 있던 CVE 에서 알릴 것 — 같은 룰의 새 판(갱신)과 스냅샷에 없던 룰(새 룰)"""
+
+    def test_et_rule_in_three_flavors_is_one_line(self):
+        old = snap(*[et(v, 2027094, 3) for v in ALL_ET])
+        new = snap(*[et(v, 2027094, 4, body='content:"viewlog.asp"; fast_pattern;') for v in ALL_ET])
+        [c] = rr.changes(old, new, BUILT_DEC)
+        self.assertEqual(c["kind"], "updated")
+        self.assertEqual(c["text"], "ET Open SID 2027094 rev 3 → 4 (Snort 2.9 · Suricata 5 · Suricata 7) — 탐지 조건 바뀜")
+        self.assertEqual(c["label"], "ET Open SID 2027094 rev 4")
+        self.assertEqual(c["rule"]["source"], "Suricata 7 ET Open", "본문은 Suricata 7 판을 싣는다")
+
+    def test_flavors_with_different_revisions(self):
+        old = snap(et("Snort 2.9", 2024121, 4), et("Suricata 5", 2024121, 6), et("Suricata 7", 2024121, 6))
+        new = snap(et("Snort 2.9", 2024121, 5, body="x;"), et("Suricata 5", 2024121, 7, body="x;"),
+                   et("Suricata 7", 2024121, 7, body="x;"))
+        [c] = rr.changes(old, new, BUILT_DEC)
+        self.assertEqual(c["text"], "ET Open SID 2024121 (Snort 2.9 rev 4 → 5 / Suricata 5 · Suricata 7 rev 6 → 7) — 탐지 조건 바뀜",
+                         "운영 CVE-2016-10174 와 같은 꼴 — 판이 다른 묶음은 / 로 가른다")
+
+    def test_metadata_only_change_is_marked(self):
+        old = snap(et("Suricata 7", 2027094, 3))
+        new = snap(et("Suricata 7", 2027094, 4, updated="2026_11_30"))
+        [c] = rr.changes(old, new, BUILT_DEC)
+        self.assertEqual(c["text"], "ET Open SID 2027094 rev 3 → 4 (Suricata 7) — 메타데이터만 바뀜")
+        mixed_old = snap(et("Snort 2.9", 2027094, 3), et("Suricata 7", 2027094, 3))
+        mixed_new = snap(et("Snort 2.9", 2027094, 4, updated="2026_11_30"), et("Suricata 7", 2027094, 4, body="y;"))
+        [c] = rr.changes(mixed_old, mixed_new, BUILT_DEC)
+        self.assertTrue(c["text"].endswith("— 탐지 조건 바뀜"), "한 판이라도 탐지 조건이 바뀌면")
+        [c] = rr.changes(snap(splunk=splunk(6)), snap(splunk=splunk(7)), BUILT_DEC)
+        self.assertEqual(c["text"], "Splunk ESCU netgear_rce version 6 → 7 — 메타데이터만 바뀜", "search 가 같다")
+        [c] = rr.changes(snap(sigma=sigma("2025-01-02")), snap(sigma=sigma("2026-11-30", "selection:\n    cs-uri-query|contains: '/y'")),
+                         BUILT_DEC)
+        self.assertEqual(c["text"], "Sigma web_cve_2017_6334 modified 2025-01-02 → 2026-11-30 — 탐지 조건 바뀜")
+
+    def test_new_rule_on_a_cve_that_already_had_rules(self):
+        old = snap(*[et(v, 2027094, 3) for v in ALL_ET])
+        new = snap(*[et(v, 2027094, 3) for v in ALL_ET], *[et(v, 2099999, 1, created="2026_12_01", updated="2026_12_01")
+                                                          for v in ALL_ET])
+        [c] = rr.changes(old, new, BUILT_DEC)
+        self.assertEqual((c["kind"], c["text"]), ("added", "ET Open SID 2099999 rev 1 (Snort 2.9 · Suricata 5 · Suricata 7)"))
+
+    def test_old_rule_that_only_came_into_view_is_not_new(self):
+        # 색인은 엔진마다 3건까지 — 파일 순서가 바뀌어 예전부터 있던 룰이 화면에 들어오면 새 룰이라고 부르지 않는다
+        old = snap(et("Suricata 7", 2027094, 3))
+        new = snap(et("Suricata 7", 2027094, 3), et("Suricata 7", 2011111, 2, created="2015_01_01", updated="2019_05_05"))
+        self.assertEqual(rr.changes(old, new, BUILT_DEC), [])
+        recent = et("Suricata 7", 2011111, 3, created="2015_01_01", updated="2026_11_28")
+        [c] = rr.changes(old, snap(et("Suricata 7", 2027094, 3), recent), BUILT_DEC)
+        self.assertEqual(c["kind"], "added", "예전 룰이라도 최근에 고쳐 이 CVE 를 달았으면 새 룰이다")
+
+    def test_yara_link_moves_with_the_upstream_commit_but_only_the_body_counts(self):
+        self.assertEqual(rr.changes(snap(yara=yara("e76c93d")), snap(yara=yara("fffcaa4")), BUILT_DEC), [],
+                         "YARA Forge 는 원 저장소에 새 커밋이 생기면 내용이 같아도 링크를 옮긴다")
+        [c] = rr.changes(snap(yara=yara("e76c93d")), snap(yara=yara("fffcaa4", body='$a = "y"')), BUILT_DEC)
+        self.assertEqual(c["text"], "YARA INDICATOR_RTF_EXPLOIT_CVE_2017_0199_1 — 탐지 조건 바뀜")
+
+    def test_what_is_not_announced(self):
+        link_only = {"engine": "yara", "source": "YARA Forge", "link_only": True, "url": "https://github.com/a/b/blob/1/c.yar"}
+        moved = dict(link_only, url="https://github.com/a/b/blob/2/c.yar")
+        self.assertEqual(rr.changes(snap(yara=link_only), snap(yara=moved), BUILT_DEC), [], "본문이 없으면 견줄 수 없다")
+        nuclei_old = snap(et("Suricata 7", 1, 1), nuclei={"engine": "nuclei", "code": "id: a"})
+        nuclei_new = snap(et("Suricata 7", 1, 1), nuclei={"engine": "nuclei", "code": "id: b"})
+        self.assertEqual(rr.changes(nuclei_old, nuclei_new, BUILT_DEC), [], "nuclei 는 탐지 룰이 아니다")
+        self.assertEqual(rr.changes(snap(et("Suricata 7", 1, 1), et("Suricata 7", 2, 1)), snap(et("Suricata 7", 1, 1)),
+                                    BUILT_DEC), [], "사라진 룰은 알리지 않는다")
+        self.assertEqual(rr.changes(snap(et("Suricata 7", 1, 1)), snap(et("Suricata 7", 1, 1)), BUILT_DEC), [])
+
+    def test_updates_come_before_new_rules(self):
+        old = snap(et("Suricata 7", 1, 1))
+        new = snap(et("Suricata 7", 2, 1, created="2026_12_01"), et("Suricata 7", 1, 2, body="y;"))
+        self.assertEqual([c["kind"] for c in rr.changes(old, new, BUILT_DEC)], ["updated", "added"])
+
+
+class AfterTests(unittest.TestCase):
+    def test_after(self):
+        self.assertTrue(rr.after("2026-12-06T03:40:00+00:00", "2026-11-29T12:33:25+00:00"))
+        self.assertFalse(rr.after("2026-11-29T12:33:25+00:00", "2026-11-29T12:33:25+00:00"), "기준 색인 그대로면 알리지 않는다")
+        self.assertFalse(rr.after("", "2026-11-29T12:33:25+00:00"))
+        self.assertFalse(rr.after("2026-12-06T03:40:00+00:00", "언젠가"))
+
+
+class Announce:
+    def __init__(self, ok=True):
+        self.ok = ok
+        self.one_calls, self.many_calls = [], []
+
+    def one(self, cve_id, found):
+        self.one_calls.append((cve_id, [c["text"] for c in found]))
+        return self.ok
+
+    def many(self, items):
+        self.many_calls.append([cve_id for cve_id, _found in items])
+        return self.ok
+
+
+class RefreshAnnounceTests(unittest.TestCase):
+    """룰이 바뀐 CVE 만 알리고, 알림이 나간 CVE 만 새 스냅샷을 저장한다 — 한 회차 10건을 넘으면 한 통"""
+
+    OLD = snap(et("Suricata 7", 2027094, 3))
+    NEW = snap(et("Suricata 7", 2027094, 4, body="y;"))
+
+    def run_refresh(self, cves, announce, changed=True):
+        db = FakeStore({})
+        rows = [row(c, True, snapshot=self.OLD) for c in cves]
+        done = rr.refresh_known(db, lambda c: (self.NEW if changed else self.OLD, True), rows, now=lambda: "NOW",
+                                soon=lambda: "SOON", announce=announce, bundle_over=10, built_at=BUILT_DEC)
+        return done, db.writes
+
+    def test_one_alert_per_cve_and_snapshot_after_it(self):
+        ann = Announce()
+        done, writes = self.run_refresh(["CVE-2017-6334"], ann)
+        self.assertEqual(ann.one_calls, [("CVE-2017-6334", ["ET Open SID 2027094 rev 3 → 4 (Suricata 7) — 탐지 조건 바뀜"])])
+        self.assertEqual((done, writes[0]["rules_snapshot"], writes[0]["last_rule_check_at"]), (1, self.NEW, "NOW"))
+
+    def test_failed_alert_keeps_the_old_snapshot_and_checks_again_soon(self):
+        done, writes = self.run_refresh(["CVE-2017-6334"], Announce(ok=False))
+        self.assertEqual((done, writes), (0, [{"id": "CVE-2017-6334", "last_rule_check_at": "SOON", "updated_at": "NOW"}]))
+
+    def test_more_than_ten_is_one_digest(self):
+        ann = Announce()
+        cves = [f"CVE-2026-{1000 + i}" for i in range(11)]
+        done, writes = self.run_refresh(cves, ann)
+        self.assertEqual((ann.one_calls, ann.many_calls), ([], [cves]))
+        self.assertEqual(done, 11)
+        ann = Announce(ok=False)
+        done, writes = self.run_refresh(cves, ann)
+        self.assertEqual(done, 0)
+        self.assertEqual({w["last_rule_check_at"] for w in writes}, {"SOON"}, "묶음이 실패하면 모두 다시 확인")
+
+    def test_unchanged_rules_are_saved_without_an_alert(self):
+        ann = Announce()
+        done, writes = self.run_refresh(["CVE-2017-6334"], ann, changed=False)
+        self.assertEqual((ann.one_calls, ann.many_calls, done), ([], [], 1))
+
+    def test_without_announce_the_first_index_is_matched_silently(self):
+        done, writes = self.run_refresh(["CVE-2017-6334"], None)
+        self.assertEqual((done, writes[0]["rules_snapshot"]), (1, self.NEW))
+
+
+class VersionOfTests(unittest.TestCase):
+    """색인이 적는 판(ver) — 화면 스냅샷 본문에서 같은 함수로 읽은 값과 견준다"""
+
+    def test_versions(self):
+        import build_rule_index as bri
+        self.assertEqual(bri.version_of("sigma", sigma("2026-11-20")["code"]), "2026-11-20")
+        self.assertEqual(bri.version_of("sigma", "title: x\ndate: 2021/08/25\n"), "2021/08/25", "modified 가 없으면 date")
+        self.assertEqual(bri.version_of("splunk", splunk(7)["code"]), "7")
+        self.assertEqual(bri.version_of("yara", "rule x {}"), "")
+        self.assertEqual(rm.version(et("Suricata 7", 1, 12)), "12")
+        self.assertEqual(rm.version({"engine": "sigma", "ver": "2026-01-01"}), "2026-01-01", "본문이 없는 색인 항목")
 
 
 class IndexMetaTests(unittest.TestCase):
