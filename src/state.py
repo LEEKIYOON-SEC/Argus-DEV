@@ -129,3 +129,15 @@ def write_rpd_state(rpd: Dict[str, Dict[str, int]]) -> None:
     data = _read_state()
     data["rpd"] = rpd or None
     _write_state(data)
+
+
+def read_rule_update_baseline() -> str:
+    """탐지 룰 갱신 알림을 처음 켰을 때의 룰 색인 시각 — 이 색인까지의 차이는 알림 없이 맞췄다(main._rule_updates_on)."""
+    v = _read_state().get("rule_update_baseline")
+    return v if isinstance(v, str) else ""
+
+
+def write_rule_update_baseline(built_at: str) -> None:
+    data = _read_state()
+    data["rule_update_baseline"] = built_at
+    _write_state(data)

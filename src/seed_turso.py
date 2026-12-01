@@ -31,7 +31,10 @@ class _Silent:
     def send_alert(self, *a, **k):
         raise AssertionError("시드는 알림을 보내지 않는다")
 
-    def collect_alert(self, *a, **k):
+    def should_hold(self, *a, **k):
+        raise AssertionError("시드는 알림을 보내지 않는다")
+
+    def hold_alert(self, *a, **k):
         raise AssertionError("시드는 알림을 보내지 않는다")
 
 

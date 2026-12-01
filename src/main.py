@@ -411,6 +411,43 @@ def _recheck_soon() -> str:
     return (datetime.datetime.now(KST) - datetime.timedelta(days=6)).isoformat()
 
 
+def _rule_updates_on(built: str) -> bool:
+    """탐지 룰 갱신 알림을 켤 색인인가. 이 기능을 처음 켠 회차의 색인까지 쌓인 차이(운영 2026-12-01 기준 옛 판이 실린 CVE
+    57건)는 알림 없이 화면만 맞추고, 그 뒤에 새로 만든 색인부터 알린다 — 새 알림을 켤 때 이력부터 채우는 규칙(INVARIANTS §2)."""
+    if not built:
+        return False
+    baseline = pstate.read_rule_update_baseline()
+    if not baseline:
+        pstate.write_rule_update_baseline(built)
+        logger.info(f"탐지 룰 갱신 알림 기준 색인 기록({built}) — 이 색인까지의 차이는 알림 없이 맞춘다")
+        return False
+    return rule_refresh.after(built, baseline)
+
+
+class _RuleUpdateAlerts:
+    """탐지 룰 갱신 알림 — 제목은 DB 의 한국어 제목, 링크는 CVE 상세."""
+
+    def __init__(self, db: Store, notifier: SlackNotifier):
+        self.db, self.notifier = db, notifier
+
+    def _title(self, cve_id: str) -> str:
+        try:
+            state = (self.db.get_cve(cve_id) or {}).get('last_alert_state') or {}
+        except Exception as e:
+            logger.warning(f"{cve_id} 제목 조회 실패: {e}")
+            state = {}
+        return state.get('title_ko') or state.get('title') or cve_id
+
+    def one(self, cve_id: str, changes: List[Dict]) -> bool:
+        return self.notifier.send_rule_update(cve_id, self._title(cve_id), changes,
+                                              dashboard_url=_cve_url(cve_id))
+
+    def many(self, items: List[Tuple[str, List[Dict]]]) -> bool:
+        rows = [{"id": cve_id, "title": self._title(cve_id), "changes": found, "url": _cve_url(cve_id)}
+                for cve_id, found in items]
+        return self.notifier.send_rule_update_digest(rows, dashboard_url=_dashboard_url())
+
+
 def check_for_official_rules(db: Store, notifier: SlackNotifier,
                              deadline_ts: Optional[float] = None) -> None:
     try:
@@ -423,15 +460,17 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
             return
 
         max_recheck = config.PERFORMANCE["max_rule_recheck"]
-        # 화면의 룰 스냅샷에 지금 색인의 룰이 빠진 CVE 를 먼저 본다 — 이미 룰이 있던 CVE 는 아래에서 알림 없이 스냅샷만 바꾼다.
-        candidates, known = rule_refresh.plan(db, rule_manager_ids(), rule_manager_built_at(),
+        built = rule_manager_built_at()
+        # 화면의 룰 스냅샷에 지금 색인의 룰이 빠졌거나 판이 바뀐 CVE 를 먼저 본다 — 이미 탐지 룰이 있던 CVE 는 아래에서
+        # 스냅샷을 바꾸고, 룰이 새 판이 됐거나 새 룰이 붙었으면 '탐지 룰 갱신'을 알린다.
+        candidates, known = rule_refresh.plan(db, rule_manager_ids(), built,
                                               max_recheck, rule_manager_missing)
         known = known[:config.PERFORMANCE["max_rule_refresh"]]
 
         if not candidates and not known:
             logger.info("재확인 대상 없음")
             return
-        logger.info(f"재확인 대상: {len(candidates)}건 · 스냅샷만 바꿀 CVE(이미 탐지 룰 있음) {len(known)}건")
+        logger.info(f"재확인 대상: {len(candidates)}건 · 이미 탐지 룰이 있던 CVE {len(known)}건")
 
         found_count = 0
         template_only = 0
@@ -520,10 +559,12 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
                     logger.warning(f"{cve_id} 룰 재확인 쿨다운 기록 실패: {e}")
                 continue
 
+        announce = _RuleUpdateAlerts(db, notifier) if _rule_updates_on(built) else None
         refreshed = rule_refresh.refresh_known(
             db, rule_manager.search_public_only, known,
             now=lambda: datetime.datetime.now(KST).isoformat(), soon=_recheck_soon,
-            deadline_ts=deadline_ts)
+            deadline_ts=deadline_ts, announce=announce,
+            bundle_over=config.ALERTS["bundle_over"], built_at=built)
         logger.info(f"=== 공식 룰 재발견 체크 완료 (탐지 룰 발견: {found_count}건"
                     + (f"(알림 실패 — 다시 확인 {unsent}건)" if unsent else "")
                     + f" · nuclei 템플릿만: {template_only}건 · 스냅샷 갱신: {refreshed}건) ===")
@@ -600,6 +641,10 @@ def sweep_heavy_signals(collector: Collector, db: Store, notifier: SlackNotifier
             logger.warning(f"⏰ [{diff.source.label}] 시간 예산 도달 — 나머지는 다음 실행")
             break
         targets = {t: signal_snapshot.cve_of(t) for t in diff.added}
+        hold = diff.bulk(config.ALERTS["bundle_over"])
+        if hold:
+            logger.info(f"[{diff.source.label}] 새로 생긴 것 {diff.pending:,}건 — 이번 회차 알림은 묶음으로 "
+                        f"(KEV 새 등재는 하나씩 · AI 분석은 리포트 보강이 뒤에 만든다)")
         records, absent = feed.fetch_records(
             list(targets.values()), workers=config.PERFORMANCE["max_workers"] * 2)
         processed: List[str] = [t for t, c in targets.items() if c in absent]
@@ -620,7 +665,8 @@ def sweep_heavy_signals(collector: Collector, db: Store, notifier: SlackNotifier
                 continue
             out = pipeline.process(st, db, notifier,
                                    reason_prefix=f"[{diff.source.label}] ",
-                                   make_report=make_analysis)
+                                   make_report=make_analysis,
+                                   hold=hold, source=diff.source.label)
             outcomes.append(out)
             if not out.needs_retry:
                 processed.append(token)
@@ -648,15 +694,14 @@ def _main() -> None:
     outcomes = sweep_heavy_signals(collector, db, notifier, deadline)
     if outcomes:
         logger.info(pipeline.summarize(outcomes))
+    # 묶음은 대조가 끝나자마자 보낸다 — 리포트 보강 · 번역(수십 분) 뒤로 미루면 알림이 그만큼 늦는다.
+    pipeline.flush_digest(db, notifier, _dashboard_url())
 
     backfill_reports(db, deadline)
 
     translate_tracked(db, deadline)
 
     pstate.write_rpd_state(rate_limit_manager.export_rpd_state())
-
-    tracked = sum(1 for o in outcomes if o.status == "tracked" and o.fresh)
-    notifier.send_batch_summary(dashboard_url=_dashboard_url(), tracked=tracked)
 
     if time.time() < deadline:
         check_for_official_rules(db, notifier, deadline)

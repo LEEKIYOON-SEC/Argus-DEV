@@ -37,7 +37,7 @@ class Outcome:
     cve_id: str
     status: str
     tier: str = risk.T3
-    # 이번에 처음 추적 목록에 들어왔는가 — 요약의 '관찰 등록' 건수는 이것만 센다(다시 저장한 행은 세지 않는다).
+    # 이번에 처음 추적 목록에 들어왔는가 — 회차 기록의 '새로 추적' 건수(다시 저장한 행은 세지 않는다).
     fresh: bool = False
 
 
@@ -175,7 +175,9 @@ def carry_forward(state: Dict, last: Optional[Dict]) -> Dict:
 
 def process(state: Dict, db, notifier, *, reason_prefix: str = "",
             make_report=None, rows: Optional["RowCache"] = None,
-            silent: bool = False) -> Outcome:
+            silent: bool = False, hold: bool = False, source: str = "") -> Outcome:
+    """hold — 이 알림을 하나씩 보내지 않고 회차 끝 묶음에 넣으라는 뜻(출처 하나에서 새로 생긴 것이 묶음 기준을 넘었다).
+    KEV 새 등재는 hold 여도 하나씩 보낸다. 하나씩 보낸 알림이 회차의 묶음 기준에 닿으면 그다음부터는 hold 가 없어도 묶는다."""
     cve_id = state['id']
     try:
         last_row = rows.get(cve_id) if rows is not None else db.get_cve(cve_id)
@@ -192,33 +194,75 @@ def process(state: Dict, db, notifier, *, reason_prefix: str = "",
             return Outcome(cve_id, "skipped", decision.tier)
 
         announce = decision.alert and not silent
+        kev_new = bool(decision.new_triggers & risk.KEV_TRIGGERS)
+        held = announce and not kev_new and (hold or notifier.should_hold())
+        reason = f"{reason_prefix}{decision.reason}" if reason_prefix else decision.reason
+
         rules_info = None
-        if announce and make_report is not None and not state.get('analysis'):
+        # 묶는 알림은 AI 분석을 지금 만들지 않는다 — 리포트 보강(backfill_reports, T0 먼저)이 뒤에 만든다.
+        if announce and not held and make_report is not None and not state.get('analysis'):
             analysis, rules_info = make_report(state, decision.reason)
             if analysis:
                 state['analysis'] = analysis
 
         sent = True
-        if announce:
-            reason = f"{reason_prefix}{decision.reason}" if reason_prefix else decision.reason
-            sent = notifier.send_alert(state, reason, tier=decision.tier) is not False
+        if announce and not held:
+            sent = notifier.send_alert(state, reason, tier=decision.tier, kev_new=kev_new) is not False
             if not sent:
                 logger.error(f"{cve_id} Slack 전송 실패 — 발화 이력을 남기지 않는다 "
                              f"(다음 회차가 다시 알린다)")
 
-        new_triggers = decision.new_triggers if sent else frozenset()
-        if not _save(db, state, decision, last, alerted=announce and sent,
+        # 묶은 알림은 묶음이 나간 뒤에 발화 이력 · 알림 시각을 남긴다(record_held) — 전송 실패와 같은 규칙.
+        new_triggers = decision.new_triggers if (sent and not held) else frozenset()
+        if not _save(db, state, decision, last, alerted=announce and sent and not held,
                      new_triggers=new_triggers, rules_info=rules_info):
             return Outcome(cve_id, "failed", decision.tier)
+        if held:
+            notifier.hold_alert(state, reason, decision.tier, source=source,
+                                new_triggers=decision.new_triggers)
 
         if rows is not None:
             rows.forget(cve_id)
-        return Outcome(cve_id, "alerted" if (announce and sent) else "tracked",
-                       decision.tier, fresh=last is None)
+        status = "held" if held else ("alerted" if (announce and sent) else "tracked")
+        return Outcome(cve_id, status, decision.tier, fresh=last is None)
 
     except Exception as e:
         logger.error(f"{cve_id} 처리 실패: {e}", exc_info=True)
         return Outcome(cve_id, "failed")
+
+
+def flush_digest(db, notifier, dashboard_url: Optional[str] = None) -> int:
+    """회차 끝 — 묶은 알림을 한 통으로 보내고, 보낸 뒤에만 그 CVE 들의 발화 이력 · 알림 시각을 남긴다.
+    보내지 못하면 아무것도 남기지 않는다 — 다음에 처리될 때 다시 알린다(하나씩 보내는 알림의 실패와 같은 규칙)."""
+    held = notifier.held_alerts()
+    if not held:
+        return 0
+    if not notifier.send_digest(dashboard_url=dashboard_url):
+        logger.error(f"묶음 알림 전송 실패 — 묶인 {len(held)}건의 발화 이력을 남기지 않는다 "
+                     f"(다음에 처리될 때 다시 알린다)")
+        return 0
+    return record_held(db, held)
+
+
+def record_held(db, held: List[Dict]) -> int:
+    """묶음으로 보낸 CVE 에 발화 이력(지금 저장된 것 ∪ 이번에 새로 켜진 트리거)과 알림 시각을 남긴다."""
+    now = datetime.datetime.now(KST).isoformat()
+    try:
+        stored, _covered = db.get_cves([h["id"] for h in held])
+    except Exception as e:
+        logger.error(f"묶음 알림 기록 실패(조회): {e} — {len(held)}건은 다음에 처리될 때 다시 알린다")
+        return 0
+    updates = []
+    for h in held:
+        state = (stored.get(h["id"]) or {}).get("last_alert_state")
+        if not isinstance(state, dict):
+            continue
+        updates.append({"id": h["id"], "last_alert_at": now,
+                        "patch": {"fired_triggers": risk.merge_fired(state, h.get("new_triggers") or ())}})
+    done = db.patch_states(updates, "묶음 알림 기록") if updates else 0
+    if done < len(held):
+        logger.warning(f"묶음 알림 기록 {done}/{len(held)}건 — 나머지는 다음에 처리될 때 다시 알린다")
+    return done
 
 
 def _save(db, state: Dict, decision: risk.Decision, last: Optional[Dict],
@@ -250,12 +294,14 @@ def _save(db, state: Dict, decision: risk.Decision, last: Optional[Dict],
 def summarize(outcomes: List[Outcome]) -> str:
     by_tier: Dict[str, int] = {}
     for o in outcomes:
-        if o.status in ("alerted", "tracked"):
+        if o.status in ("alerted", "held", "tracked"):
             by_tier[o.tier] = by_tier.get(o.tier, 0) + 1
     alerted = sum(1 for o in outcomes if o.alerted)
+    held = sum(1 for o in outcomes if o.status == "held")
     failed = sum(1 for o in outcomes if o.needs_retry)
     skipped = sum(1 for o in outcomes if o.status == "skipped")
+    fresh = sum(1 for o in outcomes if o.status == "tracked" and o.fresh)
     tiers = " · ".join(f"{t} {by_tier[t]}" for t in (risk.T0, risk.T1, risk.T2)
                        if by_tier.get(t))
-    return (f"판정 {len(outcomes)}건 → 알림 {alerted} · 추적 {sum(by_tier.values())}"
-            f"{f' ({tiers})' if tiers else ''} · 미저장 {skipped} · 실패 {failed}")
+    return (f"판정 {len(outcomes)}건 → 알림 {alerted} · 묶음 {held} · 추적 {sum(by_tier.values())}"
+            f"{f' ({tiers})' if tiers else ''} · 새로 추적 {fresh} · 미저장 {skipped} · 실패 {failed}")

@@ -3,7 +3,8 @@ import os
 import re
 import time
 import threading
-from typing import Dict, List, Optional
+from collections import Counter
+from typing import Dict, Iterable, List, Optional
 
 import package_index
 import risk
@@ -51,17 +52,26 @@ def _rule_block(label: str, rule: Dict) -> str:
     return f"{head}\n{_FENCE}{preview}{_FENCE}"
 
 
+_ITEMS_SHOWN = 8
+
+
 class SlackNotifier:
     RETRY_DELAYS = (2, 5, 10)
 
 
-    def __init__(self):
+    def __init__(self, bundle_over: Optional[int] = None):
         self.webhook_url = os.environ.get("SLACK_WEBHOOK_URL")
 
         if not self.webhook_url:
             raise NotifierError("SLACK_WEBHOOK_URL이 설정되지 않음")
 
-        self._batch_results: List[Dict] = []
+        if bundle_over is None:
+            from config import config
+            bundle_over = config.ALERTS["bundle_over"]
+        self.bundle_over = int(bundle_over)
+        # 회차 하나 동안의 묶음 — 레인마다 회차 시작에 새로 만든다.
+        self._held: Dict[str, Dict] = {}
+        self._sent_now = 0
         self._lock = threading.Lock()
 
         logger.info("Slack Notifier 초기화 완료")
@@ -87,26 +97,47 @@ class SlackNotifier:
                 time.sleep(self.RETRY_DELAYS[attempt])
 
 
-    def collect_alert(self, cve_data: Dict, reason: str, tier: str) -> None:
+    def should_hold(self) -> bool:
+        """이번 회차에 하나씩 보낸 알림(KEV 새 등재 제외)이 묶음 기준에 닿았는가 — 닿았으면 그다음부터는 묶는다."""
         with self._lock:
-            self._batch_results.append({
-                "id": cve_data['id'],
+            return self._sent_now >= self.bundle_over
+
+
+    def send_alert(self, cve_data: Dict, reason: str, tier: str = risk.T2,
+                   kev_new: bool = False) -> bool:
+        if tier not in risk.ALERTING_TIERS:
+            return True
+        ok = self._send_immediate(cve_data, reason, tier)
+        if ok and not kev_new:
+            with self._lock:
+                self._sent_now += 1
+        return ok
+
+
+    def hold_alert(self, cve_data: Dict, reason: str, tier: str, source: str = "",
+                   new_triggers: Iterable[str] = ()) -> None:
+        """하나씩 보내지 않고 회차 끝 묶음(send_digest)에 넣는다. 같은 CVE 가 한 회차에 두 번 들어오면 한 줄로 합친다."""
+        cve_id = cve_data['id']
+        with self._lock:
+            item = self._held.get(cve_id)
+            if item is not None:
+                item["new_triggers"] = sorted(set(item["new_triggers"]) | set(new_triggers))
+                return
+            self._held[cve_id] = {
+                "id": cve_id,
                 "title_ko": cve_data.get('title_ko') or cve_data.get('title') or 'N/A',
                 "cvss": cve_data.get('cvss') or 0,
-                "epss": cve_data.get('epss') or 0,
-                "epss_percentile": cve_data.get('epss_percentile') or 0,
-                "is_kev": bool(cve_data.get('is_kev')),
                 "tier": tier,
                 "reason": reason,
-                "url": _cve_url(cve_data['id']),
-            })
+                "source": source or "CVE 레코드 변경",
+                "url": _cve_url(cve_id),
+                "new_triggers": sorted(set(new_triggers)),
+            }
 
 
-    def send_alert(self, cve_data: Dict, reason: str, tier: str = risk.T2) -> bool:
-        self.collect_alert(cve_data, reason, tier)
-        if tier in risk.ALERTING_TIERS:
-            return self._send_immediate(cve_data, reason, tier)
-        return True
+    def held_alerts(self) -> List[Dict]:
+        with self._lock:
+            return [dict(item) for item in self._held.values()]
 
 
     @staticmethod
@@ -260,61 +291,64 @@ class SlackNotifier:
             return False
 
 
-    def send_batch_summary(self, dashboard_url: Optional[str] = None,
-                           tracked: int = 0) -> bool:
-        if not self._batch_results and not tracked:
-            logger.debug("배치 요약: 보낼 것 없음")
+    @staticmethod
+    def _dashboard_button(dashboard_url: Optional[str]) -> List[Dict]:
+        url = http_url(dashboard_url)
+        if not url:
+            return []
+        return [{"type": "actions", "elements": [
+            {"type": "button", "style": "primary",
+             "text": {"type": "plain_text", "text": "📊 대시보드"}, "url": url}]}]
+
+
+    def send_digest(self, dashboard_url: Optional[str] = None) -> bool:
+        """회차 끝 묶음 — 하나씩 보내지 않은 알림만 담는다. 묶인 것이 없으면 보내지 않는다(T2 관찰 등록 · 이미 하나씩 보낸
+        알림을 되풀이하는 요약은 2026-12 8차에서 없앴다). 보낸 뒤에만 묶음을 비운다 — 실패하면 부른 쪽이 이력을 남기지 않는다."""
+        rows = self.held_alerts()
+        if not rows:
+            logger.debug("묶음 알림: 보낼 것 없음")
             return True
 
         try:
-            rows = list(self._batch_results)
-            t0 = [r for r in rows if r.get('tier') == risk.T0]
-            t1 = [r for r in rows if r.get('tier') == risk.T1]
+            t0 = sum(1 for r in rows if r.get('tier') == risk.T0)
+            t1 = sum(1 for r in rows if r.get('tier') == risk.T1)
+            sources = Counter(r.get('source') or "CVE 레코드 변경" for r in rows)
 
-            lines = [f"*알림 {len(rows)}건*"]
+            lines = [f"*알림 {len(rows)}건을 하나씩 보내지 않고 묶었습니다* — 한꺼번에 들어온 것이 많을 때"]
+            lines.append("• 출처: " + " · ".join(f"{esc(s)} {n}건" for s, n in sources.most_common()))
             if t0:
-                lines.append(f"• 🚨 *T0 관측된 악용:* {len(t0)}건")
+                lines.append(f"• 🚨 *T0 관측된 악용:* {t0}건")
             if t1:
-                lines.append(f"• ⚠️ *T1 악용 임박:* {len(t1)}건")
-            if tracked:
-                lines.append(f"• 📋 *T2 관찰 등록:* {tracked}건 — 대시보드에서 확인")
+                lines.append(f"• ⚠️ *T1 악용 임박:* {t1}건")
+
+            rows.sort(key=lambda r: (risk.tier_rank(r.get('tier', risk.T2)), -(r.get('cvss') or 0), r['id']))
+            items = []
+            for r in rows[:_ITEMS_SHOWN]:
+                link = f" <{r['url']}|상세>" if r.get('url') else ""
+                items.append(f"• `{r['id']}` {esc(clip(r.get('reason', ''), 160))}"
+                             f" — {esc(clip(r.get('title_ko', ''), 48))}{link}")
+            if len(rows) > _ITEMS_SHOWN:
+                items.append(f"  … 외 {len(rows) - _ITEMS_SHOWN}건 — 대시보드에서 확인")
 
             blocks = [
                 {"type": "header",
-                 "text": {"type": "plain_text", "text": f"🛡️ Argus 요약 (알림 {len(rows)}건)"}},
-                {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}},
-            ]
+                 "text": {"type": "plain_text", "text": clip(f"📦 Argus 묶음 알림 ({len(rows)}건)", _HEADER_MAX)}},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(lines), _SECTION_MAX)}},
+                {"type": "divider"},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(items), _SECTION_MAX)}},
+                {"type": "context", "elements": [{"type": "mrkdwn",
+                                                  "text": "CISA · VulnCheck KEV 새 등재는 묶지 않고 따로 보냅니다."}]},
+            ] + self._dashboard_button(dashboard_url)
 
-            if rows:
-                rows.sort(key=lambda r: (risk.tier_rank(r.get('tier', risk.T2)),
-                                         -(r.get('cvss') or 0)))
-                items = []
-                for r in rows[:8]:
-                    link = f" <{r['url']}|상세>" if r.get('url') else ""
-                    items.append(f"• `{r['id']}` {esc(clip(r.get('reason', ''), 160))}"
-                                 f" — {esc(str(r.get('title_ko', ''))[:48])}{link}")
-                if len(rows) > 8:
-                    items.append(f"  … 외 {len(rows) - 8}건")
-                blocks.append({"type": "divider"})
-                blocks.append({"type": "section",
-                               "text": {"type": "mrkdwn",
-                                        "text": clip("\n".join(items), _SECTION_MAX)}})
-
-            if dashboard_url:
-                blocks.append({"type": "actions", "elements": [
-                    {"type": "button", "style": "primary",
-                     "text": {"type": "plain_text", "text": "📊 대시보드"},
-                     "url": dashboard_url}]})
-
-            ok = self._send_slack_with_retry({"blocks": blocks}, "배치 요약")
+            ok = self._send_slack_with_retry({"blocks": blocks}, "묶음 알림")
             if ok:
-                logger.info(f"Slack 요약 전송: 알림 {len(rows)}건 · 추적 {tracked}건")
+                logger.info(f"Slack 묶음 알림 전송: {len(rows)}건 ({dict(sources)})")
                 with self._lock:
-                    self._batch_results = []
+                    self._held = {}
             return ok
 
         except Exception as e:
-            logger.error(f"배치 요약 생성 에러: {e}")
+            logger.error(f"묶음 알림 생성 에러: {e}")
             return False
 
 
@@ -386,4 +420,92 @@ class SlackNotifier:
 
         except Exception as e:
             logger.error(f"공식 룰 알림 실패: {e}")
+            return False
+
+
+    _CHANGES_SHOWN = 12
+    _BODIES_SHOWN = 3
+
+
+    def send_rule_update(self, cve_id: str, title: str, changes: List[Dict],
+                         dashboard_url: Optional[str] = None) -> bool:
+        """탐지 룰이 이미 있던 CVE 의 룰이 새 판이 되거나 새 룰이 붙었을 때 — CVE 하나에 한 통.
+        changes 는 rule_refresh.changes 가 만든 줄(kind · label · text · rule)이다."""
+        try:
+            lines = [f"*{esc(clip(title, 300))}*", ""]
+            for c in changes[:self._CHANGES_SHOWN]:
+                kind = "갱신" if c.get("kind") == "updated" else "새 룰"
+                lines.append(f"*{kind}* · {esc(clip(c.get('text', ''), 300))}")
+            if len(changes) > self._CHANGES_SHOWN:
+                lines.append(f"… 외 {len(changes) - self._CHANGES_SHOWN}건")
+
+            blocks = [
+                {"type": "header", "text": {"type": "plain_text", "text": clip(f"🔄 탐지 룰 갱신: {cve_id}", _HEADER_MAX)}},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(lines), _SECTION_MAX)}},
+                {"type": "divider"},
+            ]
+            shown = 0
+            for c in changes:
+                rule = c.get("rule")
+                if not isinstance(rule, dict) or not str(rule.get("code") or "").strip():
+                    continue
+                blocks.append({"type": "section", "text": {
+                    "type": "mrkdwn", "text": clip(_rule_block(c.get("label") or "", rule), _SECTION_MAX)}})
+                shown += 1
+                if shown >= self._BODIES_SHOWN:
+                    break
+            blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text":
+                           "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 출처 · 라이선스 · 전체 본문은 상세 리포트의 탐지 룰 칸에 있습니다."}]})
+            url = http_url(dashboard_url)
+            if url:
+                blocks.append({"type": "actions", "elements": [
+                    {"type": "button", "style": "primary",
+                     "text": {"type": "plain_text", "text": "상세 리포트"}, "url": url}]})
+
+            ok = self._send_slack_with_retry({"blocks": blocks}, f"탐지 룰 갱신 알림 ({cve_id})")
+            if ok:
+                logger.info(f"탐지 룰 갱신 알림 전송: {cve_id} ({len(changes)}줄)")
+            return ok
+
+        except Exception as e:
+            logger.error(f"탐지 룰 갱신 알림 실패: {e}")
+            return False
+
+
+    def send_rule_update_digest(self, items: List[Dict], dashboard_url: Optional[str] = None) -> bool:
+        """한 회차에 룰이 바뀐 CVE 가 묶음 기준을 넘으면 한 통으로 — items 는 {id, title, changes, url}."""
+        if not items:
+            return True
+        try:
+            updated = sum(1 for i in items if any(c.get("kind") == "updated" for c in i.get("changes") or []))
+            added = sum(1 for i in items if any(c.get("kind") == "added" for c in i.get("changes") or []))
+            lines = [f"*탐지 룰이 바뀐 CVE {len(items)}건* — 한 번에 많아 하나씩 보내지 않고 묶었습니다",
+                     f"• 룰 갱신 {updated}건 · 새 룰 {added}건 (CVE 기준)"]
+            rows = []
+            for i in items[:_ITEMS_SHOWN]:
+                changes = i.get("changes") or []
+                first = clip(changes[0].get("text", ""), 120) if changes else ""
+                more = f" 외 {len(changes) - 1}건" if len(changes) > 1 else ""
+                url = http_url(i.get("url"))
+                link = f" <{url}|상세>" if url else ""
+                rows.append(f"• `{i['id']}` {esc(clip(i.get('title') or i['id'], 48))} — {esc(first)}{more}{link}")
+            if len(items) > _ITEMS_SHOWN:
+                rows.append(f"  … 외 {len(items) - _ITEMS_SHOWN}건 — 대시보드에서 확인")
+
+            blocks = [
+                {"type": "header", "text": {"type": "plain_text", "text": clip(f"🔄 탐지 룰 갱신 {len(items)}건 (묶음)", _HEADER_MAX)}},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(lines), _SECTION_MAX)}},
+                {"type": "divider"},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(rows), _SECTION_MAX)}},
+                {"type": "context", "elements": [{"type": "mrkdwn", "text":
+                 "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 룰 본문은 CVE 마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
+            ] + self._dashboard_button(dashboard_url)
+
+            ok = self._send_slack_with_retry({"blocks": blocks}, "탐지 룰 갱신 묶음")
+            if ok:
+                logger.info(f"탐지 룰 갱신 묶음 전송: CVE {len(items)}건 (갱신 {updated} · 새 룰 {added})")
+            return ok
+
+        except Exception as e:
+            logger.error(f"탐지 룰 갱신 묶음 실패: {e}")
             return False

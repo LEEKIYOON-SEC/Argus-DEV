@@ -27,6 +27,7 @@ class Store(ABC):
     @abstractmethod
     def patch_states(self, updates: List[Dict], label: str = "상태") -> int:
         """저장된 상태에서 일부 키만 바꾼다 — updates 는 {"id", "patch": {키: 값}, (그 밖의 열)}.
+        그 밖의 열은 cvss_score · has_official_rules · rules_snapshot · last_rule_check_at · last_alert_at 만 받는다.
 
         상태를 읽고 → 오래 걸리는 일을 하고 → 통째로 다시 쓰면 그 사이 fast-lane 이 바꾼 값
         (발화 이력 · 등급 · KEV)이 옛 값으로 되돌아간다. 백필은 자기가 만든 키만 쓴다.
