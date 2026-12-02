@@ -114,14 +114,16 @@ def write_watermark(dt_utc: datetime.datetime,
     logger.info(f"워터마크 저장: {payload['last_processed_until']}")
 
 
-def read_backfill_offset() -> int:
-    v = _read_state().get("translation_scan_offset")
-    return v if isinstance(v, int) and v >= 0 else 0
+def read_backfill_cursor() -> str:
+    """번역 ②(CVE 번호 순서)가 마지막으로 본 CVE 번호 — 다음 회차는 그 뒤부터. '' 이면 처음부터."""
+    v = _read_state().get("translation_scan_after")
+    return v if isinstance(v, str) else ""
 
 
-def write_backfill_offset(offset: int) -> None:
+def write_backfill_cursor(after: str) -> None:
     data = _read_state()
-    data["translation_scan_offset"] = max(0, int(offset))
+    data["translation_scan_after"] = str(after or "")
+    data.pop("translation_scan_offset", None)  # 2026-12 까지 쓰던 행 번호 위치
     _write_state(data)
 
 

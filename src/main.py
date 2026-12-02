@@ -99,7 +99,7 @@ def translate_tracked(db: Store, deadline_ts: float) -> int:
     run = {"sent": 0, "failed": 0, "unusable": 0, "seen": set(),
            "done": {"우선": 0, "차례": 0, "제목": 0}}
     scanned_total = 0
-    max_windows = (total // pool + 2) if total else 25
+    windows = (total // pool + 2) if total else 25
     try:
         # 1) 먼저 — 알림 등급(T0 · T1)이거나 최근 공개된 CVE 중 한국어 제목이 없는 것.
         #    CVE 번호 순서로만 돌면 새 알림(번호가 큰 행)이 한 바퀴를 기다린다.
@@ -114,58 +114,63 @@ def translate_tracked(db: Store, deadline_ts: float) -> int:
             logger.info(f"🈯 우선 번역 {len(items)}건 (알림 등급 · 최근 {days}일 공개 · 한국어 제목 없음)")
             _translate_items(db, items, stop_ts, run, "우선")
 
-        # 2) 그다음 — 지금까지처럼 CVE 번호 순서로 돈다(제목 · 설명 중 하나라도 한국어가 아닌 행).
-        while (run["sent"] < budget and time.time() < stop_ts and max_windows > 0
+        # 2) 그다음 — CVE 번호 순서로 돈다(제목 · 설명 중 하나라도 한국어가 아닌 행). 저장소가 그런 행만 꺼낸다 —
+        #    예전에는 표 전체(2026-12 약 2만 2천 행)를 200행씩 읽어 여기서 골랐다. 이어 볼 곳은 마지막으로 본 CVE 번호다.
+        while (run["sent"] < budget and time.time() < stop_ts and windows > 0
                and not _translation_exhausted()):
-            max_windows -= 1
-            offset = pstate.read_backfill_offset()
-            if total and offset >= total:
-                offset = 0
-            candidates = db.get_translation_backfill_candidates(limit=pool, offset=offset)
+            windows -= 1
+            after = pstate.read_backfill_cursor()
+            candidates = db.get_translation_backfill_candidates(limit=pool, after=after,
+                                                                rule=translation.TITLE_RULE)
             if not candidates:
-                logger.info(f"번역: 후보 없음 (스캔 {offset:,}/{total:,}행 — 다음 실행도 "
-                            f"{offset:,}부터. 조회 실패였다면 여기서 다시 본다)")
+                if after:
+                    pstate.write_backfill_cursor("")
+                    logger.info(f"번역: {after} 뒤로 번역할 행 없음 — 다음 회차는 처음부터")
+                else:
+                    logger.info("번역: 번역할 행 없음 (제목 · 설명 모두 한국어이거나 답을 쓸 수 없었던 행뿐)")
                 break
 
             items = []
-            scanned = 0
+            last = after
+            looked = 0
             for row in candidates:
-                scanned += 1
+                looked += 1
+                last = row['id']
                 if not _wanted(row, run):
                     continue
                 items.append(translation.make_item(row['id'], row.get('last_alert_state') or {}))
                 if len(items) >= budget - run["sent"]:
                     break
 
-            next_offset = offset + scanned
-            wrapped = bool(total and next_offset >= total) or len(candidates) < pool
-            pstate.write_backfill_offset(0 if wrapped else next_offset)
-            scanned_total += scanned
+            wrapped = looked == len(candidates) and len(candidates) < pool
+            pstate.write_backfill_cursor("" if wrapped else last)
+            scanned_total += looked
 
             if items:
                 logger.info(f"🈯 영문 {len(items)}건 처리 "
-                            f"(스캔 {offset:,}~{offset + scanned:,}/{total:,}행)")
+                            f"(CVE 번호 순서 — {after or '처음'} 다음부터 후보 {looked}행)")
                 _translate_items(db, items, stop_ts, run, "차례")
 
             if wrapped:
-                logger.info("번역: 전체를 한 바퀴 돌았다 — 다음 회차는 처음부터")
+                logger.info("번역: 번역할 행을 끝까지 봤다 — 다음 회차는 처음부터")
                 break
 
         # 3) 마지막 — '제품 이름 + 취약점' 제목을 다시 만든다. 남은 한도 안에서 회차마다 조금씩.
+        #    제품 이름은 지금 제목 그대로 두고 모델에게는 유형만 받는다(translation.asks_type).
         _regenerate_generic_titles(db, budget, stop_ts, run)
     except Exception as e:
         logger.warning(f"번역 중단(오류): {e}")
 
     if _translation_exhausted():
         logger.warning("번역 중단 — 일일 한도(RPD/TPD) 소진. 남은 대상은 한도가 "
-                       "풀린 뒤 다음 회차가 이어받는다 (창 위치는 저장돼 있다)")
+                       "풀린 뒤 다음 회차가 이어받는다 (이어 볼 CVE 번호는 저장돼 있다)")
     done = sum(run["done"].values())
     if done:
         db.request_full_export()
     by = run["done"]
     logger.info(f"🈯 번역 완료: {done:,}건 한글화 (우선 {by['우선']:,} · 차례 {by['차례']:,} · "
                 f"제목 다시 만들기 {by['제목']:,}) · 답 없음 {run['failed']:,}건(다음 회차가 다시 보낸다) · "
-                f"쓸 수 없는 답 {run['unusable']:,}건 · {scanned_total:,}행 스캔 · "
+                f"쓸 수 없는 답 {run['unusable']:,}건 · 번호 순서 후보 {scanned_total:,}행 · "
                 f"{'다음 export는 전량' if done else '변경 없음'}")
     return done
 
@@ -215,8 +220,8 @@ def _regenerate_generic_titles(db: Store, budget: int, stop_ts: float, run: Dict
     if checked:
         db.patch_states(checked, "제목 확인")
     if items:
-        logger.info(f"🈯 제목 다시 만들기 {len(items)}건 ('제품 이름 + 취약점' · 회차당 최대 "
-                    f"{config.PERFORMANCE['translation_regen_per_run']}건)")
+        logger.info(f"🈯 제목 다시 만들기 {len(items)}건 ('제품 이름 + 취약점' → 제품 이름은 그대로 두고 유형만 · "
+                    f"회차당 최대 {config.PERFORMANCE['translation_regen_per_run']}건)")
         _translate_items(db, items, stop_ts, run, "제목")
 
 
@@ -282,7 +287,10 @@ def generate_korean_summaries_batch(items: List[Dict],
         return results
 
     batch_size = config.PERFORMANCE["translation_batch_size"]
-    chunks = [items[i:i + batch_size] for i in range(0, len(items), batch_size)]
+    # 유형만 묻는 항목(유형 없는 제목 다시 만들기)과 번역할 항목은 지시문이 달라 한 묶음에 섞지 않는다.
+    groups = ([it for it in items if not translation.asks_type(it)],
+              [it for it in items if translation.asks_type(it)])
+    chunks = [g[i:i + batch_size] for g in groups for i in range(0, len(g), batch_size)]
     total_chunks = len(chunks)
     concurrency = max(1, config.PERFORMANCE["translation_concurrency"])
     logger.info(f"번역: {len(items)}건 → 배치 {total_chunks}청크 "
@@ -341,11 +349,11 @@ def generate_korean_summaries_batch(items: List[Dict],
 
 def _translate_chunk(chunk: List[Dict],
                      retry_on_transient: bool) -> Tuple[Optional[Dict[str, Tuple[str, str]]], str]:
-    prompt = translation.batch_prompt(chunk)
+    prompt, answer_key = translation.prompt_for(chunk)
     max_attempts = 3 if retry_on_transient else 1
     reason = "skip"
     for model, limiter_key in _TRANSLATION_STAGES:
-        out, reason = _translate_chunk_with(chunk, prompt, model, limiter_key, max_attempts)
+        out, reason = _translate_chunk_with(chunk, prompt, model, limiter_key, max_attempts, answer_key)
         if out is not None:
             return out, "ok"
         if reason not in _TR_STAGE_ADVANCE:
@@ -354,7 +362,8 @@ def _translate_chunk(chunk: List[Dict],
 
 
 def _translate_chunk_with(chunk: List[Dict], prompt: str, model: str, limiter_key: str,
-                          max_attempts: int) -> Tuple[Optional[Dict[str, Tuple[str, str]]], str]:
+                          max_attempts: int, answer_key: str = "title_ko"
+                          ) -> Tuple[Optional[Dict[str, Tuple[str, str]]], str]:
     for attempt in range(1, max_attempts + 1):
         try:
             # 한도 자리를 잡기 전에 만든다 — 만들다 실패하면(기타 오류) 자리를 쓰지 않고 다음 회차가 다시 보낸다.
@@ -382,7 +391,7 @@ def _translate_chunk_with(chunk: List[Dict], prompt: str, model: str, limiter_ke
 
             text = response.text or ""
             # 깨진 답에서도 온전한 항목은 쓴다. 못 읽은 항목은 넣지 않는다 — 다음 회차가 다시 보낸다.
-            answers = translation.parse_batch_answer(text, len(chunk))
+            answers = translation.parse_batch_answer(text, len(chunk), answer_key)
             out = {chunk[n - 1]['id']: answer for n, answer in answers.items()}
             if not out:
                 sample = re.sub(r"\s+", " ", text).strip()

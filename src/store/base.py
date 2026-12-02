@@ -51,8 +51,8 @@ class Store(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get_translation_backfill_candidates(self, limit: int = 60,
-                                            offset: int = 0) -> List[Dict]:
+    def get_translation_backfill_candidates(self, limit: int, after: str, rule: int) -> List[Dict]:
+        """CVE 번호가 after 보다 큰 행 중 번역할 것(보이는 제목에 한글이 없거나 보이는 설명이 영어)만 번호 순서로."""
         raise NotImplementedError
 
     @abstractmethod

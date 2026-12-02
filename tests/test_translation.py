@@ -73,7 +73,8 @@ def fail(_line):
 
 
 class FakeModels:
-    """일괄 번역 지시문의 번호 줄('1. Title: …')마다 answer(줄)로 답한다. None 이면 그 항목을 답에서 뺀다."""
+    """일괄 번역 지시문의 번호 줄('1. Title: …')마다 answer(줄)로 답한다. None 이면 그 항목을 답에서 뺀다.
+    유형만 묻는 지시문(type_ko)이면 answer 의 첫 값을 유형으로 답한다."""
 
     def __init__(self, answer):
         self.answer = answer
@@ -81,11 +82,12 @@ class FakeModels:
 
     def generate_content(self, model, contents, config=None):
         self.prompts.append(contents)
+        key = "type_ko" if '"type_ko"' in contents else "title_ko"
         out = []
         for n, line in re.findall(r"^(\d+)\. (Title: .*)$", contents, re.MULTILINE):
             res = self.answer(line)
             if res is not None:
-                out.append({"n": int(n), "title_ko": res[0], "desc_ko": res[1]})
+                out.append({"n": int(n), key: res[0], "desc_ko": res[1]})
         return types.SimpleNamespace(text=json.dumps(out, ensure_ascii=False), usage_metadata=None)
 
     def titles(self):
@@ -256,27 +258,32 @@ class TranslateRunTests(unittest.TestCase):
         self.assertEqual([t.split()[0] for t in models.titles()], ["Exploited", "Weaponized", "Recent", "Old"],
                          "T0 → T1 → 최근 공개 → 나머지는 CVE 번호 순서. 우선 처리한 행은 같은 회차에 다시 보내지 않는다")
 
-    def test_generic_titles_are_rewritten_only_with_a_type(self):
+    def test_generic_titles_get_only_a_type_after_their_own_product_words(self):
         _add(self.db, "CVE-2026-0200", tier="T0", title="Apple iOS and iPadOS vulnerability",
              title_ko="Apple iOS 및 iPadOS 취약점",
              description="Processing a maliciously crafted image may lead to arbitrary code execution.",
-             desc_ko="악성 이미지를 처리하면 임의 코드가 실행될 수 있다.")
+             desc_ko="악성 이미지를 처리하면 임의 코드가 실행될 수 있다.",
+             affected=[{"vendor": "Apple", "product": "iOS and iPadOS"}])
         _add(self.db, "CVE-2026-0201", tier="T2", title="Oracle WebLogic Server vulnerability",
              title_ko="Oracle WebLogic Server 취약점", desc_ko="원격 공격자가 서버를 장악할 수 있다.")
         _add(self.db, "CVE-2026-0202", tier="T2", title="WordPress Foo plugin <= 1.0 - SQL Injection",
              title_ko="WordPress Foo 플러그인 <= 1.0 - SQL Injection 취약점", desc_ko="SQL 문을 조작할 수 있다.")
         _add(self.db, "CVE-2026-0203", tier="T2", title="Apache Tomcat RCE",
              title_ko="Apache Tomcat 원격 코드 실행 취약점", desc_ko="원격 코드가 실행된다.")
-        answers = {"Apple iOS and iPadOS vulnerability": ("Apple iOS 및 iPadOS 임의 코드 실행 취약점", "새 설명"),
-                   "Oracle WebLogic Server vulnerability": ("Oracle WebLogic Server 취약점", "새 설명")}
+        answers = {"Apple iOS 및 iPadOS 취약점": ("임의 코드 실행", ""),
+                   "Oracle WebLogic Server 취약점": ("보안", "")}
         models = self.use(lambda line: answers[re.match(r"Title: (.*?) / ", line).group(1)])
         self.assertEqual(self.run_once(), 1)
         self.assertEqual(sorted(models.titles()), sorted(answers), "유형이 있는 제목은 보내지 않는다")
+        for prompt in models.prompts:
+            self.assertIn('"type_ko"', prompt, "제목이 아니라 유형만 묻는다")
+            self.assertNotIn("Product:", prompt, "영향 제품 칸을 주지 않는다 — 제품 이름은 지금 제목의 것")
         st = _state(self.db, "CVE-2026-0200")
-        self.assertEqual(st["title_ko"], "Apple iOS 및 iPadOS 임의 코드 실행 취약점")
+        self.assertEqual(st["title_ko"], "Apple iOS 및 iPadOS 임의 코드 실행 취약점",
+                         "영향 제품 칸('iOS and iPadOS')이 아니라 지금 제목의 제품 이름")
         self.assertEqual(st["desc_ko"], "악성 이미지를 처리하면 임의 코드가 실행될 수 있다.", "설명은 그대로")
         st = _state(self.db, "CVE-2026-0201")
-        self.assertEqual(st["title_ko"], "Oracle WebLogic Server 취약점", "유형 없는 답은 쓰지 않는다")
+        self.assertEqual(st["title_ko"], "Oracle WebLogic Server 취약점", "유형이 아닌 답('보안')은 쓰지 않는다")
         self.assertEqual((st["ko_rule"], st["ko_tried"]), (RULE, "Oracle WebLogic Server vulnerability"))
         for cve_id in ("CVE-2026-0202", "CVE-2026-0203"):
             st = _state(self.db, cve_id)
@@ -285,6 +292,69 @@ class TranslateRunTests(unittest.TestCase):
         sent = len(models.prompts)
         self.run_once()
         self.assertEqual(len(models.prompts), sent, "다시 볼 제목이 남지 않았다")
+
+    def test_regeneration_keeps_the_product_words_when_the_answer_names_another_product(self):
+        """2026-12-01 운영에서 바뀐 제품 이름 — 모델이 영향 제품 칸의 이름을 붙여 답해도 지금 제목의 제품 이름만 남는다."""
+        _add(self.db, "CVE-2026-0210", tier="T0", title="Ivanti Sentry vulnerability", title_ko="Ivanti Sentry 취약점",
+             desc_ko="인증 없이 OS 명령을 실행할 수 있다.", affected=[{"vendor": "ivanti", "product": "Sentry"}])
+        _add(self.db, "CVE-2026-0211", tier="T0", title="", title_ko="NGINX ngx_http_v2_module 취약점",
+             desc_ko="HTTP/2 처리 중 힙 버퍼 오버플로우가 일어난다.",
+             affected=[{"vendor": "F5", "product": "NGINX Plus"}, {"vendor": "F5", "product": "NGINX Open Source"}])
+        _add(self.db, "CVE-2026-0212", tier="T0", title="Microsoft SQL Server vulnerability",
+             title_ko="Microsoft SQL Server 취약점", desc_ko="조작한 쿼리로 데이터를 읽을 수 있다.",
+             affected=[{"vendor": "Microsoft", "product": "SQL Server"}])
+        answers = {"Ivanti Sentry 취약점": ("ivanti Sentry OS 커맨드 인젝션 취약점", ""),
+                   "NGINX ngx_http_v2_module 취약점": ("F5 NGINX Plus 힙 버퍼 오버플로우", ""),
+                   "Microsoft SQL Server 취약점": ("SQL 인젝션", "")}
+        self.use(lambda line: answers[re.match(r"Title: (.*?) / ", line).group(1)])
+        self.assertEqual(self.run_once(), 3)
+        self.assertEqual(_state(self.db, "CVE-2026-0210")["title_ko"], "Ivanti Sentry OS 커맨드 인젝션 취약점")
+        self.assertEqual(_state(self.db, "CVE-2026-0211")["title_ko"], "NGINX ngx_http_v2_module 힙 버퍼 오버플로우 취약점")
+        self.assertEqual(_state(self.db, "CVE-2026-0212")["title_ko"], "Microsoft SQL Server SQL 인젝션 취약점",
+                         "제품 이름의 낱말 하나('SQL')로는 유형을 깎지 않는다")
+
+    def test_type_requests_and_translations_are_sent_in_separate_requests(self):
+        _add(self.db, "CVE-2019-0300", tier="T2", published="2019-01-01", title="Widget lets attackers read files")
+        _add(self.db, "CVE-2019-0301", tier="T2", published="2019-01-01", title="Oracle WebLogic Server vulnerability",
+             title_ko="Oracle WebLogic Server 취약점",
+             description="Easily exploitable vulnerability allows unauthenticated attackers to take over the server.")
+
+        def answer(line):
+            if "Widget" in line:
+                return "Widget 임의 파일 읽기 취약점", "파일을 읽을 수 있다."
+            return "원격 코드 실행", "인증 없이 서버를 장악할 수 있다."
+
+        models = self.use(answer)
+        with mock.patch.dict(config.PERFORMANCE, {"translation_batch_size": 6}):
+            self.assertEqual(self.run_once(), 2)
+        self.assertEqual(len(models.prompts), 2, "같은 회차의 두 행이지만 지시문이 달라 한 요청에 섞지 않는다")
+        kinds = sorted("type" if '"type_ko"' in p else "title" for p in models.prompts)
+        self.assertEqual(kinds, ["title", "type"])
+        type_prompt = next(p for p in models.prompts if '"type_ko"' in p)
+        self.assertIn("/ Desc needed", type_prompt, "설명이 영어면 유형과 함께 설명도 묻는다")
+        st = _state(self.db, "CVE-2019-0301")
+        self.assertEqual((st["title_ko"], st["desc_ko"]),
+                         ("Oracle WebLogic Server 원격 코드 실행 취약점", "인증 없이 서버를 장악할 수 있다."))
+        self.assertEqual(_state(self.db, "CVE-2019-0300")["title_ko"], "Widget 임의 파일 읽기 취약점")
+
+    def test_id_rotation_reads_only_rows_to_translate_and_resumes_after_the_last_id(self):
+        for i in range(1, 6):
+            _add(self.db, f"CVE-2019-000{i}", tier="T2", published="2019-01-01",
+                 title=f"Widget {i} lets attackers read files")
+        _add(self.db, "CVE-2019-0000", tier="T2", published="2019-01-01",
+             title_ko="Widget 파일 읽기 취약점", desc_ko="파일을 읽을 수 있다.")
+        models = self.use(lambda line: ("Widget 파일 읽기 취약점", "파일을 읽을 수 있다."))
+        with mock.patch.dict(config.PERFORMANCE, {"translation_backfill_pool": 2}), \
+                mock.patch.object(main, "_translation_budget", return_value=3):
+            self.assertEqual(self.run_once(), 3)
+            self.assertEqual([t.split()[1] for t in models.titles()], ["1", "2", "3"])
+            self.assertEqual(pstate.read_backfill_cursor(), "CVE-2019-0003", "한도가 찬 곳 — 다음 회차는 그 뒤부터")
+            self.assertEqual(self.run_once(), 2)
+            self.assertEqual([t.split()[1] for t in models.titles()], ["1", "2", "3", "4", "5"])
+            self.assertEqual(pstate.read_backfill_cursor(), "", "끝에 닿았다 — 다음 회차는 처음부터")
+            sent = len(models.prompts)
+            self.assertEqual(self.run_once(), 0)
+            self.assertEqual(len(models.prompts), sent, "번역할 행이 없으면 아무것도 보내지 않는다")
 
     def test_regeneration_uses_only_what_is_left_and_keeps_to_its_cap(self):
         _add(self.db, "CVE-2026-0300", tier="T3", title="Ivanti Sentry vulnerability", title_ko="Ivanti Sentry 취약점",
@@ -296,13 +366,13 @@ class TranslateRunTests(unittest.TestCase):
         with mock.patch.dict(config.PERFORMANCE, {"translation_regen_per_run": 1}), \
                 mock.patch.object(main, "_translation_budget", return_value=2):
             self.run_once()
-        self.assertEqual(models.titles(), ["Widget allows attackers to read files", "Microsoft Office vulnerability"],
+        self.assertEqual(models.titles(), ["Widget allows attackers to read files", "Microsoft Office 취약점"],
                          "다른 번역을 먼저 하고, 남은 한도(1건) 안에서 회차당 1건 — 등급이 높은 것부터")
         self.assertEqual(_state(self.db, "CVE-2026-0300")["title_ko"], "Ivanti Sentry 취약점")
         with mock.patch.object(main, "_translation_budget", return_value=1):
             self.run_once()
         self.assertEqual(len(models.titles()), 3)
-        self.assertEqual(models.titles()[-1], "Ivanti Sentry vulnerability")
+        self.assertEqual(models.titles()[-1], "Ivanti Sentry 취약점")
 
 
 class TranslationQueryTests(unittest.TestCase):
@@ -342,6 +412,28 @@ class TranslationQueryTests(unittest.TestCase):
         _add(self.db, "CVE-2026-0024", tier="T0")
         rows = self.db.get_title_regen_candidates(limit=50, rule=RULE)
         self.assertEqual([r["id"] for r in rows], ["CVE-2026-0021", "CVE-2026-0020"])
+
+    def test_backfill_query_takes_only_rows_to_translate_in_id_order(self):
+        _add(self.db, "CVE-2026-0003", title="Widget lets attackers read files")
+        _add(self.db, "CVE-2026-0001", title_ko="Widget 파일 읽기 취약점", desc_ko="파일을 읽을 수 있다.")
+        _add(self.db, "CVE-2026-0002", title_ko="Widget 파일 읽기 취약점")
+        _add(self.db, "CVE-2026-0004", title="Widget flaw", ko_tried="Widget flaw", ko_rule=RULE)
+        _add(self.db, "CVE-2026-0005", title="Widget flaw", ko_tried="Widget flaw")
+        _add(self.db, "CVE-2026-0006", title_ko="Widget 파일 읽기 취약점", description="", desc_ko="")
+        _add(self.db, "CVE-2026-0007", title_ko="Widget 파일 읽기 취약점", description="1.2.3")
+        rows = self.db.get_translation_backfill_candidates(limit=10, after="", rule=RULE)
+        self.assertEqual([r["id"] for r in rows], ["CVE-2026-0002", "CVE-2026-0003", "CVE-2026-0005"],
+                         "제목 원문 · 설명 원문만, 번호 순서로. 모두 한국어 · 지금 규칙으로 쓸 수 없던 제목 · 글자 없는 설명은 빼고")
+        for r in rows:
+            self.assertTrue(translation.wants(r["last_alert_state"]), r["id"])
+            self.assertFalse(translation.tried(r["last_alert_state"]), r["id"])
+        self.assertEqual([r["id"] for r in self.db.get_translation_backfill_candidates(
+            limit=10, after="CVE-2026-0002", rule=RULE)], ["CVE-2026-0003", "CVE-2026-0005"], "after 다음부터")
+        self.assertEqual([r["id"] for r in self.db.get_translation_backfill_candidates(
+            limit=1, after="", rule=RULE)], ["CVE-2026-0002"])
+        self.assertEqual(set(rows[0]["last_alert_state"]), {"title", "title_ko", "description", "desc_ko", "cwe",
+                                                            "affected", "ko_tried", "ko_rule", "tier", "published"},
+                         "상태 전체(분석 · 참고 링크)를 받지 않는다")
 
     def test_queries_return_only_what_translation_needs(self):
         _add(self.db, "CVE-2026-0030", tier="T0", cwe=["CWE-79"], analysis={"impact": "x" * 5000},
@@ -434,6 +526,92 @@ class TitleRuleTests(unittest.TestCase):
         self.assertEqual(translation.review(dict(item, need_title=False), ("다른 제목", "파일을 읽을 수 있다.")),
                          {"desc_ko": "파일을 읽을 수 있다.", "ko_rule": RULE}, "한국어 제목은 답으로 바꾸지 않는다")
 
+    def test_product_part(self):
+        cases = {"Apple iOS 및 iPadOS 취약점": "Apple iOS 및 iPadOS",
+                 "Apache Tomcat Mapper 컴포넌트의 취약점": "Apache Tomcat Mapper 컴포넌트",
+                 "Talend ESB Runtime 5.1 ~ 7.3.1-R2021-09 버전의 보안 취약점": "Talend ESB Runtime 5.1 ~ 7.3.1-R2021-09 버전",
+                 "HCL BigFix Service Management의 다수 보안 취약점": "HCL BigFix Service Management",
+                 "IBM Guardium Data Protection의 여러 취약점": "IBM Guardium Data Protection",
+                 "Oracle Java SE RMI 관련 취약점": "Oracle Java SE RMI",
+                 "Node.js 보안 취약점": "Node.js",
+                 "Canonical Ubuntu 커널 취약점": "Canonical Ubuntu 커널",
+                 "VMware Workspace One Access 및 관련 제품 취약점": "VMware Workspace One Access 및 관련 제품",
+                 "Zyxel GS1900-24E 펌웨어 취약점": "Zyxel GS1900-24E 펌웨어",
+                 "WordPress File Upload 플러그인 취약점 ": "WordPress File Upload 플러그인",
+                 "Control Web Panel (CWP) 0.9.8.1209 이전 버전의 취약점": "Control Web Panel (CWP) 0.9.8.1209 이전 버전",
+                 "Apple macOS": "", "": "", None: ""}
+        for title, want in cases.items():
+            self.assertEqual(translation.product_part(title), want, title)
+
+    def test_compose_title_keeps_the_product_words_and_takes_only_the_type(self):
+        item = translation.make_item("CVE-1", {"title": "Ivanti Sentry vulnerability", "title_ko": "Ivanti Sentry 취약점",
+                                               "affected": [{"vendor": "ivanti", "product": "Sentry"}]})
+        self.assertTrue(translation.asks_type(item))
+        self.assertEqual(item["base"], "Ivanti Sentry")
+        want = "Ivanti Sentry OS 커맨드 인젝션 취약점"
+        for answer in ("OS 커맨드 인젝션", " 'OS 커맨드 인젝션 취약점'. ", "ivanti Sentry OS 커맨드 인젝션 취약점",
+                       "Ivanti Sentry의 OS 커맨드 인젝션", "Sentry OS 커맨드 인젝션", "Ivanti Sentry: OS 커맨드 인젝션"):
+            self.assertEqual(translation.compose_title(item, answer), want, answer)
+        for answer in ("", "취약점", "Ivanti Sentry", "Ivanti Sentry 취약점", "x" * (translation.TYPE_MAX + 1), None):
+            self.assertEqual(translation.compose_title(item, answer), "", repr(answer))
+        sql = translation.make_item("CVE-2", {"title_ko": "Microsoft SQL Server 취약점",
+                                              "affected": [{"vendor": "Microsoft", "product": "SQL Server"}]})
+        self.assertEqual(translation.compose_title(sql, "SQL 인젝션"), "Microsoft SQL Server SQL 인젝션 취약점",
+                         "제품 이름의 낱말 하나('SQL')는 떼지 않는다")
+        self.assertEqual(translation.compose_title(sql, "SQL Server SQL 인젝션"), "Microsoft SQL Server SQL 인젝션 취약점")
+        nginx = translation.make_item("CVE-3", {"title_ko": "NGINX ngx_http_v2_module 취약점",
+                                                "affected": [{"vendor": "F5", "product": "NGINX Plus"},
+                                                             {"vendor": "F5", "product": "NGINX Open Source"}]})
+        self.assertEqual(translation.compose_title(nginx, "F5 NGINX Plus 힙 버퍼 오버플로우"),
+                         "NGINX ngx_http_v2_module 힙 버퍼 오버플로우 취약점")
+        for answer in ("F5 NGINX Plus ngx_http_v2_module 힙 버퍼 오버플로우", "ngx_http_v2_module 힙 버퍼 오버플로우"):
+            self.assertEqual(translation.compose_title(nginx, answer), "NGINX ngx_http_v2_module 힙 버퍼 오버플로우 취약점",
+                             "부품 이름이 다시 오면 뗀다")
+        bigip = translation.make_item("CVE-6", {"title_ko": "BIG-IP APM OAuth 취약점",
+                                                "affected": [{"vendor": "F5", "product": "BIG-IP"}]})
+        self.assertEqual(translation.compose_title(bigip, "F5 BIG-IP APM OAuth 힙 버퍼 오버플로"),
+                         "BIG-IP APM OAuth 힙 버퍼 오버플로 취약점")
+        self.assertEqual(translation.compose_title(sql, "Server-Side Request Forgery"),
+                         "Microsoft SQL Server Server-Side Request Forgery 취약점",
+                         "제품 이름의 낱말 하나('Server')나 하이픈으로 이어진 말은 떼지 않는다")
+        self.assertFalse(translation.asks_type(translation.make_item("CVE-4", {"title": "Widget flaw allows reads"})))
+        self.assertFalse(translation.asks_type(translation.make_item("CVE-5", {"title_ko": "Apple macOS 취약점",
+                                                                              "ko_rule": RULE})), "이미 본 제목")
+
+    def test_review_of_a_type_answer(self):
+        item = translation.make_item("CVE-1", {"title": "Apple macOS vulnerability", "title_ko": "Apple macOS 취약점"})
+        self.assertEqual(translation.review(item, ("권한 상승", "")),
+                         {"title_ko": "Apple macOS 권한 상승 취약점", "ko_rule": RULE})
+        for bad in ("보안", "", "Apple macOS"):
+            self.assertEqual(translation.review(item, (bad, "")), {"ko_rule": RULE, "ko_tried": "Apple macOS vulnerability"},
+                             bad)
+        en = translation.make_item("CVE-2", {"title": "Apple macOS vulnerability", "title_ko": "Apple macOS 취약점",
+                                             "description": "A logic issue lets a malicious app gain root privileges."})
+        self.assertEqual(translation.review(en, ("권한 상승", "악성 앱이 root 권한을 얻을 수 있다.")),
+                         {"title_ko": "Apple macOS 권한 상승 취약점", "desc_ko": "악성 앱이 root 권한을 얻을 수 있다.",
+                          "ko_rule": RULE})
+
+    def test_type_prompt(self):
+        item = translation.make_item("CVE-1", {"title": "Apple iOS and iPadOS\nvulnerability",
+                                               "title_ko": "Apple iOS 및 iPadOS 취약점", "cwe": ["CWE-787"],
+                                               "description": "Processing a crafted image may lead to code execution.",
+                                               "desc_ko": "조작한 이미지를 처리하면 코드가 실행될 수 있다."})
+        prompt, key = translation.prompt_for([item, item])
+        self.assertEqual(key, "type_ko")
+        self.assertIn('[{"n":1,"type_ko":"...","desc_ko":"..."},...]', prompt)
+        self.assertIn("1. Title: Apple iOS 및 iPadOS 취약점 / Original: Apple iOS and iPadOS vulnerability / CWE: CWE-787",
+                      prompt)
+        self.assertIn("Do not write product, vendor, component or version names", prompt)
+        self.assertNotIn("Product:", prompt)
+        self.assertNotIn("Desc needed", prompt, "한국어 설명이 있으면 설명은 묻지 않는다")
+        en = translation.make_item("CVE-2", {"title_ko": "Apple macOS 취약점",
+                                             "description": "A logic issue lets a malicious app gain root privileges."})
+        prompt, _ = translation.prompt_for([en])
+        self.assertIn("/ Desc needed", prompt)
+        self.assertIn('desc_ko: only where the line ends with "Desc needed"', prompt)
+        self.assertEqual(translation.prompt_for([translation.make_item("CVE-3", {"title": "Widget flaw allows reads"})])[1],
+                         "title_ko")
+
     def test_prompts_keep_the_json_format_and_one_line_per_cve(self):
         item = translation.make_item("CVE-2026-1", {"title": "Widget\nflaw", "description": "Line one.\n\nLine two.",
                                                      "cwe": ["CWE-22"]})
@@ -488,6 +666,16 @@ class BatchAnswerTests(unittest.TestCase):
         for text in ("", "Sorry, I can't help with that.", '[{"n":1,"title_ko":"","desc_ko":""}]', "[1, 2, 3]", None):
             self.assertEqual(self.parse(text), {}, repr(text))
 
+    def test_type_answers(self):
+        text = '[{"n":1,"type_ko":"원격 코드 실행","desc_ko":""},{"n":2,"title_ko":"Apple macOS 권한 상승 취약점","desc_ko":""}]'
+        self.assertEqual(translation.parse_batch_answer(text, 2, "type_ko"),
+                         {1: ("원격 코드 실행", ""), 2: ("Apple macOS 권한 상승 취약점", "")},
+                         "제목으로 답한 항목도 읽는다 — compose_title 이 유형만 남긴다")
+        self.assertEqual(translation.parse_batch_answer('{"n":1,"type_ko":"XSS"} {"n":2,"type_ko":"SSRF"}', 2, "type_ko"),
+                         {1: ("XSS", ""), 2: ("SSRF", "")}, "배열 없이 객체만")
+        self.assertEqual(translation.parse_batch_answer('[{"n":1,"type_ko":"XSS","desc_ko":""}]', 1), {},
+                         "번역 묶음은 type_ko 를 읽지 않는다")
+
 
 class AnswerParsingTests(unittest.TestCase):
     """모델 응답 → 답한 항목만. 읽을 것이 하나도 없으면 (None, 'parse')."""
@@ -522,6 +710,38 @@ class AnswerParsingTests(unittest.TestCase):
                    '{"n":3,"title_ko":"다 취약')
         self.assertEqual(main._translate_chunk_with(chunk, "p", "m", "gemma_31b", 1),
                          ({"A": ("가 취약점", "가")}, "ok"))
+
+    def test_type_answer_is_read_with_its_key(self):
+        chunk = [{"id": "A"}, {"id": "B"}]
+        self.reply('[{"n":1,"type_ko":"XSS","desc_ko":""},{"n":2,"type_ko":"SSRF","desc_ko":""}]')
+        self.assertEqual(main._translate_chunk_with(chunk, "p", "m", "gemma_31b", 1, "type_ko"),
+                         ({"A": ("XSS", ""), "B": ("SSRF", "")}, "ok"))
+
+
+class BackfillPassTests(unittest.TestCase):
+    """maintenance backfill-translations — 한 번 돌아 아무것도 바뀌지 않으면(한글화 0 · 이어 볼 위치 그대로) 멈춘다."""
+
+    def test_passes_stop_when_nothing_moves(self):
+        import backfill_translations as bt
+        db = _db()
+        self.addCleanup(setattr, pstate, "_DB_HANDLE", None)
+        calls = []
+        with mock.patch.object(bt, "create_store", return_value=db), \
+                mock.patch.object(bt.bulk, "translate_tracked", side_effect=lambda _db, _d: calls.append(1) or 0), \
+                mock.patch.object(bt.bulk, "_translation_exhausted", return_value=False):
+            self.assertEqual(bt.run(), 0)
+        self.assertEqual(len(calls), 1)
+
+    def test_passes_go_on_while_titles_are_rewritten(self):
+        import backfill_translations as bt
+        db = _db()
+        self.addCleanup(setattr, pstate, "_DB_HANDLE", None)
+        calls = []
+        with mock.patch.object(bt, "create_store", return_value=db), \
+                mock.patch.object(bt.bulk, "translate_tracked", side_effect=lambda _db, _d: calls.append(1) or 60), \
+                mock.patch.object(bt.bulk, "_translation_exhausted", return_value=False):
+            bt.run()
+        self.assertEqual(len(calls), bt.PASSES)
 
 
 if __name__ == "__main__":

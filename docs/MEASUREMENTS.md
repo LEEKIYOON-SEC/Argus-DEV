@@ -8,6 +8,26 @@
 
 ---
 
+## 2026-12-02 · 9차 대조 — ② 새 조회 · 제목 되돌리기 dry-run · 제목 붙이기 (운영 export 12-01 02:43 · 16:33 UTC)
+
+16:33 export 22,661행을 메모리 SQLite 에 넣고 9차 코드(실제 SQL)로 돌렸다:
+
+```
+② 새 조회        36행 — 번역할 행(translation.wants) 34 · 빠진 것 0 · 더 꺼낸 것 2(설명이 'N/A' · 'RPC-over…' 처럼 짧은 영어 —
+                 Python 판정이 거른다). 예전에는 회차마다 22,661행을 상태째 읽었다
+되돌리기 dry-run 예전 제목 2,894 = 되돌림 28 · 제품 이름 그대로 유형만 붙음 116 · 아직 예전 제목 2,750
+                 되돌림 28 = 나빠진 14 + 벤더를 붙이는 등 나아졌거나 뜻이 같은 14(함께 되돌리기로 정함)
+제목 붙이기      바뀐 144건에서 유형을 떼어 '<예전 제품 이름> <유형> 취약점'으로 붙여 봄 — 141건(3건은 모델이 영향 제품 칸에도 없는
+                 이름을 써서 유형을 떼지 못함: Cisco ASA 2 · CWP 1)
+  예  ivanti Sentry OS 커맨드 인젝션 취약점 → Ivanti Sentry OS 커맨드 인젝션 취약점
+      F5 NGINX Plus ngx_http_rewrite_module 힙 버퍼 오버플로우 취약점 → NGINX ngx_http_rewrite_module 힙 버퍼 오버플로우 취약점
+      netgear rbr20 firmware 커맨드 인젝션 취약점 → NETGEAR 라우터 및 Orbi WiFi 시스템의 FunJSQ 모듈 HTTP 서버 커맨드 인젝션 취약점
+      Apple iOS and iPadOS 메모리 손상 취약점 → Apple iOS 및 iPadOS 메모리 손상 취약점
+  어색하게 남을 수 있는 것 — 예전 제목에 유형 비슷한 말이 든 'Progress ShareFile Storage Zones Controller (SZC)의 EAR 취약점'(EAR 이
+      유형 목록에 없다): 모델이 'EAR …'로 답하면 'EAR' 가 두 번 들어간다
+```
+위 '붙여 봄'은 예전 답(제목째)에서 유형을 떼어 본 것이다. 새 방식은 모델에게 유형만 묻는다 — 실제 답은 운영 반영 뒤 로그로 본다.
+
 ## 2026-12-02 · 번역 ②·③ · 8차 뒤 Slack 메시지 · export 간격 (운영 export 12-01 16:33 UTC · 22,661행)
 
 ```

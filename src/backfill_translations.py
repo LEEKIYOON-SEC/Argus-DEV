@@ -37,11 +37,11 @@ def run() -> int:
         if time.time() > deadline:
             logger.warning(f"⏰ 예산 도달 — {n - 1}회차에서 중단")
             break
-        before = pstate.read_backfill_offset()
+        before = pstate.read_backfill_cursor()
         done = bulk.translate_tracked(db, deadline)
         total += done
-        after = pstate.read_backfill_offset()
-        logger.info(f"[{n}/{PASSES}] 한글화 {done:,}건 · 스캔 창 {before:,} → {after:,}")
+        after = pstate.read_backfill_cursor()
+        logger.info(f"[{n}/{PASSES}] 한글화 {done:,}건 · 번호 순서 위치 {before or '처음'} → {after or '처음'}")
         if done == 0 and after == before:
             logger.info("더 진행되지 않는다 — 남은 대상이 없거나 한도가 소진됐다")
             break

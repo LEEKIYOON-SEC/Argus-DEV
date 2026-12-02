@@ -21,8 +21,9 @@ on:
           - seed-verify
           - backfill-translations
           - backfill-record-dates
+          - restore-titles
       dry_run:
-        description: 'backfill-cvss: 계산만 하고 저장하지 않기'
+        description: 'backfill-cvss · restore-titles: 계산만 하고 저장하지 않기'
         type: boolean
         default: false
 
@@ -156,6 +157,15 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           BACKFILL_RECORD_BUDGET_S: '2400'
         run: python src/backfill_record_dates.py
+
+      # 한 번만 — 예전 제목 다시 만들기가 제품 이름까지 바꾼 제목을 되돌린다(data/title_restore.json). 먼저 dry_run 으로 수를 본다.
+      - name: Restore titles changed by the old title regeneration
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'restore-titles' }}
+        env:
+          ARGUS_STORE: turso
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: python src/restore_titles.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Backfill affected vendors
         if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-vendors') }}
