@@ -8,6 +8,55 @@
 
 ---
 
+## 2026-12-02 · 번역 ②·③ · 8차 뒤 Slack 메시지 · export 간격 (운영 export 12-01 16:33 UTC · 22,661행)
+
+```
+번역(12-01 02:43 → 16:33 UTC, 13.8시간)
+  ② 그밖 142 → 0 — 끝. 원문 제목으로 남은 28건 = 16:08 회차에 새로 들어온 행 15 + 예전부터 남은 행 13(T1 11 · T2 2)
+     예전부터 남은 13건은 12-01 02:43 에도 원문. 모델 답의 제목 · 설명에 한글이 없으면 '시도함'(ko_tried)을 적고 다시 보내지
+     않는다 — export 에 그 표시가 없어 이 13건이 그런 행인지는 확인하지 못했다
+  ③ 유형 없는 제목 2,894 → 2,750 (144건 다시 만듦 · T0 141 · T1 3). ②에 보낼 행이 없으면 표를 빨리 한 바퀴 돌고 남은 한도 ·
+     시간으로 ③이 돈다 — 이제 회차마다 돈다. 남은 2,750 = T0 998 · T1 275 · T2 781 · T3 696
+     (회차당 최대 60건 · 실제 bulk-lane 회차 하루 4~7번이면 약 7~12일)
+  다시 만든 144건 — 예전 제목의 제품 이름을 그대로 앞에 둔 것 116 · 바뀐 것 28
+    나아졌거나 뜻이 같은 것 14  벤더를 붙임(FortiSandbox → Fortinet FortiSandbox · BIG-IP → F5 BIG-IP) · 겹친 벤더를 뺌(HPE) ·
+                                한국어 낱말을 영어로(소프트웨어 → Software · 서버 → Server · 플러그인 → Plugin · 펌웨어 → firmware)
+    나빠진 것 14   소문자 이름 7 — ivanti Sentry · ivanti Endpoint Manager · Rails activestorage · ASUS live update · agent-zero ·
+                                centos-webpanel CentOS Web Panel · netgear rbr20 firmware(예전 'NETGEAR 라우터 및 Orbi WiFi 시스템의
+                                FunJSQ 모듈 HTTP 서버' — 여러 모델이 하나로 좁아짐)
+                   'Apple iOS 및 iPadOS' → 'Apple iOS and iPadOS' 5
+                   'NGINX ngx_http_v2_module' · 'NGINX ngx_http_rewrite_module' → 'F5 NGINX Plus …' 2 — 영향 제품에 NGINX Open
+                                Source 도 있다(CVE-2026-123007 · CVE-2026-42945)
+  까닭  다시 만들 때 모델에게 가는 것은 원문 제목(없으면 없음) · 첫 번째 영향 제품(product_of) · CWE · 설명이고 지금 한국어 제목은
+        가지 않는다. 규칙이 '<product> <type> 취약점' · '이름은 쓰인 그대로'라 영향 제품 칸(CNA 가 적은 이름 · 첫 제품)을 옮긴다
+```
+
+8차 뒤 Slack 메시지 — 12-01 02:16 → 16:33 UTC(14.3시간), `alerted`(마지막 알림 시각)로 셈. 마이크로초까지 같은 시각을 가진 행
+여럿 = 묶음 1통:
+
+```
+13통 = CVE 개별 11 · 묶음 2 · 공식 룰 발견 0 · 룰 갱신 0(다음 색인부터) — 하루로 늘리면 약 22통 (8차 예상 약 25)
+  02:18  개별 1(Metasploit 새로 — CVE-2021-29441) + 묶음 1(nuclei 26)
+  05:05  개별 8 — 모두 KEV 새 등재(VulnCheck 6 · CISA 2)
+  16:08  개별 2 — CISA KEV 새 등재(새 행) + 묶음 1(EPSS 상위 1% 에 새로 든 16)
+묶음 두 통의 알림 42건(CVE-2026-90436 은 두 묶음에 다 들었다) 중 KEV 가 새로 켜진 것 0
+  새로 켜진 트리거: nuclei 26 · epss_critical 16 · metasploit 1(CVE-2026-90436, nuclei 와 같은 회차)
+  16:08 묶음 16건 중 CISA KEV 12건은 11-30 23:50 export 에도 KEV
+예전 코드였다면 이 창에서 CVE 알림 53통 + 회차 요약 3통 (+ T2 관찰 요약 — fast-lane 회차마다, 못 셈)
+```
+
+운영 export 간격:
+
+```
+12-02 04:13 UTC 확인 — 사이트 데이터는 12-01 16:33 UTC export 그대로(11.7시간). 사이트 파일 모두 Last-Modified 12-01 19:57 UTC
+  (같은 때 수명주기 커밋 0e406f9 19:56:46 UTC — 그 워크플로가 지금 데이터를 이어받아 다시 올린 배포로 보인다). 그 뒤 배포 없음
+GitHub 상태 페이지 — 12-01 16:00 ~ 12-02 04:00 UTC 에 Actions · Pages 장애 없음
+행 갱신 시각(updated, 파이프라인이 행을 쓸 때)으로 본 12-01 활동(UTC): 02:1x~02:4x · 05:0x~05:3x · 06:2x~07:3x · 16:0x~16:3x
+  07:3x → 16:0x 8.5시간 빈 구간. 11-30 도 14:3x → 23:2x 약 9시간 — 9월 실측(예약 간격 중앙 4.4~4.8h · 최대 8.6~13.3h)과 비슷한 꼴
+bulk lane 은 main.py 가 실패해도 export · 이어받기 · 배포까지 가게 짜여 있다(always()) — 회차가 끝까지 돌았다면 배포 시각이
+  바뀌었어야 한다. 운영 Actions 실행 기록은 이 세션에서 볼 수 없어 회차가 안 걸렸는지 · 멈췄는지는 모른다
+```
+
 ## 2026-12-01 · 번역 ②(번호 순서) · ③(제목 다시 만들기) — 운영 export 11-30 05:31 → 12-01 02:43 UTC
 
 ```
