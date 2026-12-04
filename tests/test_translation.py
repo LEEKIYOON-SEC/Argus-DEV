@@ -159,6 +159,26 @@ class TranslateRunTests(unittest.TestCase):
         self.run_once()
         self.assertGreater(len(models.prompts), sent, "실패한 행은 다음 회차에 다시 보낸다")
 
+    def test_empty_answers_are_counted_apart_leave_no_mark_and_are_sent_again(self):
+        _add(self.db, "CVE-2026-0005", tier="T0")
+
+        class EmptyModels(FakeModels):
+            def generate_content(self, model, contents, config=None):
+                self.prompts.append(contents)
+                return types.SimpleNamespace(text="", candidates=[], prompt_feedback=None, usage_metadata=None)
+
+        models = EmptyModels(answer=None)
+        main.gemini_client = types.SimpleNamespace(models=models)
+        before = dict(main._TR_STATS)
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(main._TR_STATS.get("en_empty", 0) - before.get("en_empty", 0), 1, "빈 답은 '빈 답'으로 센다")
+        self.assertEqual(main._TR_STATS.get("en_parse", 0), before.get("en_parse", 0), "'답 형식 깨짐'이 아니다")
+        self.assertEqual(len(models.prompts), 1, "빈 답이면 다음 모델로 넘기지 않는다(답 형식 깨짐과 같다)")
+        st = _state(self.db, "CVE-2026-0005")
+        self.assertFalse({"ko_tried", "ko_rule", "title_ko"} & set(st), "빈 답은 '시도함'이 아니다")
+        self.run_once()
+        self.assertEqual(len(models.prompts), 2, "다음 회차가 다시 보낸다")
+
     def test_rows_not_reached_before_the_deadline_are_not_marked(self):
         for i in range(3):
             _add(self.db, f"CVE-2026-000{i}", tier="T0")
@@ -716,6 +736,61 @@ class AnswerParsingTests(unittest.TestCase):
         self.reply('[{"n":1,"type_ko":"XSS","desc_ko":""},{"n":2,"type_ko":"SSRF","desc_ko":""}]')
         self.assertEqual(main._translate_chunk_with(chunk, "p", "m", "gemma_31b", 1, "type_ko"),
                          ({"A": ("XSS", ""), "B": ("SSRF", "")}, "ok"))
+
+    def answer_with(self, response):
+        main.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(
+            generate_content=lambda **kw: response))
+
+    def empty_reason(self, response):
+        """빈 답이면 (None, 'empty') 이고 경고 한 줄에 까닭이 적힌다 — 그 줄을 돌려준다."""
+        self.answer_with(response)
+        with mock.patch.object(main.logger, "warning") as warn:
+            got = main._translate_chunk_with([{"id": "A"}], "p", "gemma-4-26b-a4b-it", "gemma_26b", 1)
+        self.assertEqual(got, (None, "empty"))
+        lines = [c.args[0] for c in warn.call_args_list if "빈 답" in c.args[0]]
+        self.assertEqual(len(lines), 1)
+        return lines[0]
+
+    def test_empty_answer_is_told_apart_with_why_it_was_empty(self):
+        name = types.SimpleNamespace
+        line = self.empty_reason(name(
+            text=None, prompt_feedback=None,
+            candidates=[name(finish_reason=name(name="MAX_TOKENS"), finish_message=None, safety_ratings=None,
+                             content=name(parts=[name(thought=True, text="…", function_call=None)]))],
+            usage_metadata=name(prompt_token_count=812, candidates_token_count=0, thoughts_token_count=3072)))
+        self.assertIn("gemma-4-26b-a4b-it", line)
+        for want in ("후보 1개", "끝난 이유 MAX_TOKENS", "조각 생각 1", "토큰 입력 812 · 출력 0 · 생각 3072"):
+            self.assertIn(want, line)
+        line = self.empty_reason(name(text=None, candidates=[], usage_metadata=None,
+                                      prompt_feedback=name(block_reason=name(name="PROHIBITED_CONTENT"),
+                                                           block_reason_message=None)))
+        self.assertIn("입력 차단 PROHIBITED_CONTENT", line)
+        self.assertIn("후보 0개", line)
+        line = self.empty_reason(name(
+            text=" \n", prompt_feedback=None, usage_metadata=None,
+            candidates=[name(finish_reason=name(name="SAFETY"), finish_message=None, content=None,
+                             safety_ratings=[name(category=name(name="HARM_CATEGORY_HARASSMENT"), blocked=True),
+                                             name(category=name(name="HARM_CATEGORY_HATE_SPEECH"), blocked=False)])]))
+        self.assertIn("끝난 이유 SAFETY", line)
+        self.assertIn("안전 차단 HARM_CATEGORY_HARASSMENT", line)
+        self.assertNotIn("HATE_SPEECH", line)
+        self.assertIn("조각 없음", line)
+
+    @unittest.skipUnless(getattr(main.types, "__file__", None), "google-genai 가 없다(빈 껍데기)")
+    def test_empty_answer_from_the_real_sdk_response(self):
+        t = main.types
+        response = t.GenerateContentResponse(
+            candidates=[t.Candidate(finish_reason=t.FinishReason.MAX_TOKENS,
+                                    content=t.Content(role="model", parts=[t.Part(text="생각만 했다", thought=True)]))],
+            usage_metadata=t.GenerateContentResponseUsageMetadata(prompt_token_count=900, candidates_token_count=0,
+                                                                  thoughts_token_count=3072))
+        line = self.empty_reason(response)
+        for want in ("끝난 이유 MAX_TOKENS", "조각 생각 1", "생각 3072"):
+            self.assertIn(want, line)
+
+    def test_text_that_is_not_empty_but_unreadable_is_still_a_broken_answer(self):
+        self.reply("Sorry, I can't help with that.")
+        self.assertEqual(main._translate_chunk_with([{"id": "A"}], "p", "m", "gemma_31b", 1), (None, "parse"))
 
 
 class BackfillPassTests(unittest.TestCase):
