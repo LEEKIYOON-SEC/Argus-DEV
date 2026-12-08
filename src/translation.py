@@ -171,6 +171,11 @@ def _cwe_tables() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, int]]:
     return _cwe_cache
 
 
+def cwe_official(cwe_id: str) -> str:
+    """MITRE 공식 영문 이름(docs/js/cwe-data.js) — 목록에 없으면 ''. AI 분석 지시문이 쓴다."""
+    return _cwe_tables()[1].get(cwe_id, "")
+
+
 def cwe_label(cwe_id: str) -> str:
     """cwe.js typeOf 와 같은 순서 — Argus 표 → 공식 이름 따옴표 안 별칭 → 짧은 공식 이름 → ''."""
     gloss, official, _ = _cwe_tables()

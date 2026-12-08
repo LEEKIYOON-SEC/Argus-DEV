@@ -134,6 +134,30 @@ v2 벡터는 `PR` 대신 `Au` 를 써서 `is_remote_unauth` 가 거짓이므로 
 | bulk-lane 이 최상위에서 실패하면 **실패로 끝낸다**(Slack 경고 뒤 다시 던짐). export · 배포는 `if: always()` 라 이어서 돈다 | 예외를 삼키면 실행이 초록으로 끝나 Actions 목록에서 실패가 보이지 않는다 | — |
 | 지표를 못 받았으면 화면 · 리포트에 **`unknown`** 이라 쓴다 — 0% 나 No 가 아니다. 실제로 관측된 0 은 그대로 0 | 리포트가 `EPSS 0.00%` · `KEV No` 로 위험을 낮춰 부른다 | — |
 
+### 4-1. AI 분석 (`analyzer.py` · `analysis_check.py` · `report.py`)
+
+화면의 네 칸(근본 원인 · 공격 시나리오 · 비즈니스 영향 · 대응 방안)은 그대로다. 10차(결정 기록 2026-12-08)에서 근거를 넣고, 저장하기 전에 검증하고,
+근거가 바뀌면 다시 만든다.
+
+| 규칙 | 깨지면 | 검사 |
+|:---|:---|:---|
+| 지시문에는 **DB 에 이미 있는 근거를 모두** 넣는다(`analyzer.facts_of`) — 원문 설명 · CWE 번호와 공식 이름 · CVSS 점수와 벡터 · 영향 제품(25줄까지) · 수정 버전(패키지 사전, 패키지 8개 · 배포판 4개 · 버전 2개까지) · 참고 링크 5개 · 악용 근거(CISA KEV 기한 · 랜섬웨어 · VulnCheck KEV · SSVC active) · SSVC 세 값 · EPSS · 무기화(Metasploit 모듈 3개 · Exploit-DB · nuclei 심각도 · PoC 수) · 찾은 공개 탐지 룰(엔진 · 이름 · SID, 본문은 넘기지 않는다). 없는 묶음은 'none' 으로 적는다 | 모델이 KEV 인지 · 고친 버전이 무엇인지 몰라 KEV 행 분석의 54% 가 악용을 말하지 않았고, 데이터에 없는 버전을 지어냈다(실측 2026-12-08) | test_analysis |
+| **공개 탐지 룰 검색은 분석 앞에서** 한다(`report.make_analysis`) — 찾은 룰을 근거로 넘긴다. 분석을 못 만들면 룰 결과도 저장하지 않는다(예전과 같다) | 룰을 찾고도 대응 방안에 '탐지' 항목을 쓸 수 없다 | test_analysis |
+| 공격 단계는 **모델이 칸으로 낸다**(`attack_steps`: 전술 · 기법 번호 · 이름 · 설명 · 추정 여부, 1~4단계 — '3단계 이상' 강제는 없앴다). 시나리오 글은 코드가 화면이 보여 주던 모양 그대로 엮는다(`analysis_check.compose_scenario`) | 글로 받으면 단계 이름 · 기법을 검증할 수 없다. 3단계를 강제하면 마지막 '영향' 칸을 아무 기법으로 채웠다(영향에 T1068 834번) | test_analysis |
+| 기법 번호는 **MITRE ATT&CK 표**(`data/attack_techniques.json`)로 검증한다 — 없는 번호 · 대체 없이 폐기된 번호는 지우고, 대체된 번호는 대체 번호로 바꾸며, **단계 전술과 기법의 전술이 어긋나면 그 기법 번호만 지운다**(단계 설명은 남긴다). 전술 이름을 모르면 번호를 지운다. 이름은 늘 표의 공식 이름(하위 기법은 '상위: 하위')이다. 표를 읽지 못하면 분석을 만들지 않는다 | 검증 없이 두면 없는 번호 · 폐기 번호 · 다른 전술의 기법이 화면에 그대로 나간다(전술 어긋남이 단계의 13~17%) | test_analysis |
+| 대응 방안 중 **입력 근거에 없는 버전 숫자**(점이 둘 이상 · 'v' 로 시작 · 버전 말과 붙은 것, 링크 안 숫자 · 퍼센트 · CVSS/EPSS 점수는 보지 않는다)가 든 항목은 뺀다. 버전대 '3.3.x' 는 그 판이 있으면, 범위 '1.0~1.5' 는 양 끝이 있으면 있는 것으로 본다. '8.1' 은 '8.1.3' 안에 있는 것으로 치지 않는다. 최대 5개 | 모델이 수정 버전을 추정해 적는다 — Exchange `15.02.1118.037` 을 `15.01…` 로, `12.6.0.*` 을 `2.6.0.*` 로 잘못 옮긴 것도 있었다(실측 2026-12-08) | test_analysis |
+| **실제 악용 근거(CISA KEV · VulnCheck KEV · SSVC active)가 있을 때만** 시나리오 첫 줄에 '**실제 악용**' 줄을 둔다. 모델이 비워 내면 근거로 채우고, 근거가 없는데 모델이 쓴 악용 주장은 버린다. 무기화(Metasploit · Exploit-DB · nuclei · PoC)는 악용 확인이 아니다 | 악용 근거가 없는 CVE 에 '실제 공격 중'이 적힌다 · 근거가 있는 CVE 에 악용 말이 없다 | test_analysis |
+| 분석에는 **규칙 판(`rule`, `analysis_check.ANALYSIS_RULE`)과 만들 때 켜져 있던 근거 트리거(`basis`)**를 함께 둔다. 근거 트리거는 KEV · KEV 랜섬웨어 · VulnCheck KEV · SSVC active · Metasploit · nuclei · Exploit-DB 다(EPSS · PoC 는 넣지 않는다). export 는 네 칸만 내보낸다 | 어떤 근거로 만든 분석인지 몰라 다시 만들 때를 정할 수 없다 | test_analysis |
+| 저장할 때(`pipeline._save`) 근거 트리거가 `basis` 밖에서 켜져 있으면(예전 분석은 새로 켜진 트리거로 본다) 분석에 **`stale`** 을 단다 — 묶음 알림이든 하나씩 보낸 알림이든 같다. 리포트 보강이 저장하기 직전에 상태를 다시 읽어, 분석하는 사이 근거가 생겼으면 그 분석에도 `stale` 을 단다 | KEV 새 등재 · 무기화가 생겨도 분석은 처음 만든 그대로였다 | test_analysis |
+| 리포트 보강 순서는 **분석 없음(`backfill_reports`) → 근거 바뀜 → 예전 판**(`refresh_reports`, 그 안에서 KEV → T0 → T1). 다시 만들기는 회차당 `analysis_refresh_per_run`(20)건까지, 두 분석 모델의 하루 한도 남은 회수가 `analysis_refresh_reserve`(300)보다 많을 때 그 차이만큼만 — 새 알림 몫을 먼저 남긴다. bulk-lane 에서만 돈다 | 다시 만들기가 새 알림의 분석 한도를 다 쓴다 · 번역 시간을 뺏는다 | test_analysis |
+| 다시 만들지 못한 분석은 실패 횟수(`refresh_failed`)를 적고 **3번이면 줄에서 뺀다**(`turso_schema.REFRESH_TRIES`). 근거 트리거가 새로 켜지면 횟수를 지우고 다시 줄에 선다. 한 회차에 잇달아 3건 실패하면 그 회차는 멈춘다(모델 · 한도 문제로 본다) | 늘 실패하는 행이 줄 맨 앞(근거 바뀜 · KEV)을 막아 다시 만들기가 멈춘다 | test_analysis |
+
+ATT&CK 표는 MITRE ATT&CK Enterprise STIX 에서 `src/update_attack.py` 가 만든다 — 기법(하위 기법 포함)의 공식 영문 이름 · 전술,
+대체된 번호의 대체 번호, 대체 없이 폐기된 번호만 옮긴다(설명 · 탐지 · 완화 · 그룹은 싣지 않는다). ATT&CK 은 한 해에 두 번쯤 새 판이
+나온다 — 예약하지 않고 손으로 `python src/update_attack.py` 로 다시 만든다(살아 있는 기법이 500개 · 전술이 12개보다 적으면 잘린 파일로
+보고 쓰지 않는다, 기존 파일은 그대로). 전술의 한국어 이름은 Argus 가 붙인 이름이다(`analysis_check.TACTIC_KO`). 20.1 판에는
+Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 나뉘었고, 옛 이름은 둘 다로 읽는다. 라이선스는 §9.
+
 ---
 
 ## 5. 저장 (`src/store/`)
@@ -362,6 +386,8 @@ KEV 등재일은 `cve-evidence.json`(CI)에만 있어 처음 쓸 때 받는다 �
 | `translation_priority_days` | 먼저 번역하는 '최근 공개' 범위(§6-4) | 알림 등급(T0 · T1)은 공개일과 상관없이 먼저 한다 |
 | `translation_regen_per_run` | '제품 이름 + 취약점' 제목 다시 만들기 회차당 상한(§6-4) | 다른 번역을 다 하고 남은 한도 안에서만 |
 | `analysis_per_run` | 회차당 AI 분석 리포트 보강 수(`backfill_reports`) | 분석 모델의 하루 한도 |
+| `analysis_refresh_per_run` | 회차당 AI 분석 다시 만들기 상한(`refresh_reports`, §4-1) | 번역 시간을 뺏지 않게 |
+| `analysis_refresh_reserve` | 다시 만들기를 멈추는 하루 한도 남은 회수(두 분석 모델 합, §4-1) — 새 알림 분석 몫 | 평소 새 고위험 알림은 하루 10~60건(실측 2026-12-08) |
 | `max_rule_recheck` | 탐지 룰이 없던 CVE 의 공식 룰 재확인 · 알림 예산(§6-2) | 운영에서 정한 값을 따른다(2026-11-11 운영 기준으로 맞춤) |
 | `max_rule_refresh` | 이미 탐지 룰이 있던 CVE 의 스냅샷 갱신 수(§6-2) | 〃 |
 | `max_consecutive_failures` | 격리까지의 연속 실패 수(§1) | 독약 레코드가 워터마크를 영구 고정하는 것을 막는다 |
@@ -385,6 +411,7 @@ AI 모델은 Google AI Studio 하나이고 역할마다 2단이다 — 분석 `c
 |:---|:---|:---|
 | CVE (cvelistV5) | **CVE Program Terms of Use** — 저장소에 LICENSE 파일이 없고 README 가 약관을 가리킨다 (CC0 아님) | MITRE 저작권 표기(`Copyright © 1999-<올해>, The MITRE Corporation.`)와 약관의 CVE Usage 라이선스 문구를 **원문 그대로** 재현. 'CVE' 는 ™ — cve.org 약관 원문(`CVEProject/cve-website` 의 `TermsOfUse.vue`, 배포된 번들도 같음)이 `(CVE™)`다. SPDX 사본(`CVE-TOU`)은 `(CVE®)`로 적혀 있어 다르다 — 인용은 링크한 cve.org 원문을 따른다. 등록상표(®)는 로고 |
 | CWE (MITRE) | **CWE Terms of Use** (`cwe.mitre.org/about/termsofuse.html`) — 연구 · 개발 · 상업 목적 사용 허락, 사본마다 조건 | MITRE 저작권 표기(`Copyright © 2006–<올해>, The MITRE Corporation.`)와 약관 문구를 **원문 그대로** 사본에 함께 싣는다 — `docs/js/cwe-data.js` 머리(생성기 `src/update_cwe.py` 의 `TERMS_TEXT`) · 데이터 출처 화면 '약관 원문' · 하단 저작권 줄. 옮기는 것은 약점의 공식 영문 이름 · 추상화 수준 · 분류 이름뿐(설명 · 예시 · 관계는 싣지 않는다). 한국어 이름 · 한 줄 풀이는 MITRE 설명을 바탕으로 Argus 가 쓴 글(`docs/js/cwe.js`) |
+| MITRE ATT&CK (Enterprise) | **ATT&CK Terms of Use** (`attack.mitre.org/resources/legal-and-branding/terms-of-use/`, 2026-12-08 확인) — 연구 · 개발 · 상업 목적 사용 허락, 사본마다 조건 | MITRE 저작권 표기(`© <올해> The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.`)와 라이선스 문구(`ATT&CK®`, `MITRE's` — 원문 그대로)를 사본에 함께 싣는다 — `data/attack_techniques.json` 의 `_copyright` · `_license` · `_trademark`(생성기 `src/update_attack.py`) · 데이터 출처 화면 '약관 원문' · 하단 저작권 줄. 옮기는 것은 기법 번호 · 공식 영문 이름 · 전술뿐. 전술의 한국어 이름은 Argus 가 붙인 이름 |
 | CISA KEV · SSVC/vulnrichment | CC0 1.0 (kev-data · vulnrichment LICENSE) | 없음. KEV 는 CISA 로고 · DHS 문장 사용 금지, CISA · DHS 보증으로 읽히게 쓰지 않는다 |
 | EPSS (FIRST.org) | 라이선스 표기 없음 · 무료 | 제품 · 출판물에 쓰면 출처 표기 **요청**(EPSS FAQ) |
 | nuclei-templates | MIT (© 2025 ProjectDiscovery) | 표기. 본문은 싣지 않는다(§6) |
@@ -420,16 +447,17 @@ export 는 증분이라 바뀐 행만 DB 에서 다시 읽는다. 그래서 `nor
 **하단(`<footer class="site-footer">`)에는 늘 보여야 하는 고지만 둔다** — 접지 않는다.
 
 - NVD 문구 · "This product uses VulnCheck KEV."
-- MITRE 저작권 표기(CVE 레코드 · 취약점 유형 CWE) · endoflife.date 저작권(MIT) · EPSS 출처(FIRST.org)
+- MITRE 저작권 표기(CVE 레코드 · 취약점 유형 CWE · 공격 기법 ATT&CK) · endoflife.date 저작권(MIT) · EPSS 출처(FIRST.org)
 - 면책 한 줄(출처 데이터를 모아 보여 준다 · 대응 전에 제조사 권고문 확인)과 '데이터 출처' 화면 링크
 
 **출처별 이용 · 재배포 · 표기 조건은 데이터 출처 화면의 표 한 곳에만 둔다** (`EN.SOURCES[id].terms`,
 `EN.SOURCE_GROUPS` 순서). 표 아래 '약관 원문'에 CVE Usage 라이선스 문구(원문 그대로, `CVE™`) · CWE 이용약관 문구
-(원문 그대로, `CWE™` — `cwe-data.js` 머리의 문구와 같아야 한다, `tests/ui.test.js`)와 ET Open BSD 전문을 싣는다. 모달 각주와 하단은 이 화면을 가리키기만 한다 — 조건을 두 곳에 두면
+(원문 그대로, `CWE™` — `cwe-data.js` 머리의 문구와 같아야 한다, `tests/ui.test.js`) · ATT&CK 저작권 표기와 라이선스 문구(원문 그대로,
+`ATT&CK®` — `data/attack_techniques.json` 의 문구와 같아야 한다, `tests/ui.test.js`)와 ET Open BSD 전문을 싣는다. 모달 각주와 하단은 이 화면을 가리키기만 한다 — 조건을 두 곳에 두면
 갈라진다(예전에는 탭과 하단에 같은 출처를 두 번 적었다).
 룰 개별 라이선스 · 저작권 문구 · author · 룰 원문 링크는 탐지 룰 목록의 그 룰 줄(본문 바로 위)에 `renderRuleList` 가 함께 찍는다 —
 본문을 펼치지 않아도 보인다.
-표의 설명(`terms[].note`)은 이름과 링크만으로 알 수 없는 조건만 명사로 짧게 적는다 — CVE · CWE(저작권 표기 · 약관 문구) · NVD(고지 문구) ·
+표의 설명(`terms[].note`)은 이름과 링크만으로 알 수 없는 조건만 명사로 짧게 적는다 — CVE · CWE · ATT&CK(저작권 표기 · 약관 문구) · NVD(고지 문구) ·
 OSV(원 DB 라이선스) · VulnCheck(출처 표기 필수) · EPSS(출처 표기 요청). CC0 · BSD · MIT · Apache · GPL · DRL 은 이름과 링크로 충분하다.
 'Argus 가 이렇게 싣는다'는 설명은 두지 않는다 — 조건은 하단 · 약관 원문 · 룰 표기가 채우고, 링크만 두는 출처는 설명 카드가 말한다.
 
@@ -444,8 +472,8 @@ GHSA 는 OSV 덤프 안에 간접 포함될 뿐이라 OSV 행의 조건에만 �
 
 **운영자가 지킬 것 — Google AI Studio 무료 등급**: 무료 등급(Unpaid Services)의 입력 · 출력은 Google 이
 제품 개선에 쓰고 사람이 검토할 수 있다. 약관이 "기밀 · 민감 · 개인 정보를 넣지 말라"고 적는다.
-지금 보내는 것은 공개 CVE 데이터뿐이다(`analyzer._build_analysis_prompt`: CVE ID · 설명 · CWE · CVSS 벡터 ·
-영향 제품 · 참고 링크 3개 · PoC/Metasploit/VulnCheck 여부, 번역도 공개 제목 · 설명). **사내 자산 목록 ·
+지금 보내는 것은 공개 CVE 데이터뿐이다(`analyzer.facts_of`: CVE ID · 설명 · CWE · CVSS · 영향 제품 · 수정 버전 · 참고 링크 5개 ·
+KEV · SSVC · EPSS · 무기화 여부 · 찾은 공개 탐지 룰 이름, §4-1. 번역도 공개 제목 · 설명). **사내 자산 목록 ·
 내부 취약점 스캔 결과 같은 비공개 데이터를 프롬프트에 넣는 기능을 붙이면 무료 등급을 쓰면 안 된다.**
 
 ### 9-2. 실제로 접속하는 호스트 (무료 범위 확인용)
@@ -533,12 +561,14 @@ TZ=UTC node --test tests/*.test.js
 | `tests/lifecycle.test.js` | `lifecycle.js` — 상태 계산(Python 과 같은 표) · 버전 → 사이클 · CPE/PURL/이름/규칙 매칭 · 검색어 값 |
 | `tests/context.test.js` | `context.js` — 신호 10종의 yes/no/unknown 경계 · 상관의 `!` · 근거 행렬 · 탐지 룰 라이선스 표기(출처 기준 · 옛 표기 바로잡기 · 라이선스 없는 YARA 는 링크만) · 같은 엔진의 룰도 온 곳이 다르면 근거 행을 나눔 · 룰 원문 링크(색인 url · ET Open 분류 파일 + SID 위치 · Snort Community 룰 문서 · 모르는 분류와 http(s) 가 아닌 주소는 링크 없음 · 근거 행도 같은 링크) · 집계 · 품질 점검 · CI 사전 계산이 브라우저 계산과 같은지(지문 · 직렬화 왕복) · 탐지 룰은 Sigma · Snort · Suricata · Splunk · YARA 만(nuclei 점검 템플릿 제외, 어떤 룰인지 없으면 미확인 · 사유) · 엔진 계열(`RULE_FAMILIES` 순서 · 판은 하나로) · 예전 키 `patched` · `rules` 없음 |
 | `tests/evidence.test.js` | `build_context.js` 의 원 출처 날짜 — CSV 파싱 · 파이프라인과 같은 CVE 매칭 · 캐시 없음/일부 · 출처 불일치 · 출처별 집계 · 동시 발생 · 일별 심각도 · 최근 공개가 직접 센 값과 같은지 |
-| `tests/entities.test.js` | `entities.js` · `viewmodel.js` — 있음이면 근거가 이어지고(근거 id 가 엔티티에 있음) 있음이 아니면 근거가 없으며 모름은 사유가 있다 · 증거마다 출처 엔티티 · 유형 · 연결 방법 · 원 출처 날짜는 `cve-evidence.json` 에서만 · 제목/설명의 출처 · AI 글이 사실 엔티티에 없음 · 버전 범위 · KPI/행렬/상관 = 집계 · 출처 표는 외부 출처만 한 번씩(건수는 모르면 null) |
+| `tests/entities.test.js` | `entities.js` · `viewmodel.js` — 있음이면 근거가 이어지고(근거 id 가 엔티티에 있음) 있음이 아니면 근거가 없으며 모름은 사유가 있다 · 증거마다 출처 엔티티 · 유형 · 연결 방법 · 원 출처 날짜는 `cve-evidence.json` 에서만 · 제목/설명의 출처 · AI 글이 사실 엔티티에 없음 · 버전 범위 · KPI/행렬/상관 = 집계 · 출처 표는 외부 출처만 한 번씩(건수는 모르면 null) · 이용 조건 설명(CVE · CWE · ATT&CK 저작권 표기 · 약관 문구 …) · 예약 주기(CWE · ATT&CK 수동) |
 | `tests/pages.test.js` | 화면용 파일(5차) — 목록 파일(상세 전용 필드 없음 · 룰은 온 곳만) · 목록용 패키지(이름 · 지문이 전체와 같음 · 고친 버전 CVE) · 상세 조각(CVE 마다 조각 하나 · 전체 행 · 패키지 · 원문 · 출처 날짜) · 쓰는 순서와 실패 때 목록 파일 지우기 · 받는 방식 셋(목록 · 전체 · 알림 링크)이 전체 파일로 그린 것과 같음(신호 · 검색 · 조건 칩 · 출처 건수 · 상세 본문) · 받는 파일(목록은 cves.json · 원문 파일을 받지 않음, 알림 링크는 조각 하나와 작은 파일만) · 조각을 기다리는 동안 · 못 받았을 때 · 알림 링크에서 다른 화면 · 검색 · 다른 CVE 로 갈 때 목록을 받음 · 조각이 없으면 예전처럼 · 지문이 안 맞으면 전체 패키지 · JSON 내보내기는 목록 칸만 |
 | `tests/dashboard.test.js` | 화면 스크립트 전체를 가짜 DOM 에서 실행 — 변경 전 회귀 · KPI 6칸(숫자 = 검색어 목록 건수, 숫자 아래 변화) · 새 검색어(날짜 · 심각도 포함) · 최근 동향 카드 3장(KEV 카드는 등재일만 · 미 연방기관 기한 링크) · 대시보드 숫자(상관 · 행렬 · 줄/칸 전체 · 관련 검색어) = 목록 건수 · 사전 계산으로 먼저 그리기 · 목록(5칸 · 유형 칩 · 요약 조각 · CVE 공개일 · 기본 정렬 CVE 번호순(숫자로) · 공개일순 · 갱신 최신순(첫 칸 날짜 · 머리글이 갱신으로, 마우스 설명에는 둘 다) · 등급 구분 줄과 같은 등급 안 순서(KEV · 공개일 · EPSS) · 지원 상태 칩 · '외 N' · 영향 버전 한 줄 표기(경계가 같은 구간))/최근 본 CVE(10건 · 이 브라우저에만 · 저장이 막혀도 동작)/조건 칩(늘 모두 펼침 · 칩에 숫자 없음, 건수는 설명에 · 출처가 판단한 CVE 수 · VulnCheck KEV 가 CISA KEV 를 싣는다는 설명 · '필터' 숫자는 필터 안 조건만)/상세(레코드 시각 — CVE 공개 · 레코드 갱신 · 알림 시각은 알림 보낸 CVE 만, 내부 저장 시각 없음 · 등급 근거 · 제목 옆 유형 · 유형 칸 · KEV 등재 후 며칠 · 미 연방기관 기한 문구 · 원문 · 원 출처 날짜 · 출처 간 차이(관련 신호 칸 안 · CVSS 는 기술 정보) · 미확인 사유 · '자세히'는 그 줄 아래 그 신호 칸만(처음 닫힘 · 한 번에 하나 · 다시 누르면 닫힘 · 칩도 같은 칸 · EOL · 수정 버전은 그 칸으로 · 나란히 보기에서는 오른쪽 칸만 스크롤) · 탐지 룰 목록(룰마다 한 줄 · 라이선스 표기 · 본문은 눌러서 · ET Open · Snort Community 링크 · nuclei 템플릿만 있는 CVE 도 줄로 · 링크만 싣는 YARA · nuclei))/수명주기(분류 접힘 · 이름 격자 · 지원 중인 버전 먼저 · 제품에 있는 단계만 칸 · 검색(별칭 · 태그 통째로 · 숫자는 버전만) · 90일 안에 EOL = lifecycle.js 로 센 값 · 기준일이 바뀌면 다시 셈 · 목록 못 받음 · 이스케이프 · CVE 없음)/출처 화면(출처 표 · 이용 조건 링크) · 화면 전환 URL · 나란히 보기 · 방문 기록 · 검색 미리보기 · 테마 · 내보내기 스키마 · 필터 정리(지운 예전 값은 0건 · 지원하지 않는 조건 안내(입력한 그대로 · 누르면 그 조각만 빠짐 · 조건 수에 넣지 않음) · 객체 속성 이름 값 · 예전 신호 버튼과 같은 뜻의 검색어 = 변경 전 결과) · 엔진별 탐지 룰(`has:snort` … · 판을 하나로 · 둘 다 · nuclei 는 룰 색인에만 있어도 · 목록 태그 순서와 '외 N' · nuclei 태그 · 칩 건수) · '필터' 안 세 묶음 · 자동완성(엔진 · `weaponized` · `conflict`, 예전 값 없음) |
-| `tests/ui.test.js` | `cve.html` 뼈대 — 화면 5개와 사이드바(최근 본 CVE 칸 없음) · 스크립트 의존 순서 · 목록 5칸 · 설명 버튼과 카드 · 접어 둔 칸의 패널 · 제품 수명주기 화면(검색 · 90일 버튼 · 분류 칸만, 옛 필터 · 스타일 없음) · 하단은 접지 않은 필수 고지만(CWE 저작권 포함) · 약관 원문(CVE™ · CWE™ = `cwe-data.js` 머리 · ET Open BSD) · 이용 조건은 데이터 출처 화면 한 곳(§9-1) · 화면 스크립트끼리 전역 이름이 겹치지 않음 · 페이지 안 스크립트 · 인라인 이벤트 핸들러 · `javascript:` 주소 없음, 쓰는 `data-action` 과 처리표(`ACTIONS`)가 서로 맞음, `boot.js` 는 머리에서 스타일보다 먼저 · 두 페이지의 CSP(charset 바로 다음, 정한 정책 그대로, 하나만) · 조건 줄 세 줄 순서 · 대시보드 순서(주요 지표 → 최근 동향 → 신호 조합 · 30일 공개)와 2/3 · 1/3 격자 · 목록 · 상세 새 스타일(신호 칸 · 칩 줄 · 룰 목록, 한 줄 룰은 줄바꿈, '출처별로 보기' · 룰 상자 스타일 없음) · 라이트 토큰 두 블록(OS 설정 · 테마 버튼)이 같음 · 뷰 모델 없이도 목록 · 검색 · 상세 머리글 동작 · ID 칸 폭(넓은 목록 = 나란히 보기) · '공개' 글자는 카드에서만 |
+| `tests/ui.test.js` | `cve.html` 뼈대 — 화면 5개와 사이드바(최근 본 CVE 칸 없음) · 스크립트 의존 순서 · 목록 5칸 · 설명 버튼과 카드 · 접어 둔 칸의 패널 · 제품 수명주기 화면(검색 · 90일 버튼 · 분류 칸만, 옛 필터 · 스타일 없음) · 하단은 접지 않은 필수 고지만(CWE · ATT&CK 저작권 포함) · 약관 원문(CVE™ · CWE™ = `cwe-data.js` 머리 · ATT&CK® 저작권 표기 · 라이선스 = `data/attack_techniques.json` · ET Open BSD) · 이용 조건은 데이터 출처 화면 한 곳(§9-1) · 화면 스크립트끼리 전역 이름이 겹치지 않음 · 페이지 안 스크립트 · 인라인 이벤트 핸들러 · `javascript:` 주소 없음, 쓰는 `data-action` 과 처리표(`ACTIONS`)가 서로 맞음, `boot.js` 는 머리에서 스타일보다 먼저 · 두 페이지의 CSP(charset 바로 다음, 정한 정책 그대로, 하나만) · 조건 줄 세 줄 순서 · 대시보드 순서(주요 지표 → 최근 동향 → 신호 조합 · 30일 공개)와 2/3 · 1/3 격자 · 목록 · 상세 새 스타일(신호 칸 · 칩 줄 · 룰 목록, 한 줄 룰은 줄바꿈, '출처별로 보기' · 룰 상자 스타일 없음) · 라이트 토큰 두 블록(OS 설정 · 테마 버튼)이 같음 · 뷰 모델 없이도 목록 · 검색 · 상세 머리글 동작 · ID 칸 폭(넓은 목록 = 나란히 보기) · '공개' 글자는 카드에서만 |
 | `tests/cwe.test.js` | `cwe.js` — CWE 번호 정리(NVD 표기 제외) · 여러 개면 더 구체적인 것(추상화 수준 · 같으면 레코드 순서) · 한국어 이름 · 풀이 · 표에 없는 번호(별칭 → 30자 이하 이름 → 번호, 폐기 · 분류 표시) · 표의 번호가 모두 현재 MITRE 목록의 살아 있는 약점 |
 | `tests/test_update_cwe.py` | `update_cwe.py` — MITRE XML(네임스페이스 · zip) 파싱 · 모르는 추상화 수준 · 판 번호 없음 · 잘린 파일은 거부 · 번호순 출력 · 사본에 저작권 표기 · 약관 문구 · 바뀐 것 없으면 쓰지 않음 · 실패하면 기존 파일 그대로 · 저장소의 `cwe-data.js` 검증 |
+| `tests/test_update_attack.py` | `update_attack.py` — MITRE STIX 묶음 파싱(판 · 매트릭스 순서의 전술 · 살아 있는 기법 · 이름 공백 · 다른 킬체인 단계는 뺌) · 대체 번호 따라가기(두 번 대체 · 폐기 번호로 대체되면 폐기) · 모르는 전술 · 전술 없는 기법 · 판 번호 없음 · 잘린 파일은 거부 · 번호순 한 줄씩 · 사본에 저작권 표기 · 라이선스 문구 · 상표 · 약관 주소 · 바뀐 것 없으면 쓰지 않음 · 실패하면 기존 파일 그대로 · 저장소의 `attack_techniques.json` 검증(생성기 모양 그대로 · 대체 번호는 살아 있는 기법 · 하위 기법의 상위 기법) |
+| `tests/test_analysis.py` | AI 분석 10차(§4-1) — ATT&CK 표 · 전술 이름 읽기(영문 · shortname · 한국어 · 괄호 · 옛 Defense Evasion) · 하위 기법 표시 · 단계 검증(공식 이름 · 전술 어긋나면 번호만 지움 · 없는 번호 · 폐기 번호 · 대체 번호와 그 전술 · 모르는 전술 · [추정] · 4단계 상한) · 화면 모양 그대로 엮기 · 대응 방안 버전 대조(링크 · 퍼센트 · CVSS 는 안 봄 · '8.1' ≠ '8.1.3' · 배포판 접미사 · 버전대 3.3.x · 12.6.0.* · 범위 1.0~1.5 · 5개 상한) · 악용 줄은 근거가 있을 때만(비면 근거로 채움 · 근거 없는 주장은 버림) · basis · stale 판정 · 지시문 근거 묶음 · 없는 묶음은 none · 상한 · '3단계 이상' 없음 · 답 모양 검사 · 룰 요약 · 룰을 먼저 찾아 지시문에 · rule · basis 저장 · 표가 없거나 답이 없으면 만들지 않음 · 긴 시나리오 · `_save` 의 stale 표시(실패 횟수 지움 · 같은 근거면 그대로) · 다시 만들기 줄(근거 바뀜 → 예전 판 KEV → T0 → T1 · T2 · 분석 없음 · 3번 실패 제외 · 상한 세기 · 인덱스 순서로 읽음 · 다음 판) · 옛 표에 컬럼 붙이기(두 번 해도 한 번 · 실패해도 연결은 됨) · `refresh_reports`(순서 · 전량 export · 남김 · 상한 · 실패 횟수 · 잇단 실패 3건이면 멈춤 · 분석하는 사이 생긴 근거 · 조회 실패면 쉼) |
 | `tests/test_lifecycle.py` | `update_lifecycle.py` — 응답 파싱(없는 값은 null) · 상태 표(JS 와 같은 표) · 날짜 칸 구분 · **요청 한 번(`/products/full`)으로 두 파일** · 잘린 응답 · 이름 없는 제품 · 제품 하나 문제면 그 제품만 이월 · 전체 목록이 20% 넘게 줄면 쓰지 않음 · 바뀐 날만 씀 · 실패하면 두 파일 모두 그대로 · 전체 목록과 추적 파일의 날짜가 같음 · 화면 fixture(`lifecycle_catalog_sample.json`) = 생성 결과 · 커밋된 두 파일 검증 |
 | `tests/test_export_facts.py` | export 의 `cve-facts.json` — 원문 제목 · 설명 · CNA · 제품 출처 · 번역 출처(`o`) 판정 · 증분 병합 · 배포본 없음(전량 export) · 조회 오류(쓰지 않고 배포본 이월) · 내보낼 때 EPSS 를 전량 파일로 다시 채움(이월된 행 포함 · 못 받거나 잘린 파일이면 DB 값 · 파일에 없는 CVE 는 그대로) |
 | `tests/test_rule_license.py` | `rule_license.py` — 출처별 라이선스(ET Open BSD · Snort Community GPLv2 · Sigma DRL · Splunk Apache) · YARA 원 저장소별 라이선스 · LICENSE 없는/모르는 저장소는 링크만 · 여러 번 적용해도 같음 · export 가 이월된 행까지 바로잡음 · 스냅샷이 링크만 둘 룰의 원문을 받지 않음 · 색인이 ET Open 의 BSD 범위 SID 만 실음 · 색인이 CVE 를 출처가 적는 방식(`reference:cve` · Sigma 태그 · YARA 룰 이름)으로 찾고 주석 처리된 룰은 뺌 · 스냅샷이 색인의 네트워크 룰을 다 싣고 엔진별로 묶음 |
@@ -607,14 +637,20 @@ node src/build_context.js --today 2026-09-27   # 기준일 고정 (--data-dir ·
 
 **DB 스키마** — 손으로 만들 것이 없다. `src/turso_schema.py` 의 `apply()` 가 연결할
 때마다 `CREATE TABLE IF NOT EXISTS` 로 테이블 3개(`cves`·`pipeline_state`·
-`signal_snapshots`)와 인덱스 8개를 세운다. `turso-check` 작업으로 연결과 스키마를
+`signal_snapshots`)와 인덱스 9개를 세운다. `turso-check` 작업으로 연결과 스키마를
 한 번에 확인할 수 있다.
 
-`cves` 의 `tier`·`published`·`has_analysis` 는 `last_alert_state` JSON 에서 뽑는
-**생성 컬럼**이다. SQLite 는 JSON 경로에 인덱스를 못 걸어서, 인덱스가 필요한 경로는
-컬럼으로 승격해야 전체 스캔을 면한다. Turso 는 **스캔한 행 수로 과금**하므로 인덱스가
-속도 문제가 아니라 비용 문제다. 생성 컬럼에는 서브쿼리를 쓸 수 없어(`json_each` 포함)
+`cves` 의 `tier`·`published`·`has_analysis`·`analysis_rule` 은 `last_alert_state` JSON 에서 뽑는
+**생성 컬럼**이다. 인덱스가 필요한 JSON 경로는 컬럼으로 승격해 전체 스캔을 면한다. Turso 는
+**스캔한 행 수로 과금**하므로 인덱스가 속도 문제가 아니라 비용 문제다. 생성 컬럼에는 서브쿼리를 쓸 수 없어(`json_each` 포함)
 `has_vendor` 만 파이썬이 계산해 넣는다.
+
+`analysis_rule`(10차, §4-1)은 AI 분석의 규칙 판이다 — 분석 없음 NULL · 근거가 바뀐 분석 0 · 판을 적지 않은 예전 분석 1 ·
+그 밖은 적힌 판, 다시 만들기에 3번 실패한 분석은 NULL(`turso_schema.ANALYSIS_RULE_EXPR`). 인덱스
+`idx_cves_analysis_rule (analysis_rule, is_kev DESC, tier)` 순서대로 읽고 멈춘다(`+tier` 로 tier 인덱스를 고르지 않게 한다).
+그 전에 만든 표에는 이 컬럼이 없어 **연결할 때 `ALTER TABLE … ADD COLUMN … VIRTUAL` 로 한 번 붙인다**(`PRAGMA table_xinfo` 로
+있는지 본다). 붙이지 못하면 경고만 남기고 파이프라인은 돈다 — 다시 만들기만 쉰다. 식을 바꾸면 운영 DB 의 컬럼 · 인덱스를
+지우고 다시 붙여야 한다(생성 컬럼의 식은 ALTER 로 고칠 수 없다).
 
 `signal_snapshots`가 없어도 파이프라인은 죽지 않지만 **소스측 에스컬레이션 대조가
 동작하지 않는다.**

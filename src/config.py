@@ -67,6 +67,10 @@ class ArgusConfig:
         "translation_regen_per_run": 60,
 
         "analysis_per_run": 100,
+        # AI 분석 다시 만들기(근거 바뀜 → 예전 판, main.refresh_reports) — 회차당 상한과, 새 알림 분석 몫으로 남겨 두는
+        # 하루 한도(두 모델 합 1,000회 중). 평소 새 고위험 알림은 하루 10~60건이다(MEASUREMENTS 2026-12-08).
+        "analysis_refresh_per_run": 20,
+        "analysis_refresh_reserve": 300,
         "max_rule_recheck": 400,
         "max_rule_refresh": 400,
 

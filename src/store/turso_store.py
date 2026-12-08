@@ -344,6 +344,26 @@ class TursoStore(Store):
             "AND tier IN ('T0', 'T1') GROUP BY tier")
         return {t: n for t, n in rows}
 
+    # analysis_rule 은 생성 컬럼(turso_schema.ANALYSIS_RULE_EXPR) — 인덱스(analysis_rule, is_kev DESC, tier) 순서대로 읽고
+    # limit 에서 멈춘다. tier 앞의 '+' 는 tier 인덱스를 고르지 않게 한다(그러면 T0 · T1 전부를 읽고 정렬한다).
+    _REFRESH_WHERE = "analysis_rule < ? AND +tier IN ('T0', 'T1')"
+
+    def get_analysis_refresh_candidates(self, limit: int, rule: int) -> List[Dict]:
+        cols = ("id", "cvss_score", "epss_score", "is_kev", "last_alert_state", "updated_at")
+        rows = self._query(
+            f"SELECT {', '.join(cols)} FROM cves WHERE {self._REFRESH_WHERE} "
+            "ORDER BY analysis_rule, is_kev DESC, tier LIMIT ?", (rule, limit))
+        return [self._row(r, cols) for r in rows]
+
+    def count_analysis_refresh(self, rule: int, cap: int = 1000) -> Dict[str, int]:
+        rows = self._query(
+            f"SELECT analysis_rule, count(*) FROM (SELECT analysis_rule FROM cves WHERE {self._REFRESH_WHERE} "
+            "ORDER BY analysis_rule LIMIT ?) GROUP BY analysis_rule", (rule, cap))
+        out = {"stale": 0, "old": 0}
+        for level, n in rows:
+            out["stale" if level == 0 else "old"] += n
+        return out
+
     _RECHECK_COLS = ("id", "cvss_score", "epss_score", "is_kev",
                      "has_official_rules", "last_rule_check_at", "last_alert_at")
 

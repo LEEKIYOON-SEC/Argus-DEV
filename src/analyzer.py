@@ -4,14 +4,134 @@ import json
 import time
 from google import genai
 from google.genai import types as genai_types
-from typing import Dict, Optional
+from typing import Dict, Iterable, List, Optional
+from fields import meaningful
 from logger import logger
 from config import config
 from rate_limiter import rate_limit_manager, gemini_error_kind, gemini_backoff
+import translation
 
 
 class AnalyzerError(Exception):
     pass
+
+
+# 지시문에 넣는 근거의 상한 — 영향 제품 · 수정 버전 표가 수백 줄인 CVE(리눅스 커널 등)도 지시문 길이를 지킨다.
+_MAX_DESC = 4000
+_MAX_AFFECTED = 25   # 분석 대상 CVE 의 영향 제품 줄 수 p99 가 20줄이다(MEASUREMENTS 2026-12-08)
+_MAX_FIX_PACKAGES = 8
+_MAX_FIX_ECOSYSTEMS = 4
+_MAX_FIX_VERSIONS = 2
+_MAX_REFERENCES = 5
+_MAX_RULES = 6
+
+_TACTICS = ("Reconnaissance, Resource Development, Initial Access, Execution, Persistence, Privilege Escalation, "
+            "Stealth, Defense Impairment, Credential Access, Discovery, Lateral Movement, Collection, "
+            "Command and Control, Exfiltration, Impact")
+
+
+def _join(values: Iterable, cap: int) -> str:
+    values = [str(v) for v in values if str(v or "").strip()]
+    more = len(values) - cap
+    return ", ".join(values[:cap]) + (f" (+{more} more)" if more > 0 else "")
+
+
+def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]] = None) -> str:
+    """분석 지시문의 근거 — 저장된 상태 · 수정 버전 사전 · 찾은 공개 탐지 룰. 없는 값은 'none' 으로 적는다(없음 ≠ 안전).
+
+    대응 방안의 버전 숫자 검증(analysis_check.check_mitigation)도 이 글을 기준으로 한다.
+    """
+    lines = ["[CVE]", f"ID: {cve.get('id') or 'N/A'}"]
+    desc = str(cve.get("description") or "").strip()
+    lines.append(f"Description: {desc[:_MAX_DESC] if desc and desc != 'N/A' else 'N/A'}")
+
+    cwes = []
+    for raw in cve.get("cwe") or []:
+        cwe_id = str(raw or "").strip().upper()
+        if re.match(r"^CWE-\d+$", cwe_id):
+            name = translation.cwe_official(cwe_id)
+            cwes.append(f"{cwe_id} ({name})" if name else cwe_id)
+    lines.append(f"CWE: {'; '.join(cwes) if cwes else 'N/A'}")
+
+    score = float(cve.get("cvss") or 0.0)
+    vector = str(cve.get("cvss_vector") or "").strip()
+    cvss = f"{score:.1f}" if score > 0 else "N/A"
+    lines.append(f"CVSS: {cvss}" + (f" ({vector})" if vector and vector != "N/A" else " (vector N/A)"))
+
+    rows = [a for a in cve.get("affected") or [] if isinstance(a, dict)]
+    lines.append("Affected products:" if rows else "Affected products: N/A")
+    for a in rows[:_MAX_AFFECTED]:
+        who = " ".join(x for x in (meaningful(a.get("vendor")), meaningful(a.get("product"))) if x) or "N/A"
+        lines.append(f"- {who}: {meaningful(a.get('versions')) or 'N/A'}")
+    if len(rows) > _MAX_AFFECTED:
+        lines.append(f"- (+{len(rows) - _MAX_AFFECTED} more)")
+
+    fixes = fixes if isinstance(fixes, dict) else {}
+    lines.append("Fixed versions (OSV / Linux distributions):" if fixes else "Fixed versions (OSV / Linux distributions): none")
+    for pkg in list(fixes)[:_MAX_FIX_PACKAGES]:
+        ecos = fixes[pkg] if isinstance(fixes[pkg], dict) else {}
+        parts = [f"{eco} {_join(vers if isinstance(vers, list) else [], _MAX_FIX_VERSIONS)}"
+                 for eco, vers in list(ecos.items())[:_MAX_FIX_ECOSYSTEMS]]
+        more = len(ecos) - _MAX_FIX_ECOSYSTEMS
+        lines.append(f"- {pkg}: {'; '.join(parts)}" + (f" (+{more} more)" if more > 0 else ""))
+    if len(fixes) > _MAX_FIX_PACKAGES:
+        lines.append(f"- (+{len(fixes) - _MAX_FIX_PACKAGES} more packages)")
+
+    refs = [str(r) for r in cve.get("references") or [] if str(r or "").startswith("http")]
+    lines.append("References:" if refs else "References: none")
+    lines += [f"- {r}" for r in refs[:_MAX_REFERENCES]]
+
+    exploited = []
+    if cve.get("is_kev"):
+        due = str(cve.get("kev_due_date") or "").strip()
+        line = "- CISA KEV: listed (known exploited)"
+        if due:
+            line += f"; U.S. federal remediation due date {due}"
+        if cve.get("is_kev_ransomware"):
+            line += "; known use in ransomware campaigns"
+        exploited.append(line)
+    if cve.get("is_vulncheck_kev"):
+        exploited.append("- VulnCheck KEV: listed (exploitation evidence)")
+    if cve.get("ssvc_exploitation") == "active":
+        exploited.append("- CISA SSVC Exploitation: active")
+    lines.append("")
+    lines.append("[Exploitation evidence]" if exploited else "[Exploitation evidence]: none reported")
+    lines += exploited
+
+    ssvc = [f"{label}={cve.get(key)}" for key, label in (("ssvc_exploitation", "Exploitation"),
+                                                          ("ssvc_automatable", "Automatable"),
+                                                          ("ssvc_technical_impact", "Technical Impact"))
+            if cve.get(key)]
+    if ssvc:
+        lines.append(f"CISA SSVC decision points: {', '.join(ssvc)}")
+    epss = float(cve.get("epss") or 0.0)
+    if epss > 0:
+        pct = float(cve.get("epss_percentile") or 0.0)
+        lines.append(f"EPSS (probability of exploitation in 30 days): {epss:.5f}"
+                     + (f" (percentile {pct:.4f})" if pct > 0 else ""))
+
+    weapon = []
+    mods = [m for m in cve.get("metasploit_modules") or [] if m]
+    if cve.get("has_metasploit_module") or mods:
+        weapon.append(f"- Metasploit modules: {_join(mods, 3) or 'available'}")
+    if cve.get("has_public_exploit"):
+        url = str(cve.get("_exploit_db_url") or "").strip()
+        weapon.append(f"- Exploit-DB entry: {url or 'listed'}")
+    if cve.get("has_nuclei_template"):
+        sev = str(cve.get("nuclei_severity") or "").strip()
+        weapon.append("- nuclei template: available" + (f" (severity {sev})" if sev else ""))
+    pocs = [p for p in cve.get("poc_urls") or [] if p]
+    if cve.get("has_poc") or pocs:
+        weapon.append(f"- Public PoC repositories: {len(pocs) or 'listed'}" + (f" (e.g. {pocs[0]})" if pocs else ""))
+    lines.append("")
+    lines.append("[Weaponization]" if weapon else "[Weaponization]: none reported")
+    lines += weapon
+
+    found = [r for r in rules or [] if r][:_MAX_RULES]
+    lines.append("")
+    lines.append("[Public detection rules found]" if found else "[Public detection rules found]: none found")
+    lines += [f"- {r}" for r in found]
+    return "\n".join(lines)
 
 
 class Analyzer:
@@ -30,9 +150,10 @@ class Analyzer:
         logger.info(f"Analyzer initialized ({chain})")
 
 
-    def analyze_cve(self, cve_data: Dict) -> Dict:
+    def analyze_cve(self, cve_data: Dict, facts: Optional[str] = None) -> Dict:
+        """모델 답(JSON) 그대로 — 공격 단계 검증 · 시나리오 글은 analysis_check.finalize 가 만든다."""
         logger.info(f"Analyzing {cve_data['id']} with AI...")
-        prompt = self._build_analysis_prompt(cve_data)
+        prompt = self._build_analysis_prompt(facts if facts is not None else facts_of(cve_data))
 
         for model, limiter_key in config.ANALYSIS_MODELS:
             result = self._analyze_with_gemini(cve_data, prompt, model, limiter_key)
@@ -129,110 +250,75 @@ class Analyzer:
         return None
 
 
-    def _build_analysis_prompt(self, cve_data: Dict) -> str:
-        enriched_section = ""
-
-        if cve_data.get('has_poc'):
-            poc_urls = cve_data.get('poc_urls') or []
-            enriched_section += f"\nPoC: 공개됨 ({len(poc_urls)}건)"
-            if poc_urls:
-                enriched_section += f" - {poc_urls[0]}"
-
-        if cve_data.get('has_metasploit_module'):
-            mods = cve_data.get('metasploit_modules') or []
-            enriched_section += f"\nMetasploit: 모듈 존재{f' - {mods[0]}' if mods else ''}"
-
-        if cve_data.get('is_vulncheck_kev'):
-            enriched_section += "\nVulnCheck KEV: 실제 악용 확인됨"
-        
-        if enriched_section:
-            enriched_section = f"\n[Additional Threat Intelligence]{enriched_section}\n"
-        
+    def _build_analysis_prompt(self, facts: str) -> str:
         return f"""
-You are a Senior Security Analyst. Analyze the following CVE based STRICTLY on the provided data.
+You are a senior vulnerability analyst writing for a Korean security operations team.
+Analyze the CVE below using ONLY the facts given. A section marked "none" means no data was found — it is not proof of safety.
 
-=== ANTI-HALLUCINATION RULES (CRITICAL - APPLY TO ALL SECTIONS) ===
-1. Use ONLY information explicitly stated in the [Context] and [Additional Threat Intelligence] below.
-2. If specific technical details (function names, version numbers, file paths, API names) are NOT in the provided data, DO NOT invent them.
-3. When you make an inference based on CWE type or CVSS vector (not from the description), prefix it with "[추정]".
-   - Example: "[추정] CWE-121 (Stack Buffer Overflow) 특성상 경계 검증 누락이 원인으로 보인다."
-   - Do NOT write: "memcpy/strcpy 함수의 경계 검증 누락이 원인이다." (unless these function names appear in the description)
-4. For mitigation: NEVER fabricate specific version numbers for patches. Instead say "제조사의 최신 보안 패치 적용" or reference the vendor advisory.
-5. For attack scenario: Base it on the CVSS vector and CWE, but mark inferred steps with [추정].
+=== RULES (apply to every field) ===
+1. Use only the facts below. Never invent product versions, function names, file paths, dates, numbers, threat actors or campaigns.
+2. When something is inferred from the CWE or the CVSS vector rather than stated in the facts, mark it: write "[추정]" in root_cause / impact, and set "inferred": true on the attack step.
+3. Real-world exploitation may be stated ONLY when [Exploitation evidence] lists it. Weaponization (Metasploit, Exploit-DB, nuclei, PoC) means attack code is public — it does not mean exploitation was observed.
+4. Every version number you write must appear in the facts (Affected products or Fixed versions). Otherwise write "제조사 권고문의 수정 버전" without a number.
 ===
 
-[Context]
-CVE-ID: {cve_data.get('id', 'N/A')}
-Description: {cve_data.get('description') or 'N/A'}
-CWE: {', '.join(cve_data.get('cwe', ['Unknown']))}
-CVSS Vector: {cve_data.get('cvss_vector', 'N/A')}
-Affected Products: {json.dumps(cve_data.get('affected', []))}
-References: {json.dumps(cve_data.get('references', [])[:3])}
-{enriched_section}
-[Analysis Tasks]
+{facts}
 
-1. **Root Cause Analysis**
-   - Identify the technical root cause based on the description and CWE
-   - If the description only mentions a vulnerability class (e.g., "buffer overflow") without specific function/component details, state that and add "[추정]" before any inference
-   - DO NOT fabricate specific function names (e.g., memcpy, strcpy, eval) unless they appear in the description
+=== TASKS ===
+1. root_cause — the technical root cause, based on the description and CWE. Name functions or components only if they appear in the description.
 
-2. **Attack Scenario (Kill Chain)** — 핵심 산출물, 가장 상세하게 작성
-   - Start with "MITRE ATT&CK 기반 공격 흐름:"
-   - Describe a realistic attack flow using the MITRE ATT&CK framework
-   - Include AT LEAST 3 stages, each with a specific technique ID (e.g., T1210, T1059, T1190, T1078) AND its official name
-   - Base every stage on the CVSS vector (AV/AC/PR/UI) and CWE — the entry stage must be consistent with the Attack Vector
-   - Mark any step inferred from CWE/vector (not from the description) with [추정]
-   - Use newline (\n) between each stage in the JSON string value
-   - Format EXACTLY as:
-     MITRE ATT&CK 기반 공격 흐름:\n**초기 접근(Initial Access)** – 설명 (T코드: 기법명). [추정]\n**실행(Execution)** – 설명 (T코드: 기법명). [추정]\n**영향(Impact)** – 설명 (T코드: 기법명). [추정]
+2. exploitation — if [Exploitation evidence] lists anything, one Korean sentence on the exploitation status and urgency (e.g. the KEV due date, ransomware use). Otherwise "".
 
-3. **Business Impact Assessment**
-   - Focus on REAL-WORLD operational consequences, NOT a restatement of the CVSS vector
-     (the vector metrics are already shown separately — do NOT list AV/AC/PR/UI/VC/VI/VA values here)
-   - Describe concretely: what data could be exposed/altered, what service could go down, and the
-     likely business/compliance impact (e.g., 고객 데이터 유출, 서비스 전면 중단, 규정 위반 가능성)
-   - Ground it in the CVSS impact metrics and CWE, but express it as consequences, not metric names
-   - Mark inferences with [추정]
+3. attack_steps — the attack flow in MITRE ATT&CK Enterprise terms: 1 to 4 steps, only as many as the facts support. Do not pad to reach a number.
+   - tactic: exactly one name from this list: {_TACTICS}.
+     (Stealth = hiding activity, e.g. obfuscation, masquerading, indicator removal. Defense Impairment = disabling or weakening security controls. Both were formerly "Defense Evasion", which no longer exists.)
+   - technique / technique_name: an ATT&CK Enterprise technique or sub-technique ID and its official English name, belonging to that same tactic. Use "" when no technique fits well — an empty technique is better than a wrong one.
+   - description: Korean — what the attacker does in this step, grounded in the facts.
+   - inferred: true when the step is not directly stated in the facts.
+   - The first step must match the CVSS Attack Vector: AV:N = over the network (e.g. Initial Access — T1190 for an exposed service, T1189 or T1566 when user interaction is required); AV:A = adjacent network; AV:L = local access already obtained (start at Execution or Privilege Escalation); AV:P = physical access.
+   - Use the Impact tactic only for a final effect such as data destruction or encryption, service disruption or data manipulation (e.g. T1485, T1486, T1499, T1565). Credential theft, privilege escalation and valid-account use are not Impact.
 
-4. **Mitigation Strategy**
-   - Check the Affected Products data above for version ranges (e.g., "X 부터 Y 이전")
-     * If "lessThan"/"이전" version exists → recommend updating to that version or higher (e.g., "Y 이상으로 업데이트")
-     * If "patch_version" field exists → use it as the recommended minimum version
-     * If only "단일 버전" or "모든 버전" with no upper bound → say "제조사의 최신 보안 패치 적용" (DO NOT invent a version number)
-   - NEVER fabricate version numbers that are not present in the provided data
-   - Suggest general workarounds based on the vulnerability class
-   - Reference the vendor advisory URL if available in References
+4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). If [Exploitation evidence] lists anything, begin with the exploitation status and urgency. Do not restate CVSS metric names or values.
 
-[Language & Terminology]
-- Translate ALL output values into Korean (한국어)
-- KEEP technical terms in English or Korean transliteration:
-  - Good: "Buffer Overflow", "버퍼 오버플로우", "SQL Injection", "SQL 인젝션"
-  - Bad: "완충 범람", "SQL 주입"
-- JSON keys must remain in English
+5. mitigation — 2 to 5 Korean action items, most urgent first:
+   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory).
+   - If CISA KEV gives a due date, include it.
+   - If [Public detection rules found] lists rules, add one item to deploy or check them (name the engine).
+   - Add workarounds only when they follow from the facts (e.g. disable the affected feature, restrict access to the management interface). No generic filler such as security training or "keep systems up to date".
 
-[Output Format]
-Return ONLY a valid JSON object:
+[Language]
+- Write every value in Korean (한국어), except technique IDs, official technique names, tactic names, product names, URLs and code identifiers.
+- Keep security terms in English or common Korean transliteration ("SQL Injection" / "SQL 인젝션", "Buffer Overflow" / "버퍼 오버플로우"). Do not coin literal translations such as "완충 범람".
+
+[Output]
+Return ONLY this JSON object (keys in English), with no markdown fences or text outside it:
 {{
-  "root_cause": "한국어 설명 (추론 시 [추정] 표기)",
-  "scenario": "한국어 공격 시나리오 (MITRE 기법 ID 3개 이상, 추론 시 [추정] 표기)",
-  "impact": "한국어 영향도 평가",
-  "mitigation": ["단계별", "대응", "방안"]
+  "root_cause": "한국어",
+  "exploitation": "한국어 한 문장 또는 빈 문자열",
+  "attack_steps": [
+    {{"tactic": "<tactic name from the list>", "technique": "<T-ID or empty>", "technique_name": "<official name or empty>", "description": "한국어", "inferred": true}}
+  ],
+  "impact": "한국어",
+  "mitigation": ["한국어", "한국어"]
 }}
-
-Do NOT include markdown code fences or any text outside the JSON.
 """
 
 
     def _validate_analysis_result(self, result: Dict) -> bool:
-        required_keys = ['root_cause', 'scenario', 'impact', 'mitigation']
-
-        for key in required_keys:
-            if key not in result:
+        if not isinstance(result, dict):
+            logger.warning("analysis result is not an object")
+            return False
+        for key in ("root_cause", "impact"):
+            if not isinstance(result.get(key), str) or not result[key].strip():
                 logger.warning(f"Missing required key: {key}")
                 return False
-
-        if not isinstance(result['mitigation'], list):
+        if not isinstance(result.get("mitigation"), list):
             logger.warning("mitigation must be a list")
             return False
-
+        steps = result.get("attack_steps")
+        if not isinstance(steps, list) or not any(
+                isinstance(s, dict) and str(s.get("description") or "").strip()
+                and str(s.get("tactic") or "").strip() for s in steps):
+            logger.warning("attack_steps must hold at least one step with a tactic and a description")
+            return False
         return True

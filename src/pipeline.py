@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pytz
 
+import analysis_check
 import risk
 from fields import meaningful
 from logger import logger
@@ -265,6 +266,23 @@ def record_held(db, held: List[Dict]) -> int:
     return done
 
 
+def _mark_outdated_analysis(cve_id: str, clean: Dict, decision: risk.Decision) -> None:
+    """근거 트리거(KEV 새 등재 · 무기화)가 분석을 만든 뒤 새로 켜졌으면 분석에 stale 을 단다 — 묶음 알림이든 하나씩
+    보낸 알림이든 같다. 다시 만드는 것은 리포트 보강(main.refresh_reports)이다. 다시 만들 때까지 stale 은 남는다."""
+    analysis = clean.get("analysis")
+    if not isinstance(analysis, dict):
+        return
+    # 다시 만들기 실패 횟수는 근거 트리거가 새로 켜질 때 지운다 — 새 근거가 생겼으니 다시 줄에 선다.
+    kept = {k: v for k, v in analysis.items() if k != "refresh_failed"}
+    if analysis.get("stale"):
+        if analysis.get("refresh_failed") and set(decision.new_triggers) & analysis_check.EVIDENCE_TRIGGERS:
+            clean["analysis"] = kept
+        return
+    if analysis_check.is_outdated(analysis, decision.triggers, decision.new_triggers):
+        clean["analysis"] = {**kept, "stale": True}
+        logger.info(f"{cve_id} AI 분석을 만든 뒤 근거가 새로 생겼다 — 리포트 보강이 다시 만든다")
+
+
 def _save(db, state: Dict, decision: risk.Decision, last: Optional[Dict],
           alerted: bool, rules_info: Optional[Dict] = None,
           new_triggers=None) -> bool:
@@ -273,6 +291,7 @@ def _save(db, state: Dict, decision: risk.Decision, last: Optional[Dict],
     clean["tier"] = decision.tier
     clean["fired_triggers"] = risk.merge_fired(
         last, decision.new_triggers if new_triggers is None else new_triggers)
+    _mark_outdated_analysis(state['id'], clean, decision)
 
     payload = {
         "id": state['id'],

@@ -72,6 +72,16 @@ class Store(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def get_analysis_refresh_candidates(self, limit: int, rule: int) -> List[Dict]:
+        """다시 만들 AI 분석(T0 · T1) — 근거가 바뀐 분석 → 규칙 판이 rule 보다 낮은 분석, 그 안에서 KEV → T0 → T1."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def count_analysis_refresh(self, rule: int, cap: int = 1000) -> Dict[str, int]:
+        """{'stale': 근거가 바뀐 분석, 'old': 예전 판 분석} — 많으면 cap 까지만 센다(읽는 행 수를 줄인다)."""
+        raise NotImplementedError
+
+    @abstractmethod
     def get_rule_recheck_candidates(self, limit: int = 10) -> List[Dict]:
         raise NotImplementedError
 

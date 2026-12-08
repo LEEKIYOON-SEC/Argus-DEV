@@ -837,7 +837,8 @@ class AnswerParsingTests(unittest.TestCase):
 
         def generate(model, contents, config=None):
             seen.append(config)
-            return types.SimpleNamespace(text='{"root_cause":"a","scenario":"b","impact":"c","mitigation":["d"]}',
+            return types.SimpleNamespace(text='{"root_cause":"a","attack_steps":[{"tactic":"Initial Access",'
+                                              '"technique":"T1190","description":"b"}],"impact":"c","mitigation":["d"]}',
                                          usage_metadata=None)
 
         an = analyzer.Analyzer()

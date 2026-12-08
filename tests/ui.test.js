@@ -67,6 +67,7 @@ test('하단은 늘 보이는 고지만, 출처별 이용 조건은 데이터 �
   for (const notice of ['This product uses the NVD API but is not endorsed or certified by the NVD.',
                         'This product uses <a href="https://vulncheck.com/kev"', '>VulnCheck KEV</a>.',
                         'Copyright © 1999-2026, The MITRE Corporation.', '취약점 유형(CWE): Copyright © 2006–2026, The MITRE Corporation.',
+                        '공격 기법(ATT&amp;CK): © 2026 The MITRE Corporation.',
                         'Copyright 2020 endoflife.date contributors', 'FIRST.org']) {
     assert.ok(footer.includes(notice), notice);
   }
@@ -84,6 +85,16 @@ test('하단은 늘 보이는 고지만, 출처별 이용 조건은 데이터 �
   const dataHead = fs.readFileSync(path.join(ROOT, 'docs', 'js', 'cwe-data.js'), 'utf8').split('(function (root)')[0];
   assert.ok(dataHead.includes(tou), '화면의 CWE 약관 문구 = 데이터 파일에 실은 문구');
   assert.match(cwe, /href="https:\/\/cwe\.mitre\.org\/about\/termsofuse\.html"/);
+  // ATT&CK 이용약관 — 사본마다 MITRE 저작권 표기와 약관 문구를 함께. 화면의 문구는 data/attack_techniques.json(src/update_attack.py)과 같다.
+  const attack = sources.slice(sources.indexOf('id="terms-attack"'), sources.indexOf('</div>', sources.indexOf('id="terms-attack"')));
+  const attackData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'attack_techniques.json'), 'utf8'));
+  const unescape = s => s.replace(/&amp;/g, '&');
+  const attackHead = unescape((attack.match(/<p lang="en">([^<]+)<\/p>/) || [])[1] || '');
+  assert.equal(attackHead, `${attackData._copyright} ${attackData._trademark}`, '화면의 저작권 표기 = 데이터 파일에 실은 표기');
+  assert.equal(unescape((attack.match(/<blockquote lang="en">([^<]+)<\/blockquote>/) || [])[1] || ''), attackData._license,
+    '화면의 ATT&CK 약관 문구 = 데이터 파일에 실은 문구');
+  assert.ok(attack.includes(`href="${attackData._terms}"`));
+  assert.ok(footer.includes(`공격 기법(ATT&amp;CK): ${attackData._copyright.split('. ')[0]}.`), '하단 표기도 같은 해');
   assert.match(sources, /Copyright \(c\) 2003-2026, Emerging Threats/, 'ET Open BSD 라이선스 전문');
   assert.match(sources, /rules\.emergingthreats\.net ↗<\/a> · SID 2000000–2799999 룰에 적용<\/p>/);
   assert.ok(!sources.includes('사본에 함께 실어야') && !sources.includes('Argus가 싣는'), '약관 원문 칸의 설명 문장은 뺐다');
