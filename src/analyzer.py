@@ -123,16 +123,16 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
     exploited = []
     if cve.get("is_kev"):
         due = str(cve.get("kev_due_date") or "").strip()
-        line = "- CISA KEV: listed (known exploited)"
+        line = "- CISA KEV: 등재 (실제 악용 확인)"
         if due:
-            line += f"; U.S. federal remediation due date {due}"
+            line += f"; 미 연방기관 대응 기한 {due}"
         if cve.get("is_kev_ransomware"):
-            line += "; known use in ransomware campaigns"
+            line += "; 랜섬웨어 캠페인 사용 확인"
         exploited.append(line)
     if cve.get("is_vulncheck_kev"):
-        exploited.append("- VulnCheck KEV: listed (exploitation evidence)")
+        exploited.append("- VulnCheck KEV: 등재 (악용 근거)")
     if cve.get("ssvc_exploitation") == "active":
-        exploited.append("- CISA SSVC Exploitation: active")
+        exploited.append("- CISA SSVC Exploitation: active (악용 진행 중)")
     lines.append("")
     lines.append("[Exploitation evidence]" if exploited else "[Exploitation evidence]: none reported")
     lines += exploited
@@ -142,26 +142,26 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
                                                           ("ssvc_technical_impact", "Technical Impact"))
             if cve.get(key)]
     if ssvc:
-        lines.append(f"CISA SSVC decision points: {', '.join(ssvc)}")
+        lines.append(f"CISA SSVC 판정: {', '.join(ssvc)}")
     epss = float(cve.get("epss") or 0.0)
     if epss > 0:
         pct = float(cve.get("epss_percentile") or 0.0)
-        lines.append(f"EPSS (probability of exploitation in 30 days): {epss:.5f}"
-                     + (f" (percentile {pct:.4f})" if pct > 0 else ""))
+        lines.append(f"EPSS (30일 안에 악용될 확률): {epss:.5f}"
+                     + (f" (백분위 {pct:.4f})" if pct > 0 else ""))
 
     weapon = []
     mods = [m for m in cve.get("metasploit_modules") or [] if m]
     if cve.get("has_metasploit_module") or mods:
-        weapon.append(f"- Metasploit modules: {_join(mods, 3) or 'available'}")
+        weapon.append(f"- Metasploit 모듈: {_join(mods, 3) or '있음'}")
     if cve.get("has_public_exploit"):
         url = str(cve.get("_exploit_db_url") or "").strip()
-        weapon.append(f"- Exploit-DB entry: {url or 'listed'}")
+        weapon.append(f"- Exploit-DB 등재: {url or '있음'}")
     if cve.get("has_nuclei_template"):
         sev = str(cve.get("nuclei_severity") or "").strip()
-        weapon.append("- nuclei template: available" + (f" (severity {sev})" if sev else ""))
+        weapon.append("- nuclei 점검 템플릿: 있음" + (f" (심각도 {sev})" if sev else ""))
     pocs = [p for p in cve.get("poc_urls") or [] if p]
     if cve.get("has_poc") or pocs:
-        weapon.append(f"- Public PoC repositories: {len(pocs) or 'listed'}" + (f" (e.g. {pocs[0]})" if pocs else ""))
+        weapon.append(f"- 공개 PoC 저장소: {f'{len(pocs)}개' if pocs else '있음'}" + (f" (예: {pocs[0]})" if pocs else ""))
     lines.append("")
     lines.append("[Weaponization]" if weapon else "[Weaponization]: none reported")
     lines += weapon
@@ -299,6 +299,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 2. When something is inferred from the CWE or the CVSS vector rather than stated in the facts, mark it: write "[추정]" in root_cause / impact, and set "inferred": true on the attack step.
 3. Real-world exploitation may be stated ONLY when [Exploitation evidence] lists it. Weaponization (Metasploit, Exploit-DB, nuclei, PoC) means attack code is public — it does not mean exploitation was observed.
 4. Every version number you write must appear in the facts (Affected products or Fixed versions). Otherwise write "제조사 권고문의 수정 버전" without a number.
+5. Write Korean sentences. Do not copy English phrases from the facts into your answer — for example write "미 연방기관 대응 기한", never "U.S. federal remediation due date" or "Remediation Due Date". Keep dates exactly as written in the facts (YYYY-MM-DD).
 ===
 
 {facts}
@@ -315,15 +316,17 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
    - description: Korean — what the attacker does in this step, grounded in the facts.
    - inferred: true when the step is not directly stated in the facts.
    - The first step must match the CVSS Attack Vector: AV:N = over the network (e.g. Initial Access — T1190 for an exposed service, T1189 or T1566 when user interaction is required); AV:A = adjacent network; AV:L = local access already obtained (start at Execution or Privilege Escalation); AV:P = physical access.
-   - Use the Impact tactic only for a final effect such as data destruction or encryption, service disruption or data manipulation (e.g. T1485, T1486, T1499, T1565). Credential theft, privilege escalation and valid-account use are not Impact.
+   - Add an Impact step only when the facts support a concrete final effect, and give it the technique that names that effect: service crash or outage → T1499 (host) or T1498 (network); data deletion → T1485; encryption for ransom → T1486; data or configuration tampering → T1565; website defacement → T1491; cryptomining or abuse of computing resources → T1496; service stop → T1489; shutdown or reboot → T1529; firmware damage → T1495. The step description must say that effect in plain words.
+   - Arbitrary code execution and taking control of a system are not Impact effects — describe them under Execution (e.g. T1059, T1203). A generic sentence such as "confidentiality, integrity and availability are affected" is not a step; leave it out. Credential theft, privilege escalation and valid-account use are not Impact either.
 
 4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). If [Exploitation evidence] lists anything, begin with the exploitation status and urgency. Do not restate CVSS metric names or values.
 
-5. mitigation — 2 to 5 Korean action items, most urgent first:
-   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory).
-   - If CISA KEV gives a due date, include it.
-   - If [Public detection rules found] lists rules, add one item to deploy or check them (name the engine).
-   - Add workarounds only when they follow from the facts (e.g. disable the affected feature, restrict access to the management interface). No generic filler such as security training or "keep systems up to date".
+5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action:
+   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item.
+   - Then at least one workaround that reduces exposure until the update is applied, tied to this vulnerability's component and attack vector — e.g. restrict network access to the vulnerable service, port or management interface; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
+   - If [Public detection rules found] lists rules, one item to deploy or check them (name the engine and rule).
+   - If [Exploitation evidence] lists anything, one item to check exposed systems for signs of compromise (logs, unexpected accounts, files or processes).
+   - No generic filler such as security training, regular audits or "keep systems up to date".
 
 [Language]
 - Write every value in Korean (한국어), except technique IDs, official technique names, tactic names, product names, URLs and code identifiers.
@@ -338,7 +341,7 @@ Return ONLY this JSON object (keys in English), with no markdown fences or text 
     {{"tactic": "<tactic name from the list>", "technique": "<T-ID or empty>", "technique_name": "<official name or empty>", "description": "한국어", "inferred": true}}
   ],
   "impact": "한국어",
-  "mitigation": ["한국어", "한국어"]
+  "mitigation": ["한국어", "한국어", "한국어"]
 }}
 """
 

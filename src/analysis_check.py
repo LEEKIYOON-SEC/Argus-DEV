@@ -24,7 +24,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 
 # 분석 규칙 판 — 지시문 · 검증이 바뀌면 올린다. 1 은 판을 적지 않던 예전 분석(10차 앞)이다.
-ANALYSIS_RULE = 2
+# 2: 10차 첫 판. 3: 영향 기법의 뜻 검사 · 대응 방안 3~5개(우회책 · 침해 점검) · 영어 근거 문구를 옮기지 않기(2026-12-08 보완).
+ANALYSIS_RULE = 3
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
@@ -69,6 +70,39 @@ _URL = re.compile(r"https?://\S+")
 _VERSION = re.compile(r"(?<![A-Za-z0-9.])[vV]?\d+(?:\.\d+)+(?:[-+~][0-9A-Za-z.+~]*[0-9A-Za-z])?(?:\.[xX*](?![A-Za-z0-9]))?")
 _PLAIN_VERSION = re.compile(r"\d+(?:\.\d+)+")
 _VERSION_WORDS = re.compile(r"버전|version|이상|이후|이전|미만|업데이트|업그레이드|패치|release|릴리스", re.IGNORECASE)
+
+# 영향(Impact) 기법 ↔ 그 효과를 뜻하는 말 — 단계 설명에 이 말이 없으면 그 기법 번호를 지운다(전술은 맞지만 뜻이 안 맞는 기법).
+# 운영 분석에서 '임의 코드를 실행하여 시스템에 영향' 에 T1499(서비스 거부)를 붙인 것 같은 경우다(실측 2026-12-08).
+# 'CIA 세 낱말' 묶음(기밀성, 무결성, 가용성)은 효과를 말한 것으로 치지 않는다. 이 말 목록에 없는 영향 기법(T1667 등)은 보지 않는다.
+# 'DoS를' 처럼 한글 조사가 붙어도 잡히게 \b 대신 (?![a-z]) 를 쓴다. '다운로드' 는 '다운' 이 아니다. T1489 는 '서비스' 만으로,
+# T1531 은 '계정' 만으로 남기지 않는다('계정 탈취' 는 계정 접근 제거가 아니다 — 삭제 · 잠금 · 자격 증명 변경이어야 한다,
+# ATT&CK T1531 정의) — 운영 분석에서 찾은 것(실측 2026-12-08).
+_CIA_TRIAD = re.compile(r"기밀성\s*[,·/및와과]*\s*무결성\s*[,·/및와과]*\s*(?:및\s*)?가용성"
+                        r"|confidentiality,?\s*integrity,?\s*(?:and\s*)?availability", re.IGNORECASE)
+_IMPACT_HINTS = {k: re.compile(v, re.IGNORECASE) for k, v in {
+    "T1498": r"서비스\s*거부|dos(?![a-z])|중단|마비|장애|다운(?!로드)|응답\s*불가|과부하|고갈|불능|가용성|트래픽|대역폭|flood|denial",
+    "T1499": r"서비스\s*거부|dos(?![a-z])|중단|마비|장애|크래시|충돌|다운(?!로드)|응답\s*불가|과부하|고갈|불능|재부팅|무한\s*루프|가용성|crash|denial|hang",
+    "T1565": r"변조|조작|위변조|변경|무결성|바꾸|바꿔|덮어쓰|삽입|tamper|manipulat|modif|alter",
+    "T1485": r"삭제|파괴|손상|지우|지워|덮어쓰|destroy|delet|wipe|overwrit",
+    "T1486": r"암호화|랜섬|encrypt|ransom",
+    "T1496": r"채굴|마이닝|암호화폐|봇넷|컴퓨팅\s*자원|자원을?\s*(?:악용|탈취|도용|무단)|리소스를?\s*(?:악용|탈취|도용|무단)|cryptomin|mining|botnet",
+    "T1489": r"중단|중지|정지|종료|멈추|멈춰|멈춤|비활성|장애|방해|stop|disabl|kill",
+    "T1529": r"재부팅|재시작|종료|셧다운|리부트|reboot|shutdown|reload",
+    "T1490": r"복구|백업|섀도|shadow|backup|recover",
+    "T1491": r"변조|디페이스|위변조|외관|콘텐츠|페이지|화면|deface",
+    "T1495": r"펌웨어|부팅\s*불가|벽돌|firmware|brick",
+    "T1531": r"삭제|제거|잠금|잠그|잠가|잠기|비활성|lock|remov|delet|disabl"
+             r"|(?:비밀번호|암호|자격\s*증명|password|credential)[^.]{0,30}?(?:변경|바꾸|바꿔|재설정|chang|reset)",
+    "T1561": r"디스크|지우|지워|삭제|파티션|wipe|mbr|disk",
+    "T1657": r"금전|금융|결제|송금|자금|financial|payment",
+}.items()}
+# 근거의 영어 문구가 답에 그대로 남은 것 — 한국어로 바꾼다(지시문에도 옮기지 말라고 적었다).
+# 'date는 · date(2022-06-22)를' 처럼 붙은 조사는 '기한' 에 맞게 바꾼다(는 → 은 · 가 → 이 · 를 → 을 · 와 → 과 · 로 → 으로).
+# 앞에 붙은 '미국 연방기관의' 도 함께 바꾼다 — '미국 연방기관의 미 연방기관 대응 기한' 처럼 겹치지 않게(실측 2026-12-08).
+_EN_DUE_DATE = re.compile(r"(?:미국?\s*연방\s*(?:정부\s*)?기관의?\s+)?"
+                          r"(?:CISA\s+KEV\s+)?(?:U\.?S\.?\s+)?(?:federal\s+)?remediation\s+due\s+date"
+                          r"(\s*\(\s*\d{4}-\d{2}-\d{2}\s*\))?(는|가|를|와|로)?", re.IGNORECASE)
+_PARTICLE = {"는": "은", "가": "이", "를": "을", "와": "과", "로": "으로"}
 
 _table: Optional[Dict] = None
 _lock = threading.Lock()
@@ -168,6 +202,10 @@ def check_steps(steps, t: AttackTable, stats: Counter) -> List[Dict]:
             stats["단계 깨짐"] += 1
             continue
         text = _clean(step.get("description"), _MAX_STEP_TEXT)
+        fixed = korean_terms(text)
+        if fixed != text:
+            stats["영어 문구 바꿈"] += 1
+            text = fixed
         inferred = bool(step.get("inferred")) or _INFERRED in text
         text = _clean(text.replace(_INFERRED, " ")).rstrip(" .")
         if not text:
@@ -182,6 +220,9 @@ def check_steps(steps, t: AttackTable, stats: Counter) -> List[Dict]:
         elif tid and not set(t.techniques[tid]["tactics"]) & set(tactics):
             stats["지움: 전술 어긋남"] += 1
             tid = ""
+        elif tid and "impact" in tactics and "impact" in t.techniques[tid]["tactics"] and not impact_fits(tid, text):
+            stats["지움: 설명과 안 맞는 영향 기법"] += 1
+            tid = ""
         if tid:
             stats["기법"] += 1
             given = _clean(step.get("technique_name"), 120).lower()
@@ -195,6 +236,17 @@ def check_steps(steps, t: AttackTable, stats: Counter) -> List[Dict]:
         out.append({"label": label, "text": text, "technique": tid, "inferred": inferred})
     stats["단계"] += len(out)
     return out
+
+
+def impact_fits(tid: str, text: str) -> bool:
+    """영향 기법이면 단계 설명이 그 효과를 말하는가 — 'CIA 세 낱말' 묶음은 빼고 본다. 말 목록에 없는 기법은 True."""
+    hint = _IMPACT_HINTS.get(tid.split(".")[0])
+    return hint is None or bool(hint.search(_CIA_TRIAD.sub(" ", text)))
+
+
+def korean_terms(text: str) -> str:
+    """근거의 영어 문구가 남았으면 한국어로 — 'U.S. federal remediation due date' → '미 연방기관 대응 기한'."""
+    return _EN_DUE_DATE.sub(lambda m: "미 연방기관 대응 기한" + (m.group(1) or "") + _PARTICLE.get(m.group(2) or "", ""), text)
 
 
 def _resolve(raw, t: AttackTable, stats: Counter) -> str:
@@ -302,6 +354,13 @@ def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable) -> Tuple[Option
     if not steps:
         stats["단계 없음"] += 1
         return None, stats
+
+    def korean(text: str) -> str:
+        fixed = korean_terms(text)
+        if fixed != text:
+            stats["영어 문구 바꿈"] += 1
+        return fixed
+
     exploitation = ""
     if exploitation_evidence(state):
         exploitation = _clean(_clean(raw.get("exploitation"), _MAX_EXPLOITATION).replace(_INFERRED, " "))
@@ -311,10 +370,10 @@ def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable) -> Tuple[Option
     elif _clean(raw.get("exploitation")):
         stats["악용 현황 뺌(근거 없음)"] += 1
     analysis = {
-        "root_cause": _clean(raw.get("root_cause"), 1200),
-        "scenario": compose_scenario(steps, t, exploitation),
-        "impact": _clean(raw.get("impact"), 1200),
-        "mitigation": check_mitigation(raw.get("mitigation"), facts, stats),
+        "root_cause": korean(_clean(raw.get("root_cause"), 1200)),
+        "scenario": compose_scenario(steps, t, korean(exploitation)),
+        "impact": korean(_clean(raw.get("impact"), 1200)),
+        "mitigation": [korean(m) for m in check_mitigation(raw.get("mitigation"), facts, stats)],
     }
     return analysis, stats
 

@@ -154,6 +154,73 @@ class StepTests(unittest.TestCase):
         ])
 
 
+class ImpactMeaningTests(unittest.TestCase):
+    """전술은 맞지만 뜻이 안 맞는 영향 기법 — 단계 설명이 그 효과를 말하지 않으면 번호만 지운다(2026-12-08 운영 첫 결과)."""
+
+    def check(self, technique, text):
+        stats = Counter()
+        out = ac.check_steps([step("Impact", technique, text)], T, stats)
+        return out[0]["technique"], stats["지움: 설명과 안 맞는 영향 기법"]
+
+    def test_code_execution_is_not_a_denial_of_service(self):
+        self.assertEqual(self.check("T1499", "원격 공격자가 임의 코드를 실행하여 시스템에 영향을 줄 수 있습니다"), ("", 1))
+        self.assertEqual(self.check("T1499", "조작된 요청으로 서비스 거부(DoS) 상태를 유발합니다"), ("T1499", 0))
+        self.assertEqual(self.check("T1499.004", "애플리케이션이 크래시되어 서비스가 중단된다"), ("T1499.004", 0))
+
+    def test_the_cia_triad_alone_is_not_an_effect(self):
+        self.assertEqual(self.check("T1565", "SQL Injection을 통해 데이터베이스의 기밀성, 무결성, 가용성에 영향을 줄 수 있다"), ("", 1))
+        self.assertEqual(self.check("T1565", "설정 파일을 변조해 인증을 우회한다"), ("T1565", 0))
+        self.assertEqual(self.check("T1486", "시스템을 완전히 장악한다"), ("", 1))
+        self.assertEqual(self.check("T1486", "랜섬웨어로 파일을 암호화한다"), ("T1486", 0))
+        self.assertEqual(self.check("T1485", "데이터를 삭제해 서비스를 망가뜨린다"), ("T1485", 0))
+
+    def test_edges_found_in_production_analyses(self):
+        self.assertEqual(self.check("T1499", "조작된 패킷으로 DoS를 유발한다"), ("T1499", 0), "한글 조사가 붙은 DoS")
+        self.assertEqual(self.check("T1499", "악성 스크립트를 다운로드하고 실행하여 장비를 장악한다"), ("", 1), "다운로드는 다운이 아니다")
+        self.assertEqual(self.check("T1499", "서버가 다운되어 응답하지 않는다"), ("T1499", 0))
+        self.assertEqual(self.check("T1489", "웹 서비스에 원격 코드를 실행한다"), ("", 1), "'서비스' 만으로는 서비스 중지가 아니다")
+        self.assertEqual(self.check("T1489", "서비스를 완전히 중단시킬 수 있다"), ("T1489", 0))
+        self.assertEqual(self.check("T1531", "계정 탈취와 같은 비인가 작업을 수행한다"), ("", 1), "계정 탈취는 계정 접근 제거가 아니다")
+        self.assertEqual(self.check("T1531", "인증 없이 사용자 계정을 제거한다"), ("T1531", 0))
+        self.assertEqual(self.check("T1531", "관리자 계정이 강제로 삭제된다"), ("T1531", 0))
+        self.assertEqual(self.check("T1531", "피해자의 계정 정보가 수정되거나 비밀번호가 변경되어 계정을 잃는다"), ("T1531", 0),
+                         "자격 증명 변경은 ATT&CK T1531 에 든다")
+        self.assertEqual(self.check("T1531", "사용자 자격 증명(비밀번호)을 변경하여 계정을 탈취한다"), ("T1531", 0))
+        self.assertEqual(self.check("T1489", "서비스 장애를 유발한다"), ("T1489", 0))
+
+    def test_techniques_without_a_hint_and_other_tactics_are_left_alone(self):
+        self.assertEqual(self.check("T1667", "메일을 대량으로 보낸다"), ("T1667", 0), "말 목록에 없는 영향 기법은 보지 않는다")
+        stats = Counter()
+        out = ac.check_steps([step("Execution", "T1059", "시스템에 영향을 준다")], T, stats)
+        self.assertEqual((out[0]["technique"], stats["지움: 설명과 안 맞는 영향 기법"]), ("T1059", 0))
+
+
+class KoreanTermsTests(unittest.TestCase):
+    def test_english_due_date_phrase_becomes_korean_with_the_right_particle(self):
+        self.assertEqual(ac.korean_terms("U.S. federal remediation due date는 2022-06-22입니다."),
+                         "미 연방기관 대응 기한은 2022-06-22입니다.")
+        self.assertEqual(ac.korean_terms("CISA KEV Remediation Due Date(2022-06-22)를 준수해야 합니다."),
+                         "미 연방기관 대응 기한(2022-06-22)을 준수해야 합니다.")
+        self.assertEqual(ac.korean_terms("remediation due date까지"), "미 연방기관 대응 기한까지")
+        self.assertEqual(ac.korean_terms("미국 연방기관의 remediation due date가 2026-03-10으로 지정"),
+                         "미 연방기관 대응 기한이 2026-03-10으로 지정", "앞의 한국어 수식어와 겹치지 않는다")
+        self.assertEqual(ac.korean_terms("CISA KEV에 명시된 U.S. federal remediation due date인 2022-04-15까지"),
+                         "CISA KEV에 명시된 미 연방기관 대응 기한인 2022-04-15까지")
+        self.assertEqual(ac.korean_terms("대응 기한 2022-06-22"), "대응 기한 2022-06-22")
+
+    def test_finalize_cleans_every_field(self):
+        raw = {"root_cause": "r", "exploitation": "KEV에 등재, U.S. federal remediation due date는 2022-06-22",
+               "impact": "Remediation Due Date가 지났다", "mitigation": ["Remediation Due Date(2022-06-22)를 지켜 패치"],
+               "attack_steps": [step("Initial Access", "T1190", "due date와 상관없이 공격한다 — remediation due date로부터")]}
+        a, stats = ac.finalize(raw, {"is_kev": True}, "", T)
+        blob = a["scenario"] + a["impact"] + " ".join(a["mitigation"])
+        self.assertNotRegex(blob, r"(?i)remediation due date")
+        self.assertIn("**실제 악용** – KEV에 등재, 미 연방기관 대응 기한은 2022-06-22.", a["scenario"])
+        self.assertEqual(a["impact"], "미 연방기관 대응 기한이 지났다")
+        self.assertEqual(a["mitigation"], ["미 연방기관 대응 기한(2022-06-22)을 지켜 패치"])
+        self.assertGreaterEqual(stats["영어 문구 바꿈"], 4)
+
+
 class MitigationTests(unittest.TestCase):
     FACTS = ("Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전\nFixed versions: - widget: Debian:12 2.4.1-1+deb12u1\n"
              "References:\n- https://acme.example/advisory/3.9.9/fix\nCVSS: 9.8")
@@ -241,11 +308,11 @@ class PromptTests(unittest.TestCase):
         facts = analyzer.facts_of(self.STATE, {"widget": {"Debian:12": ["2.4.1-1"]}}, ["Sigma: Acme exploit"])
         for part in ("ID: CVE-2026-0001", "CWE-78 (Improper Neutralization of Special Elements used in an OS Command",
                      "CVSS: 9.8 (CVSS:3.1/AV:N", "- Acme Widget: 2.0 부터 2.4.1 이전", "- widget: 2.4.1-1 (Debian)",
-                     "- https://acme.example/advisory", "U.S. federal remediation due date 2026-12-20",
-                     "CISA SSVC Exploitation: active", "Exploitation=active, Automatable=yes",
-                     "EPSS (probability of exploitation in 30 days): 0.93000 (percentile 0.9980)",
-                     "Metasploit modules: exploit/linux/http/acme_rce", "Exploit-DB entry: https://www.exploit-db.com/exploits/1",
-                     "nuclei template: available (severity critical)", "Public PoC repositories: 1 (e.g. https://github.com/x/poc)",
+                     "- https://acme.example/advisory", "- CISA KEV: 등재 (실제 악용 확인); 미 연방기관 대응 기한 2026-12-20",
+                     "CISA SSVC Exploitation: active (악용 진행 중)", "CISA SSVC 판정: Exploitation=active, Automatable=yes",
+                     "EPSS (30일 안에 악용될 확률): 0.93000 (백분위 0.9980)",
+                     "Metasploit 모듈: exploit/linux/http/acme_rce", "Exploit-DB 등재: https://www.exploit-db.com/exploits/1",
+                     "nuclei 점검 템플릿: 있음 (심각도 critical)", "공개 PoC 저장소: 1개 (예: https://github.com/x/poc)",
                      "[Public detection rules found]\n- Sigma: Acme exploit"):
             self.assertIn(part, facts)
         self.assertNotIn("not-a-url", facts)
@@ -292,6 +359,17 @@ class PromptTests(unittest.TestCase):
         stats = Counter()
         self.assertEqual(ac.check_mitigation(["Apache 2.4.51 이상으로 업데이트"], facts, stats), ["Apache 2.4.51 이상으로 업데이트"])
         self.assertEqual(analyzer.facts_of({"id": "C"}, {"x": {}}).count("Fixed versions (OSV / Linux distributions): none"), 1)
+
+    def test_prompt_asks_for_workarounds_korean_terms_and_concrete_impact(self):
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        for part in ("3 to 5 Korean action items", "at least one workaround that reduces exposure",
+                     "replace an insecure protocol such as Telnet with SSH", "signs of compromise",
+                     "Do not copy English phrases from the facts", "never \"U.S. federal remediation due date\"",
+                     "service crash or outage → T1499", "encryption for ransom → T1486",
+                     "Arbitrary code execution and taking control of a system are not Impact effects",
+                     "is not a step; leave it out"):
+            self.assertIn(part, p)
+        self.assertNotIn("2 to 5 Korean action items", p)
 
     def test_prompt_has_no_three_stage_quota_and_lists_tactics(self):
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("FACTS-HERE")
@@ -447,20 +525,23 @@ class RefreshQueueTests(unittest.TestCase):
         _put(self.db, "CVE-A-old-T1", "T1", analysis={"scenario": "x"})
         _put(self.db, "CVE-B-old-KEV", "T0", kev=True, analysis={"scenario": "x"})
         _put(self.db, "CVE-C-old-T0", "T0", analysis={"scenario": "x"})
-        _put(self.db, "CVE-D-new", "T0", kev=True, analysis={"scenario": "x", "rule": 2, "basis": ["kev"]})
+        _put(self.db, "CVE-D-new", "T0", kev=True, analysis={"scenario": "x", "rule": ac.ANALYSIS_RULE, "basis": ["kev"]})
         _put(self.db, "CVE-E-stale-T1", "T1", analysis={"scenario": "x", "rule": 2, "stale": True})
         _put(self.db, "CVE-F-old-T2", "T2", analysis={"scenario": "x"})
         _put(self.db, "CVE-G-none", "T0")
         _put(self.db, "CVE-H-gave-up", "T0", kev=True, analysis={"scenario": "x", "stale": True, "refresh_failed": 3})
         _put(self.db, "CVE-I-failed-once", "T0", kev=True, analysis={"scenario": "x", "refresh_failed": 1})
+        # 지금 판 바로 앞의 10차 판(2) — 예전 판(1)을 다 한 뒤에 다시 만든다
+        _put(self.db, "CVE-J-rule2-KEV", "T0", kev=True, analysis={"scenario": "x", "rule": 2, "basis": ["kev"]})
 
     def test_order_is_stale_then_old_kev_t0_t1(self):
         rows = self.db.get_analysis_refresh_candidates(limit=10, rule=ac.ANALYSIS_RULE)
         self.assertEqual([r["id"] for r in rows],
-                         ["CVE-E-stale-T1", "CVE-B-old-KEV", "CVE-I-failed-once", "CVE-C-old-T0", "CVE-A-old-T1"])
+                         ["CVE-E-stale-T1", "CVE-B-old-KEV", "CVE-I-failed-once", "CVE-C-old-T0", "CVE-A-old-T1",
+                          "CVE-J-rule2-KEV"])
         self.assertEqual([r["id"] for r in self.db.get_analysis_refresh_candidates(limit=2, rule=ac.ANALYSIS_RULE)],
                          ["CVE-E-stale-T1", "CVE-B-old-KEV"])
-        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 4})
+        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 5})
         self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, cap=2), {"stale": 1, "old": 1})
 
     def test_query_walks_the_new_index(self):
@@ -564,7 +645,7 @@ class RefreshLaneTests(unittest.TestCase):
     def test_regenerates_in_order_and_requests_export(self):
         made = self.run_lane(lambda st: self.ok(st, f"new {st['id']}"))
         self.assertEqual((made, self.calls), (3, ["CVE-1", "CVE-2", "CVE-3"]))
-        self.assertEqual(self.analysis("CVE-1"), {"scenario": "new CVE-1", "rule": 2, "basis": ["kev"]})
+        self.assertEqual(self.analysis("CVE-1"), {"scenario": "new CVE-1", "rule": ac.ANALYSIS_RULE, "basis": ["kev"]})
         self.assertTrue(self.db.has_full_export_flag())
         self.assertEqual(self.db.get_analysis_refresh_candidates(10, ac.ANALYSIS_RULE), [])
 
