@@ -718,10 +718,22 @@ def _store_report(db: Store, cve_id: str, analysis: Dict, rules_info: Optional[D
     return bool(db.patch_states([payload], label))
 
 
+def _attack_table_missing(what: str) -> bool:
+    """ATT&CK 표가 없으면 분석을 하나도 만들 수 없다(report.make_analysis) — 행마다 시도하지 않고 그 일을 통째로 건너뛴다.
+    CVE 탓이 아니므로 다시 만들기 실패 횟수도 적지 않는다(2026-12-08 운영: 표를 docs/data/ 에 둬 분석이 0건이었다)."""
+    if analysis_check.table() is not None:
+        return False
+    logger.error(f"ATT&CK 표({analysis_check.ATTACK_PATH})가 없어 AI 분석을 만들 수 없다 — {what}을 건너뛴다. "
+                 f"저장소 루트의 data/attack_techniques.json 이 있는지 확인한다")
+    return True
+
+
 def backfill_reports(db: Store, deadline_ts: float, limit: int = 0) -> int:
     if all(rate_limit_manager.is_rpd_exhausted(key)
            for _model, key in config.ANALYSIS_MODELS):
         logger.warning("분석 2단 모두 소진 → 리포트 보강 생략 (다음 실행 재시도)")
+        return 0
+    if _attack_table_missing("리포트 보강"):
         return 0
 
     limit = limit or config.PERFORMANCE["analysis_per_run"]
@@ -765,6 +777,8 @@ def refresh_reports(db: Store, deadline_ts: float) -> int:
     회차당 analysis_refresh_per_run 건까지만 — 번역 시간을 뺏지 않는다. 다시 만들지 못한 분석은 실패 횟수를 적고
     (turso_schema.REFRESH_TRIES 번이면 줄에서 빠진다), 한 회차에 잇달아 실패하면 그 회차는 멈춘다(모델 · 한도 문제로 본다).
     """
+    if _attack_table_missing("분석 다시 만들기"):
+        return 0
     perf = config.PERFORMANCE
     headroom = sum(rate_limit_manager.daily_headroom(key) for _model, key in config.ANALYSIS_MODELS)
     room = min(perf["analysis_refresh_per_run"], headroom - perf["analysis_refresh_reserve"])

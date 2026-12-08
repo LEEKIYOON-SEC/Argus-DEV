@@ -605,6 +605,18 @@ class RefreshLaneTests(unittest.TestCase):
         self.assertNotIn("stale", self.analysis("CVE-3"))
         self.assertEqual([r["id"] for r in self.db.get_analysis_refresh_candidates(10, ac.ANALYSIS_RULE)], ["CVE-2"])
 
+    def test_missing_attack_table_skips_without_counting_failures(self):
+        """2026-12-08 운영 — 표를 docs/data/ 에 둬 분석이 0건이었고, 다시 만들기가 맨 앞 3건에 실패 횟수를 적었다."""
+        with mock.patch.object(main.analysis_check, "table", return_value=None):
+            with self.assertLogs("Argus", level="ERROR") as logs:
+                self.assertEqual(self.run_lane(lambda st: (None, None)), 0)
+                self.assertEqual(main.backfill_reports(self.db, time.time() + 60), 0)
+        self.assertEqual(self.calls, [], "행마다 시도하지 않는다")
+        self.assertIn("data/attack_techniques.json", "\n".join(logs.output))
+        for cve_id in ("CVE-1", "CVE-2", "CVE-3"):
+            self.assertEqual(self.analysis(cve_id).get("refresh_failed"), 1 if cve_id == "CVE-1" else None,
+                             "CVE 탓이 아니므로 실패 횟수를 적지 않는다(CVE-1 의 1 은 원래 있던 값)")
+
     def test_store_error_skips_the_run(self):
         with mock.patch.object(self.db, "get_analysis_refresh_candidates", side_effect=StoreError("no such column")):
             self.assertEqual(self.run_lane(lambda st: ({"scenario": "n"}, None)), 0)

@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-12-08 · 10차 운영 반영 확인 (운영 커밋 6eee7ad 15:35 KST · 운영 export 12-08 06:47 UTC)
+
+```
+운영 커밋        보낸 운영 복사본 14개 중 13개가 같다. data/attack_techniques.json 은 docs/data/attack_techniques.json 으로 올라갔다
+                → 코드는 저장소 루트 data/ 에서 읽으므로(analysis_check.ATTACK_PATH) 표가 없다 — 분석을 만들지 않는다
+그 뒤 bulk-lane  15:36:21 KST 묶음 알림 T1 20건 — 20건 모두 분석 없음(12-07 22:16 export 의 분석 없는 T0/T1 은 0건)
+                다시 만든 분석 0건 · 글이 바뀐 분석 0건
+                다시 만들기는 회차마다 맨 앞 3건에 실패 횟수를 적고 멈췄을 것이다(표가 없어도 CVE 실패로 셌다 → 고침)
+화면            cve.html 의 ATT&CK 약관(terms-attack) 배포됨 · docs/data/attack_techniques.json 이 사이트 /data/ 로 공개됨
+```
+
 ## 2026-12-08 · 10차 검증기를 운영 분석에 대 봄 (운영 export 12-07 22:16 UTC · 분석 11,016건 · ATT&CK 20.1)
 
 예전 지시문으로 만든 글을 단계로 나눠 10차 검증(`analysis_check`)에 넣었을 때 — 새 지시문의 답이 아니라 '안전망'이 하는 일이다.
