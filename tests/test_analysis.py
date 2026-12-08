@@ -240,7 +240,7 @@ class PromptTests(unittest.TestCase):
     def test_facts_carry_every_evidence_group(self):
         facts = analyzer.facts_of(self.STATE, {"widget": {"Debian:12": ["2.4.1-1"]}}, ["Sigma: Acme exploit"])
         for part in ("ID: CVE-2026-0001", "CWE-78 (Improper Neutralization of Special Elements used in an OS Command",
-                     "CVSS: 9.8 (CVSS:3.1/AV:N", "- Acme Widget: 2.0 부터 2.4.1 이전", "- widget: Debian:12 2.4.1-1",
+                     "CVSS: 9.8 (CVSS:3.1/AV:N", "- Acme Widget: 2.0 부터 2.4.1 이전", "- widget: 2.4.1-1 (Debian)",
                      "- https://acme.example/advisory", "U.S. federal remediation due date 2026-12-20",
                      "CISA SSVC Exploitation: active", "Exploitation=active, Automatable=yes",
                      "EPSS (probability of exploitation in 30 days): 0.93000 (percentile 0.9980)",
@@ -262,9 +262,36 @@ class PromptTests(unittest.TestCase):
         facts = analyzer.facts_of({"id": "C", "affected": [{"vendor": "V", "product": f"P{i}", "versions": "1"}
                                                            for i in range(29)]}, fixes)
         self.assertIn("- (+4 more)", facts, "영향 제품은 25줄까지")
-        self.assertIn("- (+4 more packages)", facts)
-        self.assertIn("(+2 more)", facts, "패키지마다 배포판 4개까지")
-        self.assertIn("1.0.0, x (+1 more)", facts, "배포판마다 버전 2개까지")
+        self.assertIn("- (+4 more packages)", facts, "패키지는 8개까지")
+        # 패키지마다 서로 다른 버전 6개까지, 같은 버전을 준 배포판은 묶어서 많이 쓰인 버전부터
+        self.assertIn("- pkg0: x (Distro ×6) · y (Distro ×6) · 1.0.0 (Distro) · 1.0.1 (Distro) · 1.0.2 (Distro) · "
+                      "1.0.3 (Distro) (+2 more versions)\n", facts)
+
+    def test_a_long_version_list_is_cut_at_an_item_boundary(self):
+        """시스코 IOS 처럼 단일 버전 수백 개를 나열한 영향 제품 줄 — 4만 자가 지시문에 그대로 들어갔다."""
+        versions = ", ".join(f"12.2({n})B (단일 버전)" for n in range(500))
+        facts = analyzer.facts_of({"id": "C", "affected": [{"vendor": "Cisco", "product": "IOS", "versions": versions},
+                                                           {"vendor": "A", "product": "B", "versions": "x" * 400}]})
+        line = next(l for l in facts.split("\n") if l.startswith("- Cisco IOS: "))
+        self.assertLess(len(line), 400)
+        self.assertTrue(line.startswith("- Cisco IOS: 12.2(0)B (단일 버전), 12.2(1)B (단일 버전), "))
+        self.assertRegex(line, r"\(단일 버전\), … \(\+\d+ more\)$")
+        self.assertIn("- A B: " + "x" * 300 + "…\n", facts, "쉼표가 없으면 그냥 자른다")
+
+    def test_same_fixed_version_is_grouped_so_other_versions_fit(self):
+        """CVE-2021-41773 — 배포판 앞에서부터 자르면 Alpine 2.4.50-r0 만 4번 들어가고 openSUSE 2.4.51-1.1 이 빠졌다."""
+        alpine = {f"Alpine:v3.{n}": ["2.4.50-r0"] for n in range(11, 26)}
+        fixes = {"apache": {"Bitnami": ["2.4.50"]},
+                 "apache2": {**alpine, "Debian:12": ["2.4.50-1"], "Debian:13": ["2.4.50-1"], "Debian:14": ["2.4.50-1"],
+                             "openSUSE:Tumbleweed": ["2.4.51-1.1"]},
+                 "traefik-3.6": {}}
+        facts = analyzer.facts_of({"id": "CVE-2021-41773"}, fixes)
+        self.assertIn("- apache: 2.4.50 (Bitnami)\n", facts)
+        self.assertIn("- apache2: 2.4.50-r0 (Alpine ×15) · 2.4.50-1 (Debian ×3) · 2.4.51-1.1 (openSUSE)\n", facts)
+        self.assertNotIn("traefik-3.6", facts, "버전이 없는 패키지는 싣지 않는다")
+        stats = Counter()
+        self.assertEqual(ac.check_mitigation(["Apache 2.4.51 이상으로 업데이트"], facts, stats), ["Apache 2.4.51 이상으로 업데이트"])
+        self.assertEqual(analyzer.facts_of({"id": "C"}, {"x": {}}).count("Fixed versions (OSV / Linux distributions): none"), 1)
 
     def test_prompt_has_no_three_stage_quota_and_lists_tactics(self):
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("FACTS-HERE")
@@ -326,7 +353,7 @@ class ReportTests(unittest.TestCase):
             analysis, rules_info = report.make_analysis(state, "이유")
         self.assertEqual(order, ["rules", "analyze"])
         self.assertIn("Sigma: Acme Widget RCE Attempt", seen["facts"])
-        self.assertIn("- widget: Debian:12 2.4.1-1", seen["facts"])
+        self.assertIn("- widget: 2.4.1-1 (Debian)", seen["facts"])
         self.assertEqual(rules_info["has_official"], True)
         self.assertEqual(analysis["rule"], ac.ANALYSIS_RULE)
         self.assertEqual(analysis["basis"], ["kev", "metasploit"])

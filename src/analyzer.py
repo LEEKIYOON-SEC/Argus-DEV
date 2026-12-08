@@ -20,10 +20,13 @@ class AnalyzerError(Exception):
 _MAX_DESC = 4000
 _MAX_AFFECTED = 25   # 분석 대상 CVE 의 영향 제품 줄 수 p99 가 20줄이다(MEASUREMENTS 2026-12-08)
 _MAX_FIX_PACKAGES = 8
-_MAX_FIX_ECOSYSTEMS = 4
-_MAX_FIX_VERSIONS = 2
+# 패키지마다 서로 다른 수정 버전 수 — 같은 버전을 준 배포판은 한 줄로 묶는다. 배포판 몇 곳만 앞에서부터 자르면
+# 같은 버전만 되풀이되고 다른 버전(더 새 수정판)이 빠졌다(CVE-2021-41773: Alpine 2.4.50-r0 만 4번, openSUSE 2.4.51 빠짐).
+_MAX_FIX_VERSIONS = 6
 _MAX_REFERENCES = 5
 _MAX_RULES = 6
+# 영향 제품 한 줄의 버전 글 상한 — 시스코 IOS 처럼 단일 버전을 수백 개 나열한 줄이 4만 자를 넘었다(MEASUREMENTS 2026-12-08).
+_MAX_VERSIONS_TEXT = 300
 
 _TACTICS = ("Reconnaissance, Resource Development, Initial Access, Execution, Persistence, Privilege Escalation, "
             "Stealth, Defense Impairment, Credential Access, Discovery, Lateral Movement, Collection, "
@@ -34,6 +37,46 @@ def _join(values: Iterable, cap: int) -> str:
     values = [str(v) for v in values if str(v or "").strip()]
     more = len(values) - cap
     return ", ".join(values[:cap]) + (f" (+{more} more)" if more > 0 else "")
+
+
+def _clip_versions(text: str) -> str:
+    """'12.2(15)B (단일 버전), 12.2(16)B1 (단일 버전), …' — 쉼표로 나뉜 항목 경계에서 자르고 남은 수를 적는다."""
+    if len(text) <= _MAX_VERSIONS_TEXT:
+        return text
+    items = text.split(", ")
+    kept: List[str] = []
+    size = 0
+    for item in items:
+        if kept and size + len(item) + 2 > _MAX_VERSIONS_TEXT:
+            break
+        kept.append(item)
+        size += len(item) + 2
+    if len(kept) == 1 and len(kept[0]) > _MAX_VERSIONS_TEXT:
+        return kept[0][:_MAX_VERSIONS_TEXT].rstrip() + "…"
+    rest = len(items) - len(kept)
+    return ", ".join(kept) + (f", … (+{rest} more)" if rest > 0 else "")
+
+
+def _fix_line(pkg: str, ecos) -> str:
+    """'- apache2: 2.4.50-r0 (Alpine ×15) · 2.4.50-1 (Debian ×3) · 2.4.51-1.1 (openSUSE)' — 많이 쓰인 버전부터. 버전이 없으면 ''."""
+    by_version: Dict[str, List[str]] = {}
+    for eco, vers in (ecos.items() if isinstance(ecos, dict) else ()):
+        family = str(eco).split(":", 1)[0].strip() or str(eco)
+        for v in vers if isinstance(vers, list) else []:
+            v = str(v or "").strip()
+            if v:
+                by_version.setdefault(v, []).append(family)
+    order = sorted(by_version.items(), key=lambda kv: -len(kv[1]))
+    parts = []
+    for v, families in order[:_MAX_FIX_VERSIONS]:
+        counts: Dict[str, int] = {}
+        for f in families:
+            counts[f] = counts.get(f, 0) + 1
+        parts.append(f"{v} ({', '.join(f'{f} ×{n}' if n > 1 else f for f, n in counts.items())})")
+    if not parts:
+        return ""
+    more = len(order) - _MAX_FIX_VERSIONS
+    return f"- {pkg}: {' · '.join(parts)}" + (f" (+{more} more versions)" if more > 0 else "")
 
 
 def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]] = None) -> str:
@@ -62,20 +105,16 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
     lines.append("Affected products:" if rows else "Affected products: N/A")
     for a in rows[:_MAX_AFFECTED]:
         who = " ".join(x for x in (meaningful(a.get("vendor")), meaningful(a.get("product"))) if x) or "N/A"
-        lines.append(f"- {who}: {meaningful(a.get('versions')) or 'N/A'}")
+        lines.append(f"- {who}: {_clip_versions(meaningful(a.get('versions'))) or 'N/A'}")
     if len(rows) > _MAX_AFFECTED:
         lines.append(f"- (+{len(rows) - _MAX_AFFECTED} more)")
 
-    fixes = fixes if isinstance(fixes, dict) else {}
-    lines.append("Fixed versions (OSV / Linux distributions):" if fixes else "Fixed versions (OSV / Linux distributions): none")
-    for pkg in list(fixes)[:_MAX_FIX_PACKAGES]:
-        ecos = fixes[pkg] if isinstance(fixes[pkg], dict) else {}
-        parts = [f"{eco} {_join(vers if isinstance(vers, list) else [], _MAX_FIX_VERSIONS)}"
-                 for eco, vers in list(ecos.items())[:_MAX_FIX_ECOSYSTEMS]]
-        more = len(ecos) - _MAX_FIX_ECOSYSTEMS
-        lines.append(f"- {pkg}: {'; '.join(parts)}" + (f" (+{more} more)" if more > 0 else ""))
-    if len(fixes) > _MAX_FIX_PACKAGES:
-        lines.append(f"- (+{len(fixes) - _MAX_FIX_PACKAGES} more packages)")
+    fixed = [line for line in (_fix_line(str(pkg), ecos) for pkg, ecos in
+                               (fixes.items() if isinstance(fixes, dict) else ())) if line]
+    lines.append("Fixed versions (OSV / Linux distributions):" if fixed else "Fixed versions (OSV / Linux distributions): none")
+    lines += fixed[:_MAX_FIX_PACKAGES]
+    if len(fixed) > _MAX_FIX_PACKAGES:
+        lines.append(f"- (+{len(fixed) - _MAX_FIX_PACKAGES} more packages)")
 
     refs = [str(r) for r in cve.get("references") or [] if str(r or "").startswith("http")]
     lines.append("References:" if refs else "References: none")
