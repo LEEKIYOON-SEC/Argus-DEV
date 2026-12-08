@@ -788,6 +788,64 @@ class AnswerParsingTests(unittest.TestCase):
         for want in ("끝난 이유 MAX_TOKENS", "조각 생각 1", "생각 3072"):
             self.assertIn(want, line)
 
+    @unittest.skipUnless(getattr(main.types, "__file__", None), "google-genai 가 없다(빈 껍데기)")
+    def test_translation_requests_turn_thinking_off(self):
+        seen = []
+
+        def generate(model, contents, config=None):
+            seen.append(config)
+            return types.SimpleNamespace(text='[{"n":1,"title_ko":"가 취약점","desc_ko":"가"}]', usage_metadata=None)
+
+        main.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=generate))
+        self.assertEqual(main._translate_chunk_with([{"id": "A"}], "p", "gemma-4-31b-it", "gemma_31b", 1)[1], "ok")
+        self.assertEqual(seen[0].thinking_config.thinking_level, main.types.ThinkingLevel.MINIMAL,
+                         "번역 · 요약은 생각을 끈다 — 켜 두면 생각이 출력 한도를 다 써서 빈 답이 온다(2026-12 운영)")
+        self.assertEqual(seen[0].max_output_tokens, 3072)
+
+    @unittest.skipUnless(getattr(main.types, "__file__", None), "google-genai 가 없다(빈 껍데기)")
+    def test_a_model_that_refuses_the_thinking_setting_gets_the_request_again_without_it(self):
+        self.addCleanup(setattr, main, "_TR_THINKING", main._TR_THINKING)
+        seen = []
+
+        def generate(model, contents, config=None):
+            seen.append(config.thinking_config)
+            if config.thinking_config is not None:
+                raise RuntimeError("400 INVALID_ARGUMENT. Thinking level is not supported for this model.")
+            return types.SimpleNamespace(text='[{"n":1,"title_ko":"가 취약점","desc_ko":"가"}]', usage_metadata=None)
+
+        main.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=generate))
+        self.assertEqual(main._translate_chunk_with([{"id": "A"}], "p", "gemma-4-31b-it", "gemma_31b", 1),
+                         ({"A": ("가 취약점", "가")}, "ok"))
+        self.assertIsNone(main._TR_THINKING, "이 실행 동안은 설정 없이 보낸다")
+        self.assertEqual(len(seen), 2)
+        self.assertIsNone(seen[1])
+        main._translate_chunk_with([{"id": "B"}], "p", "gemma-4-31b-it", "gemma_31b", 1)
+        self.assertEqual(len(seen), 3, "다음 요청은 처음부터 설정 없이 — 거절을 다시 겪지 않는다")
+
+        def other_400(model, contents, config=None):
+            raise RuntimeError("400 INVALID_ARGUMENT. Request contains an invalid argument.")
+
+        main._TR_THINKING = main._thinking_off()
+        main.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=other_400))
+        self.assertEqual(main._translate_chunk_with([{"id": "C"}], "p", "m", "gemma_31b", 1), (None, "other"))
+        self.assertIsNotNone(main._TR_THINKING, "생각 설정과 상관없는 400 은 설정을 끄지 않는다")
+
+    @unittest.skipUnless(getattr(main.types, "__file__", None), "google-genai 가 없다(빈 껍데기)")
+    def test_ai_analysis_requests_keep_the_model_default_thinking(self):
+        import analyzer
+        seen = []
+
+        def generate(model, contents, config=None):
+            seen.append(config)
+            return types.SimpleNamespace(text='{"root_cause":"a","scenario":"b","impact":"c","mitigation":["d"]}',
+                                         usage_metadata=None)
+
+        an = analyzer.Analyzer()
+        an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=generate))
+        with mock.patch.object(analyzer.rate_limit_manager, "is_rpd_exhausted", return_value=False):
+            self.assertIsNotNone(an._analyze_with_gemini({"id": "CVE-1"}, "p", "gemini-3.5-flash-lite", "gemini_35"))
+        self.assertIsNone(seen[0].thinking_config, "AI 분석은 생각 설정을 건드리지 않는다(번역만 끈다)")
+
     def test_text_that_is_not_empty_but_unreadable_is_still_a_broken_answer(self):
         self.reply("Sorry, I can't help with that.")
         self.assertEqual(main._translate_chunk_with([{"id": "A"}], "p", "m", "gemma_31b", 1), (None, "parse"))

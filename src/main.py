@@ -350,6 +350,55 @@ def generate_korean_summaries_batch(items: List[Dict],
     return results
 
 
+def _thinking_off():
+    """번역 · 요약 요청의 생각(thinking)을 끄는 설정 — Gemma 4 는 thinking_level 'minimal' 이 끔, 'high' 가 켬이다.
+
+    2026-12 운영: 설정 없이 보내면 생각이 출력 한도(3,072)를 거의 다 써서(생각 3,069) 답 글자가 없었다(끝난 이유 MAX_TOKENS).
+    번역 · 두 줄 요약은 생각이 필요 없는 일이다. SDK 가 이 설정을 만들지 못하면 설정 없이 보낸다.
+    """
+    try:
+        return types.ThinkingConfig(thinking_level="minimal")
+    except Exception as e:
+        logger.warning(f"번역: 생각 끄기 설정을 만들지 못했다 — 설정 없이 보낸다: {e}")
+        return None
+
+
+_TR_THINKING = _thinking_off()
+
+
+def _translation_config():
+    extra = {"thinking_config": _TR_THINKING} if _TR_THINKING is not None else {}
+    return types.GenerateContentConfig(
+        max_output_tokens=3072,
+        temperature=0.3,
+        safety_settings=[types.SafetySetting(
+            category="HARM_CATEGORY_DANGEROUS_CONTENT",
+            threshold="BLOCK_NONE"
+        )],
+        automatic_function_calling=_NO_AFC,
+        **extra,
+    )
+
+
+def _thinking_refused(msg: str) -> bool:
+    return ("400" in msg or "INVALID_ARGUMENT" in msg) and "thinking" in msg.lower()
+
+
+def _generate_translation(client, model: str, prompt: str, limiter_key: str):
+    """번역 요청 하나. 모델이 생각 끄기 설정을 받지 않으면(400 · thinking) 이 실행 동안은 설정 없이 다시 보낸다."""
+    global _TR_THINKING
+    try:
+        return client.models.generate_content(model=model, contents=prompt, config=_translation_config())
+    except Exception as e:
+        if _TR_THINKING is None or not _thinking_refused(str(e)):
+            raise
+        logger.warning(f"번역: {model} 이 생각 끄기(thinking_level=minimal)를 받지 않는다 — 이번 실행은 설정 없이 보낸다: {e}")
+        _TR_THINKING = None
+        if not rate_limit_manager.check_and_wait(limiter_key):
+            raise
+        return client.models.generate_content(model=model, contents=prompt, config=_translation_config())
+
+
 def _enum_name(value) -> str:
     if value is None or value == "":
         return "-"
@@ -425,19 +474,7 @@ def _translate_chunk_with(chunk: List[Dict], prompt: str, model: str, limiter_ke
             client = _gemini()
             if not rate_limit_manager.check_and_wait(limiter_key):
                 return None, "skip"
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    max_output_tokens=3072,
-                    temperature=0.3,
-                    safety_settings=[types.SafetySetting(
-                        category="HARM_CATEGORY_DANGEROUS_CONTENT",
-                        threshold="BLOCK_NONE"
-                    )],
-                    automatic_function_calling=_NO_AFC,
-                )
-            )
+            response = _generate_translation(client, model, prompt, limiter_key)
             tokens = 0
             usage = getattr(response, "usage_metadata", None)
             if usage is not None:
