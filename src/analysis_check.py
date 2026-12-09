@@ -27,7 +27,8 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 # 2: 10차 첫 판. 3: 영향 기법의 뜻 검사 · 대응 방안 3~5개(우회책 · 침해 점검) · 영어 근거 문구를 옮기지 않기(2026-12-08 보완).
 # 4: 악용 근거의 이름을 섞지 않기 — VulnCheck KEV 를 미 연방기관 목록 · 대응 기한으로 적지 않는다(2026-12-09 보완).
 # 5: 대응 방안 항목을 300자 가운데서 자르지 않기 — 600자까지, 넘으면 낱말 경계에서(2026-12-09 보완).
-ANALYSIS_RULE = 5
+# 6: 대응 방안의 우회책 — 업데이트 · 권고문 되풀이와 탐지 룰은 우회책이 아니다, CVSS 벡터별 안내(2026-12-09 보완).
+ANALYSIS_RULE = 6
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})

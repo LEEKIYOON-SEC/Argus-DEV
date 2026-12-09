@@ -322,9 +322,15 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 
 4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). If [Exploitation evidence] lists anything, begin with the exploitation status and urgency. Do not restate CVSS metric names or values.
 
-5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action:
-   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item.
-   - Then at least one workaround that reduces exposure until the update is applied, tied to this vulnerability's component and attack vector — e.g. restrict network access to the vulnerable service, port or management interface; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
+5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action, and no two items say the same thing:
+   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item. Cite the advisory only in this item.
+   - Then at least one workaround that reduces exposure until the update is applied — a different action from the update. Repeating the update or the advisory is not a workaround, and neither is a detection rule. Tie it to this vulnerability's component and CVSS vector:
+     · AV:N — restrict network access to the vulnerable service, port or management interface to trusted sources; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
+     · AV:A — restrict access from the adjacent network (the same LAN segment, Wi-Fi or Bluetooth) or turn the affected interface off when it is not needed.
+     · AV:L — limit local logins and running untrusted programs to trusted users, and disable the vulnerable driver, module or feature when it is not needed.
+     · AV:P — restrict physical access to the device and the use of removable media.
+     · UI:R — block or restrict opening the untrusted file, link or content that triggers it (e.g. documents from unknown senders, Flash, ActiveX, macros).
+     · If the description in the facts names a mitigation or configuration change, use it.
    - If [Public detection rules found] lists rules, one item to deploy or check them (name the engine and rule).
    - If [Exploitation evidence] lists anything, one item to check exposed systems for signs of compromise (logs, unexpected accounts, files or processes).
    - No generic filler such as security training, regular audits or "keep systems up to date".

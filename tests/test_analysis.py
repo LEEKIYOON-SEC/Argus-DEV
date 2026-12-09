@@ -462,6 +462,18 @@ class PromptTests(unittest.TestCase):
             self.assertIn(part, p)
         self.assertNotIn("2 to 5 Korean action items", p)
 
+    def test_prompt_asks_for_a_real_workaround_by_attack_vector(self):
+        """2026-12-09 운영 — 반영 뒤 분석 111건 중 6건이 우회책 없이 업데이트 · 권고문을 되풀이하거나 탐지 룰만 적었다."""
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        for part in ("no two items say the same thing", "Cite the advisory only in this item",
+                     "a different action from the update",
+                     "Repeating the update or the advisory is not a workaround, and neither is a detection rule",
+                     "AV:N — restrict network access", "AV:A — restrict access from the adjacent network",
+                     "AV:L — limit local logins and running untrusted programs to trusted users",
+                     "AV:P — restrict physical access", "UI:R — block or restrict opening the untrusted file",
+                     "If the description in the facts names a mitigation or configuration change, use it"):
+            self.assertIn(part, p)
+
     def test_prompt_keeps_exploitation_sources_apart(self):
         """2026-12-09 운영 — 5번 규칙의 한국어 예시('미 연방기관 대응 기한')를 VulnCheck KEV 행에 옮겨 썼다."""
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
