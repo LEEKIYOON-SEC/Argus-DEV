@@ -26,12 +26,17 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 # 분석 규칙 판 — 지시문 · 검증이 바뀌면 올린다. 1 은 판을 적지 않던 예전 분석(10차 앞)이다.
 # 2: 10차 첫 판. 3: 영향 기법의 뜻 검사 · 대응 방안 3~5개(우회책 · 침해 점검) · 영어 근거 문구를 옮기지 않기(2026-12-08 보완).
 # 4: 악용 근거의 이름을 섞지 않기 — VulnCheck KEV 를 미 연방기관 목록 · 대응 기한으로 적지 않는다(2026-12-09 보완).
-ANALYSIS_RULE = 4
+# 5: 대응 방안 항목을 300자 가운데서 자르지 않기 — 600자까지, 넘으면 낱말 경계에서(2026-12-09 보완).
+ANALYSIS_RULE = 5
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
 MAX_STEPS = 4
 MAX_MITIGATION = 5
+# 대응 방안 한 항목의 상한 — 넘으면 낱말 경계에서 자르고 '…' 를 붙인다(링크 · 버전 가운데서 끊지 않는다). 예전 상한 300 에서는
+# 운영 대응 항목 35,196 중 11 이 잘렸다 — 버전 목록 가운데 7(대부분 Windows 빌드 번호) · 링크 가운데 2 · 링크 뒤 문장 1 · KEV 기한 날짜 1
+# (실측 2026-12-09, 길이 중앙 46 · 99.9% 244자). 버전 대조는 자르기 전 글 전체로 한다.
+MAX_MITIGATION_TEXT = 600
 # 단계 설명 · 악용 현황 글의 상한 — 엮은 시나리오가 report.compact 의 상한(2000자) 안에 들게.
 _MAX_STEP_TEXT = 300
 _MAX_EXPLOITATION = 300
@@ -331,19 +336,37 @@ def _mentions(known: str, version: str) -> bool:
     return len(ends) >= 2 and all(_mentions(known, p) for p in ends)
 
 
+def shorten(text: str, cap: int) -> str:
+    """cap 보다 길면 cap 안의 마지막 빈칸에서 자르고 '…' 를 붙인다 — 링크 · 버전 같은 낱말 가운데서 끊지 않는다.
+    빈칸이 너무 앞에만 있으면(한 낱말이 거의 다를 차지하면) 글자로 자른다."""
+    if len(text) <= cap:
+        return text
+    head = text[:cap - 1]
+    space = head.rfind(" ")
+    if space > cap // 2:
+        head = head[:space]
+    return head.rstrip(" ,·;:(/") + "…"
+
+
 def check_mitigation(items, facts: str, stats: Counter) -> List[str]:
-    """대응 방안 — 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다. 같은 항목은 한 번, 최대 MAX_MITIGATION 개."""
+    """대응 방안 — 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다(글 전체로 본다). 항목은 MAX_MITIGATION_TEXT 자까지,
+    같은 항목은 한 번, 최대 MAX_MITIGATION 개."""
     known = facts.lower()
     out: List[str] = []
     for item in items if isinstance(items, list) else []:
-        text = _clean(item, 300)
-        if not text or text in out:
+        full = _SPACES.sub(" ", str(item or "")).strip()
+        if not full:
             continue
-        missing = [v for v in _versions(text) if not _mentions(known, v.lower())]
+        text = shorten(full, MAX_MITIGATION_TEXT)
+        if text in out:
+            continue
+        missing = [v for v in _versions(full) if not _mentions(known, v.lower())]
         if missing:
             stats["대응 방안 지움(없는 버전)"] += 1
-            logger.debug(f"  대응 방안에서 뺌 — 입력에 없는 버전 {missing}: {text[:80]}")
+            logger.debug(f"  대응 방안에서 뺌 — 입력에 없는 버전 {missing}: {full[:80]}")
             continue
+        if text != full:
+            stats["대응 방안 줄임"] += 1
         out.append(text)
     if len(out) > MAX_MITIGATION:
         stats["대응 방안 넘침"] += len(out) - MAX_MITIGATION

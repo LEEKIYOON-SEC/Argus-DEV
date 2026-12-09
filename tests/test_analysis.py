@@ -305,6 +305,43 @@ class MitigationTests(unittest.TestCase):
         many = [f"조치 {i}" for i in range(8)]
         self.assertEqual(len(ac.check_mitigation(many, "", stats)), ac.MAX_MITIGATION)
 
+    def test_long_items_are_kept_whole_and_too_long_ones_cut_at_a_word(self):
+        """2026-12-09 운영 — 예전 300자 상한이 링크 · 버전 목록 · KEV 기한 가운데서 잘랐다(CVE-2014-0160 '…대응 기한인 2022')."""
+        stats = Counter()
+        heartbleed = ("제조사 권고문의 수정 버전 또는 제조사 권고문(https://support.f5.com/kb/en-us/solutions/public/15000/100/"
+                      "sol15159.html?sr=36517217, http://www.getchef.com/blog/2014/04/09/chef-server-heartbleed-cve-2014-0160-releases/, "
+                      "http://www.debian.org/security/2014/dsa-2896)에 따라 안전한 버전으로 업데이트를 적용해야 하며, "
+                      "CISA KEV 미 연방기관 대응 기한인 2022-05-25까지 조치를 완료해야 한다.")
+        self.assertGreater(len(heartbleed), 300)
+        self.assertEqual(ac.check_mitigation([heartbleed], "", stats), [heartbleed], "600자 안이면 그대로")
+        self.assertEqual(stats["대응 방안 줄임"], 0)
+
+        long_item = "취약한 관리 인터페이스 접근을 제한한다 " * 30 + "https://example.com/a/very/long/path"
+        out = ac.check_mitigation([long_item], "", stats)[0]
+        self.assertLessEqual(len(out), ac.MAX_MITIGATION_TEXT)
+        self.assertTrue(out.endswith("…"))
+        self.assertTrue(long_item.startswith(out[:-1]), "앞부분은 그대로")
+        self.assertEqual(long_item[len(out) - 1], " ", "낱말 가운데서 끊지 않는다")
+        self.assertEqual(stats["대응 방안 줄임"], 1)
+
+        url = "https://vendor.example/advisories/" + "x" * 80
+        self.assertEqual(ac.shorten("가" * 540 + " " + url, ac.MAX_MITIGATION_TEXT), "가" * 540 + "…",
+                         "경계에 걸친 링크를 반쪽만 남기지 않는다")
+        self.assertEqual(ac.shorten("x" * 700, 600), "x" * 599 + "…", "빈칸이 없으면 글자로 자른다")
+        self.assertEqual(ac.shorten("짧은 글", 600), "짧은 글")
+
+    def test_versions_are_checked_on_the_whole_item(self):
+        stats = Counter()
+        item = "관리 인터페이스 접근을 제한한다. " * 20 + "Acme Widget 9.9.9 이상으로 업데이트"
+        self.assertGreater(item.index("9.9.9"), 300)
+        self.assertEqual(ac.check_mitigation([item], self.FACTS, stats), [])
+        self.assertEqual(stats["대응 방안 지움(없는 버전)"], 1, "예전에는 300자에서 잘려 이 버전을 보지 못했다")
+
+    def test_compact_keeps_items_up_to_the_same_cap(self):
+        item = "가" * 450
+        self.assertEqual(report.compact({"mitigation": [item]})["mitigation"], [item])
+        self.assertEqual(len(report.compact({"mitigation": ["가" * 900]})["mitigation"][0]), ac.MAX_MITIGATION_TEXT)
+
 
 class FinalizeTests(unittest.TestCase):
     RAW = {"root_cause": "원인", "exploitation": "실제 공격에 쓰이고 있다 [추정]", "impact": "영향",

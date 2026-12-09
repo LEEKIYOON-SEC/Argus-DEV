@@ -29,7 +29,7 @@ def compact(analysis: Optional[Dict]) -> Optional[Dict]:
         value = _clip(analysis.get(key), _MAX_SCENARIO if key == "scenario" else _MAX_FIELD)
         if value and value not in ("-", "정보 없음"):
             out[key] = value
-    steps = [_clip(m, 300) for m in (analysis.get("mitigation") or [])]
+    steps = [_clip(m, analysis_check.MAX_MITIGATION_TEXT) for m in (analysis.get("mitigation") or [])]
     steps = [m for m in steps if m][:_MAX_MITIGATION]
     if steps:
         out["mitigation"] = steps
