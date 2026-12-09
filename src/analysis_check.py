@@ -28,7 +28,8 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 # 4: 악용 근거의 이름을 섞지 않기 — VulnCheck KEV 를 미 연방기관 목록 · 대응 기한으로 적지 않는다(2026-12-09 보완).
 # 5: 대응 방안 항목을 300자 가운데서 자르지 않기 — 600자까지, 넘으면 낱말 경계에서(2026-12-09 보완).
 # 6: 대응 방안의 우회책 — 업데이트 · 권고문 되풀이와 탐지 룰은 우회책이 아니다, CVSS 벡터별 안내(2026-12-09 보완).
-ANALYSIS_RULE = 6
+# 7: 글에 CVSS 약어(AV:N · UI:R · C:H …)를 쓰지 않기 — 지시문과 검증(2026-12-09 보완).
+ANALYSIS_RULE = 7
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
@@ -118,6 +119,30 @@ _FEDERAL_LIST = re.compile(r"미(?:국)?\s*연방\s*(?:정부\s*)?기관(?:의)?
                            r"(?:\s*\(\s*VulnCheck\s*KEV\s*\))?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# CVSS 지표 약어(AV:N · PR:L · UI:R · C:H/I:H/A:H · CVSS 4.0 의 UI:P 등)는 글에 쓰지 않는다 — 읽는 사람에게는 암호다.
+# 2026-12-09 운영: 우회책 안내를 벡터 약어별로 적자 대응 방안에 '사용자 상호작용(UI:R)' 이 나왔고(반영 뒤 18건 중 6, 1건은 실제
+# 벡터와 다름), 예전 분석에도 '네트워크(AV:N)를 통해' 꼴이 702건 있었다. 지워도 문장이 깨지지 않는 꼴만 지운다 —
+# 괄호 속 약어는 괄호째, '약어(설명)' 은 설명만, 'CVSS 약어 지표' 는 'CVSS 지표'. 조사가 바로 붙은 맨 약어는 그대로 둔다.
+# 설명과 섞인 괄호('(CWE-862 및 C:H)' · '(기밀성 높음, CVSS C:H)' · '(PR:L 조건)')는 쉼표 항목마다 본다 — 약어를 지우고 남은 것이
+# 이음말 · 'CVSS' · '조건' 같은 빈말뿐이면 항목째 빼고, 끝에 남은 이음말은 떼어 낸다. 지운 자리 밖은 바꾸지 않는다 — 링크(NVD ·
+# FIRST 계산기 주소에 벡터가 들어 있다, 운영 근거 링크 15개) · 줄바꿈(줄마다 따로 본다) · 다른 곳의 띄어쓰기('조작된 .m3u').
+# 앞뒤 경계는 '영문 · 숫자가 아님' — \b 는 한글 조사 앞을 경계로 보지 않아 'A:H를' 의 A:H 를 놓친다.
+_CVSS_ONE = (r"(?<![A-Za-z0-9])(?:(?:[CIA]/){1,2}[CIA]|AV|AC|PR|UI|Au|RL|RC|S|C|I|A|E):[A-Z](?![A-Za-z0-9])")
+_CVSS_GROUP = _CVSS_ONE + r"(?:\s*(?:/|,|및)\s*" + _CVSS_ONE + r")*"
+_CVSS_NAME = r"CVSS(?:[:\s]*v?\d\.\d)?"
+_CVSS_NOUN = r"(?:지표|항목|값|기준|조건|점수|기반)"
+_CVSS_ANY = re.compile(_CVSS_GROUP)
+_CVSS_PAREN = re.compile(r"\s*\(\s*(?:" + _CVSS_NAME + r"\s*[:/]?\s*)?" + _CVSS_GROUP + r"\s*\)")
+_CVSS_EXPLAINED = re.compile(_CVSS_GROUP + r"\s*\((?!\s*T\d{4})([^()]*)\)")
+_CVSS_AFTER_NAME = re.compile(_CVSS_NAME + r"(?:\s*[:/]\s*|\s+)" + _CVSS_GROUP)
+_CVSS_BEFORE_NOUN = re.compile(_CVSS_GROUP + r"(?=\s*" + _CVSS_NOUN + r")")
+_CVSS_LEFTOVER = re.compile(r"\s*(?:(?:" + _CVSS_NAME + r"|및|또는|그리고|and|or|예|등|벡터|지표|항목|값|기준|조건|점수|기반)"
+                            r"\s*(?:[:/]\s*)?)*")
+_JOINER_AT_EDGE = re.compile(r"^(?:및|또는|그리고|and|or)\s+|\s+(?:및|또는|그리고|and|or)$")
+_ITEM_SPLIT = re.compile(r"(?<!\d),|,(?!\d)")
+_PARENS = re.compile(r"([ \t]*)\(([^()]*)\)")
+_LINK = re.compile(r"https?://[^\s()<>]+")
+_LINK_MARK = re.compile(r"\x00(\d+)\x00")
 
 _table: Optional[Dict] = None
 _lock = threading.Lock()
@@ -274,6 +299,50 @@ def no_federal(text: str, state: Dict) -> str:
     return " ".join(kept).strip()
 
 
+def no_cvss_codes(text: str) -> str:
+    """CVSS 지표 약어를 지운다 — 문장이 깨지지 않는 꼴만(괄호 속 · '약어(설명)' · 'CVSS 약어 지표' · '약어 지표'). 링크 · 줄바꿈은 그대로."""
+    if not _CVSS_ANY.search(text):
+        return text
+    if "\n" in text:
+        return "\n".join(no_cvss_codes(line) for line in text.split("\n"))
+    links: List[str] = []
+
+    def hold(m):
+        link = m.group(0).rstrip(".,;:!?")
+        links.append(link)
+        return f"\x00{len(links) - 1}\x00" + m.group(0)[len(link):]
+
+    held = _LINK.sub(hold, text)
+    if not _CVSS_ANY.search(held):
+        return text
+    held = _CVSS_PAREN.sub("", held)
+    held = _CVSS_EXPLAINED.sub(lambda m: m.group(1), held)
+
+    def inside(m):
+        body = m.group(2)
+        if not _CVSS_ANY.search(body):
+            return m.group(0)
+        kept = []
+        for item in _ITEM_SPLIT.split(body):
+            if _CVSS_ANY.search(item):
+                item = _CVSS_BEFORE_NOUN.sub("CVSS", _CVSS_AFTER_NAME.sub("CVSS", item))
+                item = re.sub(r"\s{2,}", " ", _CVSS_ANY.sub("", item)).strip(" ,/:;")
+                item = _JOINER_AT_EDGE.sub("", item)
+                if _CVSS_LEFTOVER.fullmatch(item):
+                    continue
+            if item.strip():
+                kept.append(item.strip())
+        return f"{m.group(1)}({', '.join(kept)})" if kept else ""
+
+    held = _PARENS.sub(inside, held)
+    held = _CVSS_AFTER_NAME.sub("CVSS", held)
+    held = _CVSS_BEFORE_NOUN.sub("CVSS", held)
+    held = re.sub(r"CVSS\s+CVSS", "CVSS", held)
+    held = re.sub(r"[ \t]{2,}", " ", held)
+    out = _LINK_MARK.sub(lambda m: links[int(m.group(1))], held)
+    return out.strip(" \t") if out != text else text
+
+
 def korean_terms(text: str) -> str:
     """근거의 영어 문구가 남았으면 한국어로 — 'U.S. federal remediation due date' → '미 연방기관 대응 기한'."""
     return _EN_DUE_DATE.sub(lambda m: "미 연방기관 대응 기한" + (m.group(1) or "") + _PARTICLE.get(m.group(2) or "", ""), text)
@@ -406,7 +475,10 @@ def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable) -> Tuple[Option
         sound = no_federal(fixed, state)
         if sound != fixed:
             stats["미 연방기관 표현 고침(CISA KEV 아님)"] += 1
-        return sound
+        plain = no_cvss_codes(sound)
+        if plain != sound:
+            stats["CVSS 약어 지움"] += 1
+        return plain
 
     steps = check_steps(raw.get("attack_steps"), t, stats)
     for s in steps:

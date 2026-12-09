@@ -301,6 +301,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 4. Every version number you write must appear in the facts (Affected products or Fixed versions). Otherwise write "제조사 권고문의 수정 버전" without a number.
 5. Write Korean sentences and do not copy English phrases from the facts into your answer. Keep dates exactly as written in the facts (YYYY-MM-DD).
 6. Name each exploitation source exactly as [Exploitation evidence] lists it. CISA KEV is the U.S. government (CISA) catalog and the only source that gives a remediation due date. VulnCheck KEV is a separate catalog run by the company VulnCheck — it is not a U.S. government list and has no due date. "CISA SSVC Exploitation: active" is CISA's assessment that exploitation is ongoing, not a catalog listing. Mention a due date or the U.S. government only when the CISA KEV line is present.
+7. Never write CVSS metric codes or vector strings (for example AV:N, PR:L, UI:R, C:H/I:H/A:H or CVSS:3.1/...) in any field. They are only for you to read; say the condition in plain Korean words instead (e.g. "원격에서", "로컬 접근 권한이 있는", "사용자가 파일을 열면").
 ===
 
 {facts}
@@ -324,7 +325,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 
 5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action, and no two items say the same thing:
    - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item. Cite the advisory only in this item.
-   - Then at least one workaround that reduces exposure until the update is applied — a different action from the update. Repeating the update or the advisory is not a workaround, and neither is a detection rule. Tie it to this vulnerability's component and CVSS vector:
+   - Then at least one workaround that reduces exposure until the update is applied — a different action from the update. Repeating the update or the advisory is not a workaround, and neither is a detection rule. Choose it by this vulnerability's component and the CVSS vector in the facts (the codes below are only for choosing — do not write them):
      · AV:N — restrict network access to the vulnerable service, port or management interface to trusted sources; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
      · AV:A — restrict access from the adjacent network (the same LAN segment, Wi-Fi or Bluetooth) or turn the affected interface off when it is not needed.
      · AV:L — limit local logins and running untrusted programs to trusted users, and disable the vulnerable driver, module or feature when it is not needed.

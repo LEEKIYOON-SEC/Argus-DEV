@@ -275,6 +275,108 @@ class FederalWordingTests(unittest.TestCase):
         self.assertEqual(stats["악용 현황 채움"], 1)
 
 
+class CvssCodeTests(unittest.TestCase):
+    """2026-12-09 운영 — 우회책 안내를 벡터 약어별로 적자 대응 방안에 '사용자 상호작용(UI:R)' 이 나왔다(1건은 실제 벡터와 다름).
+    예전 분석에도 '네트워크(AV:N)를 통해' 꼴이 702건 있었다. 지워도 문장이 깨지지 않는 꼴만 지운다."""
+
+    def test_codes_in_parentheses_go_with_the_parentheses(self):
+        cases = {
+            "공격자가 네트워크(AV:N)를 통해 인증(PR:N)이나 사용자 상호작용(UI:N) 없이 접근한다":
+                "공격자가 네트워크를 통해 인증이나 사용자 상호작용 없이 접근한다",
+            "사용자 상호작용(UI:R) 요구 사항에 따라, 신뢰할 수 없는 링크 접근을 제한하세요.":
+                "사용자 상호작용 요구 사항에 따라, 신뢰할 수 없는 링크 접근을 제한하세요.",
+            "로컬 공격 벡터(AV:L)와 사용자 상호작용(UI:R)이 필요하므로 로컬 로그인을 제한한다.":
+                "로컬 공격 벡터와 사용자 상호작용이 필요하므로 로컬 로그인을 제한한다.",
+            "기밀성, 무결성, 가용성에 심각한 영향(C:C/I:C/A:C)을 주며": "기밀성, 무결성, 가용성에 심각한 영향을 주며",
+            "완전한 피해(C:C, I:C, A:C)가 발생한다": "완전한 피해가 발생한다",
+            "벡터(CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H)로 보아 원격 공격이다": "벡터로 보아 원격 공격이다",
+            "사용자 상호작용(UI:P)을 통해": "사용자 상호작용을 통해",
+        }
+        for before, after in cases.items():
+            self.assertEqual(ac.no_cvss_codes(before), after, before)
+
+    def test_bare_codes_that_can_go_cleanly(self):
+        cases = {
+            "CVSS C:C/I:C/A:C 지표에 따라 시스템이 장악된다": "CVSS 지표에 따라 시스템이 장악된다",
+            "CVSS C/I/A:C 지표에 따라": "CVSS 지표에 따라",
+            "CVSS S:C 및 C/I/A:H 지표에 기반할 때": "CVSS 지표에 기반할 때",
+            "C:H, I:H, A:H 지표에 따라 영상 데이터가 유출된다": "CVSS 지표에 따라 영상 데이터가 유출된다",
+            "CVSS의 UI:R(사용자 상호작용 필요) 항목에 따라": "CVSS의 사용자 상호작용 필요 항목에 따라",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H를 보면": "CVSS를 보면",
+            "공격 경로(Network, AV:N)": "공격 경로(Network)",
+            "클릭을 유도(UI:R, 예: 링크 클릭 등)한다": "클릭을 유도(예: 링크 클릭 등)한다",
+            "영향(C/I/A:H)이 크다": "영향이 크다",
+        }
+        for before, after in cases.items():
+            self.assertEqual(ac.no_cvss_codes(before), after, before)
+
+    def test_mixed_parentheses_keep_only_what_means_something(self):
+        """운영 예전 분석의 섞인 괄호 — 약어를 지우고 남은 것이 이음말 · 'CVSS' · '조건' 뿐이면 항목째 뺀다."""
+        cases = {
+            "인증 없이 중요 데이터에 접근(CWE-862 및 C:H)하여": "인증 없이 중요 데이터에 접근(CWE-862)하여",
+            "영향을 미칠 수 있다 (T1485: Data Destruction 또는 C:H/I:H/A:H 기반 영향).":
+                "영향을 미칠 수 있다 (T1485: Data Destruction 또는 CVSS 기반 영향).",
+            "관리자 계정(PR:L 조건)에 대한 접근 통제 강화": "관리자 계정에 대한 접근 통제 강화",
+            "임의 파일(기밀성 높음, CVSS C:H)이 노출된다": "임의 파일(기밀성 높음)이 노출된다",
+            "접근함 (T1539: Steal Web Session Cookie 또는 로컬 환경 접근, AV:L).":
+                "접근함 (T1539: Steal Web Session Cookie 또는 로컬 환경 접근).",
+            "관리 화면(예: AV:N)을 닫는다": "관리 화면을 닫는다",
+            "로그(1,000건 이상, AV:N)를 본다": "로그(1,000건 이상)를 본다",
+        }
+        for before, after in cases.items():
+            self.assertEqual(ac.no_cvss_codes(before), after, before)
+
+    def test_links_are_left_alone(self):
+        """NVD · FIRST 계산기 주소에는 벡터가 들어 있다(운영 근거 링크 15개) — 링크는 한 글자도 바꾸지 않는다."""
+        first = "https://www.first.org/cvss/calculator/3.1#CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        nvd = "https://nvd.nist.gov/vuln-metrics/cvss/v3-calculator?vector=AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H&version=3.1"
+        for text in (f"참고({first})를 보라", f"벡터 계산기 {first} 참고", f"{nvd}."):
+            self.assertEqual(ac.no_cvss_codes(text), text)
+        self.assertEqual(ac.no_cvss_codes(f"권고문({nvd}, AV:N)"), f"권고문({nvd})")
+        self.assertEqual(ac.no_cvss_codes(f"네트워크(AV:N)를 통해 {first} 를 본다"), f"네트워크를 통해 {first} 를 본다")
+
+    def test_other_text_is_left_alone(self):
+        for text in ("C:\\Windows\\System32 경로의 DLL", "https://example.com/a:b?x=AV:N", "CVSS 9.8 이므로 즉시 패치",
+                     "영향 평가 C:C/I:C/A:C를 바탕으로 한 운영 영향",
+                     "원격에서 접근한다 AV:N (T1190: Exploit Public-Facing Application)"):
+            self.assertEqual(ac.no_cvss_codes(text), text, "지우면 문장이 깨지는 맨 약어 · 기법 괄호 · 경로 · 링크 · 점수는 그대로 둔다")
+
+    def test_only_the_codes_change(self):
+        """초안은 약어가 든 글 전체에서 '빈칸+마침표' 를 붙여 확장자를 망가뜨렸고('조작된 .m3u' → '조작된.m3u', 운영 7곳),
+        줄 첫머리의 약어 괄호를 지우며 앞줄과 이었다 — 지운 자리 밖은 한 글자도 바꾸지 않는다."""
+        self.assertEqual(ac.no_cvss_codes("공격자는 .pht 또는 .phar 확장자(AV:N)를 올린다. 취약한 .NET Framework"),
+                         "공격자는 .pht 또는 .phar 확장자를 올린다. 취약한 .NET Framework")
+        self.assertEqual(ac.no_cvss_codes("**초기 접근** – 원격에서 접근한다\n(AV:N) 이어서 실행한다\n**영향** – 영향(C:H)을 준다"),
+                         "**초기 접근** – 원격에서 접근한다\n이어서 실행한다\n**영향** – 영향을 준다")
+        self.assertEqual(ac.no_cvss_codes("영향 (PR:L 조건). 다음"), "영향. 다음")
+
+    def test_long_leftovers_do_not_hang(self):
+        """남은 빈말을 보는 식이 빈칸을 두 갈래로 읽으면 낱말 하나마다 시간이 두 배가 된다(초안에서 22낱말 1.1초)."""
+        text = "앞(" + "및 " * 24 + "x AV:N)뒤"
+        started = time.monotonic()
+        self.assertEqual(ac.no_cvss_codes(text), "앞(" + "및 " * 23 + "x)뒤")
+        self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_finalize_cleans_every_field(self):
+        raw = {"root_cause": "입력 검증이 없다(CWE-20, AV:N).", "exploitation": "실제 악용 중이다(UI:R).",
+               "impact": "심각한 영향(C:H/I:H/A:H)을 준다.",
+               "mitigation": ["업데이트", "사용자 상호작용(UI:R)이 필요하므로 문서 열람을 제한한다."],
+               "attack_steps": [step("Initial Access", "T1190", "네트워크(AV:N)를 통해 노출된 서비스를 공격한다")]}
+        a, stats = ac.finalize(raw, {"is_kev": True}, "", T)
+        blob = a["root_cause"] + a["scenario"] + a["impact"] + " ".join(a["mitigation"])
+        self.assertNotRegex(blob, r"\b(?:AV|UI|C|I|A):[A-Z]\b")
+        self.assertEqual(a["root_cause"], "입력 검증이 없다(CWE-20).")
+        self.assertIn("네트워크를 통해 노출된 서비스를 공격한다 (T1190", a["scenario"])
+        self.assertEqual(a["mitigation"][1], "사용자 상호작용이 필요하므로 문서 열람을 제한한다.")
+        self.assertEqual(stats["CVSS 약어 지움"], 5)
+
+    def test_prompt_says_not_to_write_the_codes(self):
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        self.assertIn("7. Never write CVSS metric codes or vector strings", p)
+        self.assertIn("the codes below are only for choosing — do not write them", p)
+        self.assertLess(p.index("6. Name each exploitation source"), p.index("7. Never write CVSS"))
+
+
 class MitigationTests(unittest.TestCase):
     FACTS = ("Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전\nFixed versions: - widget: Debian:12 2.4.1-1+deb12u1\n"
              "References:\n- https://acme.example/advisory/3.9.9/fix\nCVSS: 9.8")
