@@ -799,7 +799,7 @@ def refresh_reports(db: Store, deadline_ts: float) -> int:
 
     stale, old = left.get('stale', 0), left.get('old', 0)
     more = "건 이상" if stale + old >= cap else "건"
-    logger.info(f"📝 분석 다시 만들기 대상 {len(rows)}건 (근거 바뀜 {stale:,}건 · 예전 판 {old:,}{more} 남음)")
+    logger.info(f"📝 분석 다시 만들기 대상 {len(rows)}건 (사이트에 보이는 행 — 근거 바뀜 {stale:,}건 · 예전 판 {old:,}{more} 남음)")
     made = failed_in_row = 0
     for row in rows:
         if time.time() > deadline_ts:

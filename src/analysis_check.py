@@ -25,7 +25,8 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 
 # 분석 규칙 판 — 지시문 · 검증이 바뀌면 올린다. 1 은 판을 적지 않던 예전 분석(10차 앞)이다.
 # 2: 10차 첫 판. 3: 영향 기법의 뜻 검사 · 대응 방안 3~5개(우회책 · 침해 점검) · 영어 근거 문구를 옮기지 않기(2026-12-08 보완).
-ANALYSIS_RULE = 3
+# 4: 악용 근거의 이름을 섞지 않기 — VulnCheck KEV 를 미 연방기관 목록 · 대응 기한으로 적지 않는다(2026-12-09 보완).
+ANALYSIS_RULE = 4
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
@@ -103,6 +104,14 @@ _EN_DUE_DATE = re.compile(r"(?:미국?\s*연방\s*(?:정부\s*)?기관의?\s+)?"
                           r"(?:CISA\s+KEV\s+)?(?:U\.?S\.?\s+)?(?:federal\s+)?remediation\s+due\s+date"
                           r"(\s*\(\s*\d{4}-\d{2}-\d{2}\s*\))?(는|가|를|와|로)?", re.IGNORECASE)
 _PARTICLE = {"는": "은", "가": "이", "를": "을", "와": "과", "로": "으로"}
+# 미 연방기관 근거는 CISA KEV 뿐이다 — CISA KEV 가 아닌 행에서 '연방' 을 말하면 근거를 섞은 것이다(실측 2026-12-09: VulnCheck KEV 만
+# 있는 행에 '미 연방기관 취약점 카탈로그(VulnCheck KEV)에 등재' · '미 연방기관 대응 기한에 등재'). VulnCheck KEV 행의 '미 연방기관
+# 목록 · 카탈로그 · 대응 기한' 은 'VulnCheck KEV' 로 바로잡고, 날짜를 달았거나 그래도 '연방' 이 남은 문장은 뺀다.
+_FEDERAL = re.compile(r"연방")
+_FEDERAL_LIST = re.compile(r"미(?:국)?\s*연방\s*(?:정부\s*)?기관(?:의)?\s*(?:(?:취약점\s*)?(?:카탈로그|목록)|대응\s*기한)"
+                           r"(?:\s*\(\s*VulnCheck\s*KEV\s*\))?")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 _table: Optional[Dict] = None
 _lock = threading.Lock()
@@ -244,6 +253,21 @@ def impact_fits(tid: str, text: str) -> bool:
     return hint is None or bool(hint.search(_CIA_TRIAD.sub(" ", text)))
 
 
+def no_federal(text: str, state: Dict) -> str:
+    """CISA KEV 가 아닌 행 — 미 연방기관 목록 · 대응 기한이라고 적은 것을 바로잡는다(VulnCheck KEV 면 그 이름으로, 아니면 문장을 뺀다)."""
+    if state.get("is_kev") or not _FEDERAL.search(text):
+        return text
+    kept = []
+    for sentence in _SENTENCE_END.split(text):
+        if _FEDERAL.search(sentence):
+            if state.get("is_vulncheck_kev") and not _DATE.search(sentence):
+                sentence = _FEDERAL_LIST.sub("VulnCheck KEV", sentence)
+            if _FEDERAL.search(sentence):
+                continue
+        kept.append(sentence)
+    return " ".join(kept).strip()
+
+
 def korean_terms(text: str) -> str:
     """근거의 영어 문구가 남았으면 한국어로 — 'U.S. federal remediation due date' → '미 연방기관 대응 기한'."""
     return _EN_DUE_DATE.sub(lambda m: "미 연방기관 대응 기한" + (m.group(1) or "") + _PARTICLE.get(m.group(2) or "", ""), text)
@@ -350,30 +374,38 @@ def exploitation_fallback(state: Dict) -> str:
 def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable) -> Tuple[Optional[Dict], Counter]:
     """모델 답(JSON) → 저장할 분석 {root_cause, scenario, impact, mitigation}. 쓸 만한 단계가 없으면 None."""
     stats: Counter = Counter()
+
+    def tidy(text: str) -> str:
+        fixed = korean_terms(text)
+        if fixed != text:
+            stats["영어 문구 바꿈"] += 1
+        sound = no_federal(fixed, state)
+        if sound != fixed:
+            stats["미 연방기관 표현 고침(CISA KEV 아님)"] += 1
+        return sound
+
     steps = check_steps(raw.get("attack_steps"), t, stats)
+    for s in steps:
+        s["text"] = tidy(s["text"]).rstrip(" .")
+    steps = [s for s in steps if s["text"]]
     if not steps:
         stats["단계 없음"] += 1
         return None, stats
 
-    def korean(text: str) -> str:
-        fixed = korean_terms(text)
-        if fixed != text:
-            stats["영어 문구 바꿈"] += 1
-        return fixed
-
     exploitation = ""
     if exploitation_evidence(state):
-        exploitation = _clean(_clean(raw.get("exploitation"), _MAX_EXPLOITATION).replace(_INFERRED, " "))
+        exploitation = tidy(_clean(_clean(raw.get("exploitation"), _MAX_EXPLOITATION).replace(_INFERRED, " ")))
         if not exploitation:
             stats["악용 현황 채움"] += 1
             exploitation = exploitation_fallback(state)
     elif _clean(raw.get("exploitation")):
         stats["악용 현황 뺌(근거 없음)"] += 1
+    mitigation = [tidy(m) for m in check_mitigation(raw.get("mitigation"), facts, stats)]
     analysis = {
-        "root_cause": korean(_clean(raw.get("root_cause"), 1200)),
-        "scenario": compose_scenario(steps, t, korean(exploitation)),
-        "impact": korean(_clean(raw.get("impact"), 1200)),
-        "mitigation": [korean(m) for m in check_mitigation(raw.get("mitigation"), facts, stats)],
+        "root_cause": tidy(_clean(raw.get("root_cause"), 1200)),
+        "scenario": compose_scenario(steps, t, exploitation),
+        "impact": tidy(_clean(raw.get("impact"), 1200)),
+        "mitigation": [m for m in mitigation if m],
     }
     return analysis, stats
 

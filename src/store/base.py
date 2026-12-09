@@ -1,6 +1,11 @@
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Set, Tuple
 
+# 사이트(export)가 싣는 기간 — 최근 이만큼 안에 다시 저장된(updated_at) 행만 화면에 나간다(export_rows · live_ids ·
+# export_dashboard_data.export_cves 의 기본값). AI 분석 다시 만들기도 이 안의 행만 한다 — 안 보이는 행을 다시 만들면
+# 모델 호출만 쓰고 화면은 그대로다(2026-12-09 운영: 안 보이는 T0/T1 분석 2,294행이 다시 만들 줄에 있었다).
+SITE_DAYS = 90
+
 
 class StoreError(Exception):
     pass
@@ -72,13 +77,14 @@ class Store(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get_analysis_refresh_candidates(self, limit: int, rule: int) -> List[Dict]:
-        """다시 만들 AI 분석(T0 · T1) — 근거가 바뀐 분석 → 규칙 판이 rule 보다 낮은 분석, 그 안에서 KEV → T0 → T1."""
+    def get_analysis_refresh_candidates(self, limit: int, rule: int, days: int = SITE_DAYS) -> List[Dict]:
+        """다시 만들 AI 분석(T0 · T1, 사이트에 보이는 행 — 최근 days 일 안에 다시 저장된 행) —
+        근거가 바뀐 분석 → 규칙 판이 rule 보다 낮은 분석, 그 안에서 KEV → T0 → T1."""
         raise NotImplementedError
 
     @abstractmethod
-    def count_analysis_refresh(self, rule: int, cap: int = 1000) -> Dict[str, int]:
-        """{'stale': 근거가 바뀐 분석, 'old': 예전 판 분석} — 많으면 cap 까지만 센다(읽는 행 수를 줄인다)."""
+    def count_analysis_refresh(self, rule: int, cap: int = 1000, days: int = SITE_DAYS) -> Dict[str, int]:
+        """{'stale': 근거가 바뀐 분석, 'old': 예전 판 분석} — 사이트에 보이는 행만, 많으면 cap 까지만 센다(읽는 행 수를 줄인다)."""
         raise NotImplementedError
 
     @abstractmethod
@@ -126,11 +132,11 @@ class Store(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def export_rows(self, since: Optional[str], days: int = 90) -> List[Dict]:
+    def export_rows(self, since: Optional[str], days: int = SITE_DAYS) -> List[Dict]:
         raise NotImplementedError
 
     @abstractmethod
-    def live_ids(self, days: int = 90) -> Set[str]:
+    def live_ids(self, days: int = SITE_DAYS) -> Set[str]:
         raise NotImplementedError
 
     @abstractmethod

@@ -299,7 +299,8 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 2. When something is inferred from the CWE or the CVSS vector rather than stated in the facts, mark it: write "[추정]" in root_cause / impact, and set "inferred": true on the attack step.
 3. Real-world exploitation may be stated ONLY when [Exploitation evidence] lists it. Weaponization (Metasploit, Exploit-DB, nuclei, PoC) means attack code is public — it does not mean exploitation was observed.
 4. Every version number you write must appear in the facts (Affected products or Fixed versions). Otherwise write "제조사 권고문의 수정 버전" without a number.
-5. Write Korean sentences. Do not copy English phrases from the facts into your answer — for example write "미 연방기관 대응 기한", never "U.S. federal remediation due date" or "Remediation Due Date". Keep dates exactly as written in the facts (YYYY-MM-DD).
+5. Write Korean sentences and do not copy English phrases from the facts into your answer. Keep dates exactly as written in the facts (YYYY-MM-DD).
+6. Name each exploitation source exactly as [Exploitation evidence] lists it. CISA KEV is the U.S. government (CISA) catalog and the only source that gives a remediation due date. VulnCheck KEV is a separate catalog run by the company VulnCheck — it is not a U.S. government list and has no due date. "CISA SSVC Exploitation: active" is CISA's assessment that exploitation is ongoing, not a catalog listing. Mention a due date or the U.S. government only when the CISA KEV line is present.
 ===
 
 {facts}
@@ -307,7 +308,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 === TASKS ===
 1. root_cause — the technical root cause, based on the description and CWE. Name functions or components only if they appear in the description.
 
-2. exploitation — if [Exploitation evidence] lists anything, one Korean sentence on the exploitation status and urgency (e.g. the KEV due date, ransomware use). Otherwise "".
+2. exploitation — if [Exploitation evidence] lists anything, one Korean sentence on the exploitation status and urgency, naming each source as listed (e.g. the CISA KEV due date, ransomware use). Otherwise "".
 
 3. attack_steps — the attack flow in MITRE ATT&CK Enterprise terms: 1 to 4 steps, only as many as the facts support. Do not pad to reach a number.
    - tactic: exactly one name from this list: {_TACTICS}.

@@ -5,6 +5,8 @@
 - 실제 악용 근거가 있을 때만 시나리오 첫 줄에 악용 현황을 둔다.
 - 근거 트리거가 새로 켜지면 분석에 stale 을 달고, 리포트 보강이 '근거 바뀜 → 예전 판(KEV → T0 → T1)' 순서로 다시 만든다.
 """
+import datetime
+import inspect
 import json
 import os
 import sqlite3
@@ -60,7 +62,7 @@ import pipeline  # noqa: E402
 import report  # noqa: E402
 import risk  # noqa: E402
 import turso_schema  # noqa: E402
-from store.base import StoreError  # noqa: E402
+from store.base import SITE_DAYS, StoreError  # noqa: E402
 from store.turso_store import TursoStore  # noqa: E402
 
 T = ac.table()
@@ -221,6 +223,58 @@ class KoreanTermsTests(unittest.TestCase):
         self.assertGreaterEqual(stats["영어 문구 바꿈"], 4)
 
 
+class FederalWordingTests(unittest.TestCase):
+    """미 연방기관 근거는 CISA KEV 뿐 — VulnCheck KEV 를 미 연방기관 목록 · 대응 기한으로 적은 것을 바로잡는다(2026-12-09 운영)."""
+    VULNCHECK = {"is_vulncheck_kev": True}
+
+    def test_production_cases_get_the_right_name(self):
+        raw = {"root_cause": "r", "exploitation": "미 연방기관 대응 기한에 등재되었으며 악용 근거가 확인되었습니다.",
+               "impact": "[추정] 미 연방기관 대응 기한에 등재되어 실제 악용 위험이 존재하며, 하드코딩된 자격 증명 조작으로 시스템이 장악될 수 있다.",
+               "mitigation": ["업데이트", "접근 제한"], "attack_steps": [step("Initial Access", "T1190", "노출된 서비스를 공격한다")]}
+        a, stats = ac.finalize(raw, self.VULNCHECK, "", T)
+        self.assertIn("**실제 악용** – VulnCheck KEV에 등재되었으며 악용 근거가 확인되었습니다.", a["scenario"])
+        self.assertEqual(a["impact"], "[추정] VulnCheck KEV에 등재되어 실제 악용 위험이 존재하며, "
+                                      "하드코딩된 자격 증명 조작으로 시스템이 장악될 수 있다.")
+        self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 2)
+        self.assertEqual(ac.no_federal("미 연방기관 취약점 카탈로그(VulnCheck KEV)에 등재되어 있어 실제 악용 정황이 확인되었으며, "
+                                       "조치가 시급합니다.", self.VULNCHECK),
+                         "VulnCheck KEV에 등재되어 있어 실제 악용 정황이 확인되었으며, 조치가 시급합니다.")
+
+    def test_a_made_up_due_date_or_other_federal_claim_is_dropped(self):
+        self.assertEqual(ac.no_federal("미 연방기관 대응 기한은 2026-01-01입니다. 서버를 패치한다.", self.VULNCHECK),
+                         "서버를 패치한다.", "VulnCheck KEV 에는 기한이 없다 — 날짜를 단 문장은 뺀다")
+        ssvc = {"ssvc_exploitation": "active"}
+        self.assertEqual(ac.no_federal("미국 연방 정부가 경고했다. 서버를 패치한다.", ssvc), "서버를 패치한다.")
+        self.assertEqual(ac.no_federal("미 연방기관 목록에 등재되어 위험하다.", ssvc), "")
+        self.assertEqual(ac.no_federal("VulnCheck KEV에 등재되어 있다. 서버를 패치한다.", self.VULNCHECK),
+                         "VulnCheck KEV에 등재되어 있다. 서버를 패치한다.", "'연방' 이 없으면 그대로")
+
+    def test_cisa_kev_rows_are_untouched(self):
+        text = "미 연방기관 대응 기한은 2026-01-01입니다."
+        self.assertEqual(ac.no_federal(text, {"is_kev": True, "is_vulncheck_kev": True}), text)
+        raw = {"root_cause": "r", "exploitation": text, "impact": text, "mitigation": [text],
+               "attack_steps": [step("Initial Access", "T1190", "노출된 서비스를 공격한다")]}
+        a, stats = ac.finalize(raw, {"is_kev": True, "kev_due_date": "2026-01-01"}, "", T)
+        self.assertIn("**실제 악용** – 미 연방기관 대응 기한은 2026-01-01입니다.", a["scenario"])
+        self.assertEqual((a["impact"], a["mitigation"]), (text, [text]))
+        self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 0)
+
+    def test_every_field_and_the_fallback(self):
+        raw = {"root_cause": "U.S. federal remediation due date는 2026-01-01입니다. 입력값 검증이 없다.",
+               "exploitation": "미 연방기관 목록에 등재되어 악용 중이다.",
+               "impact": "서비스가 중단된다.", "mitigation": ["미 연방기관 대응 기한(2026-01-01)까지 패치", "접근 제한"],
+               "attack_steps": [step("Initial Access", "T1190", "미 연방기관 목록에 오른 취약점이다. 노출된 서비스를 공격한다"),
+                                step("Execution", "T1059", "미 연방기관이 경고한 명령을 실행한다")]}
+        a, stats = ac.finalize(raw, {"ssvc_exploitation": "active"}, "", T)
+        self.assertEqual(a["root_cause"], "입력값 검증이 없다.", "영어 기한 문구도 한국어로 바꾼 뒤 같이 본다")
+        self.assertIn("**실제 악용** – CISA SSVC 악용 진행(active).", a["scenario"], "남은 글이 없으면 근거로 채운다")
+        self.assertIn("노출된 서비스를 공격한다 (T1190", a["scenario"])
+        self.assertNotIn("연방", a["scenario"] + a["root_cause"] + " ".join(a["mitigation"]))
+        self.assertNotIn("T1059", a["scenario"], "글이 다 빠진 단계는 뺀다")
+        self.assertEqual(a["mitigation"], ["접근 제한"])
+        self.assertEqual(stats["악용 현황 채움"], 1)
+
+
 class MitigationTests(unittest.TestCase):
     FACTS = ("Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전\nFixed versions: - widget: Debian:12 2.4.1-1+deb12u1\n"
              "References:\n- https://acme.example/advisory/3.9.9/fix\nCVSS: 9.8")
@@ -364,12 +418,23 @@ class PromptTests(unittest.TestCase):
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
         for part in ("3 to 5 Korean action items", "at least one workaround that reduces exposure",
                      "replace an insecure protocol such as Telnet with SSH", "signs of compromise",
-                     "Do not copy English phrases from the facts", "never \"U.S. federal remediation due date\"",
+                     "do not copy English phrases from the facts",
                      "service crash or outage → T1499", "encryption for ransom → T1486",
                      "Arbitrary code execution and taking control of a system are not Impact effects",
                      "is not a step; leave it out"):
             self.assertIn(part, p)
         self.assertNotIn("2 to 5 Korean action items", p)
+
+    def test_prompt_keeps_exploitation_sources_apart(self):
+        """2026-12-09 운영 — 5번 규칙의 한국어 예시('미 연방기관 대응 기한')를 VulnCheck KEV 행에 옮겨 썼다."""
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        for part in ("VulnCheck KEV is a separate catalog run by the company VulnCheck",
+                     "it is not a U.S. government list and has no due date",
+                     "Mention a due date or the U.S. government only when the CISA KEV line is present",
+                     "(e.g. the CISA KEV due date, ransomware use)"):
+            self.assertIn(part, p)
+        self.assertNotIn("미 연방기관", p, "지시문에는 옮겨 쓸 한국어 예시를 두지 않는다(근거 줄에만 있다)")
+        self.assertNotIn("the KEV due date", p)
 
     def test_prompt_has_no_three_stage_quota_and_lists_tactics(self):
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("FACTS-HERE")
@@ -512,11 +577,16 @@ def _store():
     return TursoStore(url="libsql://test", auth_token="t")
 
 
-def _put(db, cve_id, tier="T0", kev=False, analysis=None):
+def _ago(days):
+    """지금부터 days 일 전(ISO) — 다시 만들기 줄은 사이트에 보이는 행(최근 SITE_DAYS 일 안에 저장)만 본다."""
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat()
+
+
+def _put(db, cve_id, tier="T0", kev=False, analysis=None, saved_days_ago=1):
     st = {"id": cve_id, "tier": tier, "published": "2026-01-01", "is_kev": kev}
     if analysis is not None:
         st["analysis"] = analysis
-    db.upsert_cve({"id": cve_id, "is_kev": kev, "last_alert_state": st, "updated_at": "2026-12-01T00:00:00+00:00"})
+    db.upsert_cve({"id": cve_id, "is_kev": kev, "last_alert_state": st, "updated_at": _ago(saved_days_ago)})
 
 
 class RefreshQueueTests(unittest.TestCase):
@@ -531,24 +601,49 @@ class RefreshQueueTests(unittest.TestCase):
         _put(self.db, "CVE-G-none", "T0")
         _put(self.db, "CVE-H-gave-up", "T0", kev=True, analysis={"scenario": "x", "stale": True, "refresh_failed": 3})
         _put(self.db, "CVE-I-failed-once", "T0", kev=True, analysis={"scenario": "x", "refresh_failed": 1})
-        # 지금 판 바로 앞의 10차 판(2) — 예전 판(1)을 다 한 뒤에 다시 만든다
+        # 앞 판(2 · 3) — 예전 판(1)을 다 한 뒤에, 판이 낮은 것부터 다시 만든다
         _put(self.db, "CVE-J-rule2-KEV", "T0", kev=True, analysis={"scenario": "x", "rule": 2, "basis": ["kev"]})
+        _put(self.db, "CVE-K-rule3-KEV", "T0", kev=True, analysis={"scenario": "x", "rule": 3, "basis": ["kev"]})
+        # 사이트에 안 보이는 행(최근 SITE_DAYS 일 안에 저장되지 않음) — 줄 맨 앞(근거 바뀜 · 예전 판 KEV)이어도 다시 만들지 않는다
+        _put(self.db, "CVE-0-hidden-stale", "T0", kev=True, analysis={"scenario": "x", "stale": True},
+             saved_days_ago=SITE_DAYS + 5)
+        _put(self.db, "CVE-0-hidden-old-KEV", "T0", kev=True, analysis={"scenario": "x"}, saved_days_ago=SITE_DAYS + 5)
 
     def test_order_is_stale_then_old_kev_t0_t1(self):
         rows = self.db.get_analysis_refresh_candidates(limit=10, rule=ac.ANALYSIS_RULE)
         self.assertEqual([r["id"] for r in rows],
                          ["CVE-E-stale-T1", "CVE-B-old-KEV", "CVE-I-failed-once", "CVE-C-old-T0", "CVE-A-old-T1",
-                          "CVE-J-rule2-KEV"])
+                          "CVE-J-rule2-KEV", "CVE-K-rule3-KEV"])
         self.assertEqual([r["id"] for r in self.db.get_analysis_refresh_candidates(limit=2, rule=ac.ANALYSIS_RULE)],
                          ["CVE-E-stale-T1", "CVE-B-old-KEV"])
-        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 5})
+        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 6})
         self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, cap=2), {"stale": 1, "old": 1})
+
+    def test_rows_the_site_does_not_show_are_left_out(self):
+        """2026-12-09 운영 — 사이트는 최근 90일 안에 저장된 행만 싣는데, 다시 만들기는 안 보이는 행(KEV T0 345 등)도 줄에 두었다."""
+        ids = [r["id"] for r in self.db.get_analysis_refresh_candidates(limit=20, rule=ac.ANALYSIS_RULE)]
+        self.assertNotIn("CVE-0-hidden-stale", ids)
+        self.assertNotIn("CVE-0-hidden-old-KEV", ids)
+        wider = [r["id"] for r in self.db.get_analysis_refresh_candidates(limit=20, rule=ac.ANALYSIS_RULE,
+                                                                          days=SITE_DAYS + 10)]
+        self.assertEqual(wider[:2], ["CVE-0-hidden-stale", "CVE-E-stale-T1"], "기간 안에 들면 원래 순서대로 줄에 선다")
+        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, days=SITE_DAYS + 10), {"stale": 2, "old": 7})
+
+    def test_the_window_is_the_sites(self):
+        """사이트에 실리는 기간(export)과 다시 만들기의 기간이 갈라지지 않게 — 기본값이 모두 SITE_DAYS 다."""
+        import export_dashboard_data as ex
+        for fn in (ex.export_cves, ex.live_ids, ex.merge_exports, TursoStore.export_rows, TursoStore.live_ids,
+                   TursoStore.get_analysis_refresh_candidates, TursoStore.count_analysis_refresh):
+            self.assertEqual(inspect.signature(fn).parameters["days"].default, SITE_DAYS, fn.__qualname__)
+        self.assertIn("CVE-A-old-T1", self.db.live_ids())
+        self.assertNotIn("CVE-0-hidden-old-KEV", self.db.live_ids(), "사이트에 안 보이는 행 = 다시 만들지 않는 행")
 
     def test_query_walks_the_new_index(self):
         plan = self.db._query("EXPLAIN QUERY PLAN SELECT id FROM cves WHERE " + TursoStore._REFRESH_WHERE +
-                              " ORDER BY analysis_rule, is_kev DESC, tier LIMIT 5", (2,))
+                              " ORDER BY analysis_rule, is_kev DESC, tier LIMIT 5", (2, _ago(SITE_DAYS)))
         text = " ".join(str(r[-1]) for r in plan)
         self.assertIn("idx_cves_analysis_rule", text)
+        self.assertNotIn("idx_cves_updated_at", text, "updated_at 인덱스로 90일 치를 다 읽지 않는다")
         self.assertNotIn("TEMP B-TREE", text, "인덱스 순서대로 읽고 멈춘다(정렬하려고 전부 읽지 않는다)")
 
     def test_a_later_rule_makes_todays_analyses_old(self):
@@ -678,7 +773,7 @@ class RefreshLaneTests(unittest.TestCase):
         def answer(st):
             if st["id"] == "CVE-2":   # 분석하는 사이 fast-lane 이 Metasploit 모듈을 저장했다
                 cur = self.db.get_cve("CVE-2")["last_alert_state"]
-                self.db.upsert_cve({"id": "CVE-2", "is_kev": False, "updated_at": "2026-12-02T00:00:00+00:00",
+                self.db.upsert_cve({"id": "CVE-2", "is_kev": False, "updated_at": _ago(0),
                                     "last_alert_state": {**cur, "has_metasploit_module": True}})
             return self.ok(st)
         self.run_lane(answer)
