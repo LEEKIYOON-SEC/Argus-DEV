@@ -9,6 +9,7 @@ import datetime
 import inspect
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -371,10 +372,15 @@ class CvssCodeTests(unittest.TestCase):
         self.assertEqual(stats["CVSS 약어 지움"], 5)
 
     def test_prompt_says_not_to_write_the_codes(self):
+        """2026-12-10 운영 — 7번 규칙에 둔 한국어 예시 '로컬 접근 권한이 있는' 을 새 분석 40건 중 2건이 옮겨 썼다
+        (CVE-2017-8570 Office 문서 취약점에 '로컬 접근 권한이 있는 경우 … 로컬 로그인을 제한'). 예시 없이 풀어 쓰라고만 적는다."""
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
         self.assertIn("7. Never write CVSS metric codes or vector strings", p)
+        self.assertIn("describe the condition in plain Korean words of your own", p)
         self.assertIn("the codes below are only for choosing — do not write them", p)
         self.assertLess(p.index("6. Name each exploitation source"), p.index("7. Never write CVSS"))
+        for example in ("원격에서", "로컬 접근 권한이 있는", "사용자가 파일을 열면"):
+            self.assertNotIn(example, p)
 
 
 class MitigationTests(unittest.TestCase):
@@ -565,11 +571,15 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("2 to 5 Korean action items", p)
 
     def test_prompt_asks_for_a_real_workaround_by_attack_vector(self):
-        """2026-12-09 운영 — 반영 뒤 분석 111건 중 6건이 우회책 없이 업데이트 · 권고문을 되풀이하거나 탐지 룰만 적었다."""
+        """2026-12-09 운영 — 반영 뒤 분석 111건 중 6건이 우회책 없이 업데이트 · 권고문을 되풀이하거나 탐지 룰만 적었다.
+        2026-12-10 운영 — 40건 중 3건(Cisco SNMP)이 '권고문의 Workarounds 섹션에 있는 우회 조치를 적용' 이라고 가리키기만 했고,
+        1건(CVE-2018-0155)은 우회책을 빼고 대응 방안을 2개만 냈다."""
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
         for part in ("no two items say the same thing", "Cite the advisory only in this item",
                      "a different action from the update",
                      "Repeating the update or the advisory is not a workaround, and neither is a detection rule",
+                     "Pointing to the advisory's workaround section is not one either — write the action itself",
+                     "when the facts name no specific mitigation, use the matching line below rather than leaving the workaround out",
                      "AV:N — restrict network access", "AV:A — restrict access from the adjacent network",
                      "AV:L — limit local logins and running untrusted programs to trusted users",
                      "AV:P — restrict physical access", "UI:R — block or restrict opening the untrusted file",
@@ -586,6 +596,21 @@ class PromptTests(unittest.TestCase):
             self.assertIn(part, p)
         self.assertNotIn("미 연방기관", p, "지시문에는 옮겨 쓸 한국어 예시를 두지 않는다(근거 줄에만 있다)")
         self.assertNotIn("the KEV due date", p)
+
+    def test_prompt_has_no_korean_examples_to_copy(self):
+        """모델은 지시문의 한국어 예시를 그대로 옮긴다 — 5번 규칙 '미 연방기관 대응 기한'(VulnCheck KEV 행, 2026-12-09) ·
+        7번 규칙 '로컬 접근 권한이 있는'(2026-12-10). 지시문의 한국어는 그대로 써야 하는 출력 문구 · 용어 안내 · 출력 틀뿐이다.
+        새 한국어 문구가 꼭 필요하면 옮겨 써도 되는 것인지 따져 보고 여기에 더한다."""
+        allowed = {
+            "추정",                                       # 2번 규칙 — "[추정]" 표시를 그대로 쓴다
+            "제조사 권고문의 수정 버전",                   # 4번 규칙 — 근거에 없는 버전 대신 쓰는 문구
+            "이상으로 업데이트",                           # 대응 방안 첫 항목 꼴 "X 이상으로 업데이트"
+            "한국어", "한국어 한 문장 또는 빈 문자열",       # [Language] · 출력 틀
+            "인젝션", "버퍼 오버플로우", "완충 범람",         # 용어 안내(써도 되는 음역 · 쓰면 안 되는 직역)
+        }
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        found = set(re.findall(r"[가-힣](?:[가-힣 ]*[가-힣])?", p))
+        self.assertEqual(found - allowed, set(), "지시문에 옮겨 쓸 한국어 예시가 생겼다")
 
     def test_prompt_has_no_three_stage_quota_and_lists_tactics(self):
         p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("FACTS-HERE")

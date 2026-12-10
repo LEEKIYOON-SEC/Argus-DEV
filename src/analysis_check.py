@@ -29,7 +29,8 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 # 5: 대응 방안 항목을 300자 가운데서 자르지 않기 — 600자까지, 넘으면 낱말 경계에서(2026-12-09 보완).
 # 6: 대응 방안의 우회책 — 업데이트 · 권고문 되풀이와 탐지 룰은 우회책이 아니다, CVSS 벡터별 안내(2026-12-09 보완).
 # 7: 글에 CVSS 약어(AV:N · UI:R · C:H …)를 쓰지 않기 — 지시문과 검증(2026-12-09 보완).
-ANALYSIS_RULE = 7
+# 8: 7번 규칙의 한국어 예시를 빼기(모델이 옮겨 씀) · 권고문의 우회 섹션만 가리키는 것은 우회책이 아니다(2026-12-10 보완).
+ANALYSIS_RULE = 8
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
