@@ -166,6 +166,9 @@ test('뷰 모델 — 출처 표는 외부 출처만 묶음별로 한 번씩, 주
   assert.equal(rowOf('metasploit').count, null, '집계에 없는 값은 모름');
   assert.deepEqual(rowOf('et-open').terms.map(t => t.label), ['BSD']);
   assert.deepEqual(rowOf('snort-community').terms.map(t => t.label), ['GPLv2']);
+  assert.deepEqual(rowOf('vulncheck-community').terms.map(t => [t.label, t.url]),
+                   [['Apache-2.0', 'https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE']]);
+  assert.deepEqual(rowOf('crowdsec').terms.map(t => [t.label, t.url]), [['MIT', 'https://github.com/crowdsecurity/hub/blob/master/LICENSE']]);
   // 이용 조건 설명 — 이름과 링크만으로 알 수 없는 조건만 명사로 짧게 (표준 라이선스는 이름 · 링크로 충분)
   const notes = VM.sources(EN, null, {}).flatMap(g => g.rows).flatMap(r => r.terms.filter(t => t.note).map(t => [r.id, t.note]));
   assert.deepEqual(notes, [['cve-record', '저작권 표기 · 약관 문구 필요'], ['cve-record', 'NVD 고지 문구 필요'],
@@ -173,13 +176,15 @@ test('뷰 모델 — 출처 표는 외부 출처만 묶음별로 한 번씩, 주
                            ['osv', 'GitHub Advisory Database CC-BY 4.0 · Ubuntu CC-BY-SA 4.0 등'],
                            ['vulncheck-kev', '출처 표기 필수'], ['first-epss', '출처 표기 요청']]);
   assert.equal(rowOf('vulncheck-kev').terms[0].label, 'VulnCheck 이용 조건');
-  // 예약 주기 = yml 예약 · 캐시 수명 (argus-fast */5 · KEV 캐시 1시간 · PoC 색인 매시 · 6시간 · 24시간 · 주간 정비 · 매일 수명주기)
+  // 예약 주기 = yml 예약 · 캐시 수명 (argus-fast */5 · KEV 캐시 1시간 · PoC 색인 매시 · 6시간 · 24시간 · 주간 정비 · 매일 수명주기
+  // · 매일 룰 색인 — 2026-12 11차부터 룰 색인은 매일, 패키지 색인(OSV)은 그대로 매주)
   const cadence = Object.fromEntries(VM.sources(EN, null, {}).flatMap(g => g.rows).map(r => [r.id, r.cadence]));
   assert.deepEqual(cadence, {
     'cve-record': '5분마다 (변경분)', cwe: '수동 (새 판이 나올 때)', attack: '수동 (새 판이 나올 때)', osv: '매주', 'ai-discovery': '6시간마다',
     'cisa-kev': '매시', 'vulncheck-kev': '6시간마다', 'cisa-adp': '5분마다 (CVE 레코드와 함께)', 'first-epss': '6시간마다',
     'exploit-db': '매일', metasploit: '매일', 'poc-in-github': '매시',
-    sigma: '매주', 'et-open': '매주', 'snort-community': '매주', splunk: '매주', yara: '매주', nuclei: '매일',
+    sigma: '매일', 'et-open': '매일', 'snort-community': '매일', 'vulncheck-community': '매일', crowdsec: '매일',
+    splunk: '매일', yara: '매일', nuclei: '매일',
     endoflife: '매일',
   });
 });

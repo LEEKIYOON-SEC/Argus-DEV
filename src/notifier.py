@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Optional
 
 import package_index
 import risk
+import rule_license
 from pages import cve_url as _cve_url
 from logger import logger
 
@@ -377,8 +378,9 @@ class SlackNotifier:
 
             rule_count = 0
 
-            for key, label in (("sigma", "Sigma"), ("yara", "YARA"), ("splunk", "Splunk ESCU")):
+            for key in rule_license.SINGLE_DETECTION_ENGINES:
                 rule = rules_info.get(key)
+                label = rule_license.ENGINE_TITLES.get(key, key)
                 if not rule:
                     continue
                 rule_count += 1
@@ -420,6 +422,40 @@ class SlackNotifier:
 
         except Exception as e:
             logger.error(f"공식 룰 알림 실패: {e}")
+            return False
+
+
+    def send_official_rule_digest(self, items: List[Dict], dashboard_url: Optional[str] = None) -> bool:
+        """한 회차에 탐지 룰이 처음 생긴 CVE 가 묶음 기준을 넘으면 한 통으로 — items 는 {id, title, engines, url}."""
+        if not items:
+            return True
+        try:
+            lines = [f"*공개 탐지 룰이 처음 생긴 CVE {len(items)}건* — 한 번에 많아 하나씩 보내지 않고 묶었습니다"]
+            rows = []
+            for i in items[:_ITEMS_SHOWN]:
+                engines = " · ".join(i.get("engines") or [])
+                url = http_url(i.get("url"))
+                link = f" <{url}|상세>" if url else ""
+                rows.append(f"• `{i['id']}` {esc(clip(i.get('title') or i['id'], 48))} — {esc(clip(engines, 120))}{link}")
+            if len(items) > _ITEMS_SHOWN:
+                rows.append(f"  … 외 {len(items) - _ITEMS_SHOWN}건 — 대시보드에서 확인")
+
+            blocks = [
+                {"type": "header", "text": {"type": "plain_text", "text": clip(f"✅ 공식 룰 발견 {len(items)}건 (묶음)", _HEADER_MAX)}},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(lines), _SECTION_MAX)}},
+                {"type": "divider"},
+                {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(rows), _SECTION_MAX)}},
+                {"type": "context", "elements": [{"type": "mrkdwn", "text":
+                 "룰 본문 · 출처 · 라이선스는 CVE 마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
+            ] + self._dashboard_button(dashboard_url)
+
+            ok = self._send_slack_with_retry({"blocks": blocks}, "공식 룰 발견 묶음")
+            if ok:
+                logger.info(f"공식 룰 발견 묶음 전송: CVE {len(items)}건")
+            return ok
+
+        except Exception as e:
+            logger.error(f"공식 룰 발견 묶음 실패: {e}")
             return False
 
 

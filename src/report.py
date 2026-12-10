@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Tuple
 import analysis_check
 import package_index
 import risk
+import rule_license
 from analyzer import Analyzer, facts_of
 from logger import logger
 from rule_manager import RuleManager
@@ -45,8 +46,14 @@ def _tail(url) -> str:
     return str(url or "").rstrip("/").rsplit("/", 1)[-1].split("#")[0]
 
 
+_NET_SOURCE = rule_license.SOURCE_NAMES
+_CROWDSEC_BRIEF = (("crowdsec_appsec", "CrowdSec AppSec (WAF virtual patch)"), ("crowdsec_scenario", "CrowdSec scenario"))
+
+
 def rules_brief(rules: Optional[Dict]) -> List[str]:
-    """찾은 공개 탐지 룰 → 지시문 한 줄씩(엔진 · 이름 · SID). 룰 본문은 넘기지 않는다."""
+    """찾은 공개 탐지 룰 → 지시문 한 줄씩(엔진 · 이름 · SID). 룰 본문은 넘기지 않는다.
+    엔진마다 하나씩 싣는 룰을 네트워크 룰보다 먼저 적는다 — VulnCheck 처럼 한 CVE 에 네트워크 룰이 많으면(최대 13개)
+    상한(_MAX_RULE_LINES) 안에 Sigma · YARA · CrowdSec 줄이 들어가지 못했다."""
     if not isinstance(rules, dict):
         return []
     out: List[str] = []
@@ -54,13 +61,27 @@ def rules_brief(rules: Optional[Dict]) -> List[str]:
     if isinstance(sigma, dict):
         title = _first(r"^title:\s*(.+)$", sigma.get("code")) or _tail(sigma.get("url"))
         out.append(f"Sigma: {title}")
+    yara = rules.get("yara")
+    if isinstance(yara, dict):
+        name = _first(r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)", yara.get("code")) or _tail(yara.get("url"))
+        out.append(f"YARA: {name}")
+    splunk = rules.get("splunk")
+    if isinstance(splunk, dict):
+        name = _first(r"^name:\s*(.+)$", splunk.get("code")) or _tail(splunk.get("url"))
+        out.append(f"Splunk ESCU: {name}")
+    for key, label in _CROWDSEC_BRIEF:
+        rule = rules.get(key)
+        if isinstance(rule, dict):
+            code = rule.get("code")
+            name = _first(r"^description:\s*(.+)$", code) or _first(r"^name:\s*(.+)$", code) or _tail(rule.get("url"))
+            out.append(f"{label}: {name}")
     seen = {}
     for net in rules.get("network") or []:
         if not isinstance(net, dict):
             continue
         code = net.get("code") or ""
         sid = _first(r"\bsid\s*:\s*(\d+)", code)
-        source = "Snort Community" if "community" in str(net.get("source") or "").lower() else "ET Open"
+        source = _NET_SOURCE.get(rule_license.source_of(net) or "", "ET Open")
         family = "Snort" if str(net.get("engine") or "").startswith("snort") else "Suricata"
         key = (source, sid or code[:80])
         if key in seen:
@@ -71,14 +92,6 @@ def rules_brief(rules: Optional[Dict]) -> List[str]:
     for v in seen.values():
         name = f"sid {v['sid']}" if v["sid"] else "rule"
         out.append(f"{' · '.join(v['families'])} ({v['source']}) {name}" + (f": {v['msg']}" if v["msg"] else ""))
-    yara = rules.get("yara")
-    if isinstance(yara, dict):
-        name = _first(r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)", yara.get("code")) or _tail(yara.get("url"))
-        out.append(f"YARA: {name}")
-    splunk = rules.get("splunk")
-    if isinstance(splunk, dict):
-        name = _first(r"^name:\s*(.+)$", splunk.get("code")) or _tail(splunk.get("url"))
-        out.append(f"Splunk ESCU: {name}")
     nuclei = rules.get("nuclei")
     if isinstance(nuclei, dict):
         out.append(f"nuclei template: {_tail(nuclei.get('url')) or 'available'}")
@@ -99,7 +112,7 @@ def make_analysis(cve_data: Dict, reason: str) -> Tuple[Optional[Dict], Optional
         if rule_manager_index_ok() and complete:
             has_official = bool(
                 rules.get('network')
-                or any(rules.get(k) for k in ('sigma', 'nuclei', 'splunk', 'yara'))
+                or any(rules.get(k) for k in rule_license.SINGLE_ENGINES)
             )
             rules_info = {"has_official": has_official, "rules": rules}
 

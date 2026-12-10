@@ -1058,30 +1058,35 @@ class RefreshQueueTests(unittest.TestCase):
         # 앞 판(2 · 3) — 예전 판(1)을 다 한 뒤에, 판이 낮은 것부터 다시 만든다
         _put(self.db, "CVE-J-rule2-KEV", "T0", kev=True, analysis={"scenario": "x", "rule": 2, "basis": ["kev"]})
         _put(self.db, "CVE-K-rule3-KEV", "T0", kev=True, analysis={"scenario": "x", "rule": 3, "basis": ["kev"]})
-        # 사이트에 안 보이는 행(최근 SITE_DAYS 일 안에 저장되지 않음) — 줄 맨 앞(근거 바뀜 · 예전 판 KEV)이어도 다시 만들지 않는다
-        _put(self.db, "CVE-0-hidden-stale", "T0", kev=True, analysis={"scenario": "x", "stale": True},
+        # 사이트에 안 보이는 행(최근 SITE_DAYS 일 안에 저장되지 않았고 공개 룰 · KEV 도 아님) — 줄 맨 앞(근거 바뀜 · 예전 판)이어도
+        # 다시 만들지 않는다
+        _put(self.db, "CVE-0-hidden-stale", "T0", analysis={"scenario": "x", "stale": True},
              saved_days_ago=SITE_DAYS + 5)
-        _put(self.db, "CVE-0-hidden-old-KEV", "T0", kev=True, analysis={"scenario": "x"}, saved_days_ago=SITE_DAYS + 5)
+        _put(self.db, "CVE-0-hidden-old-T0", "T0", analysis={"scenario": "x"}, saved_days_ago=SITE_DAYS + 5)
+        # KEV 는 창 밖이어도 사이트에 보인다(2026-12 11차) — 다시 만든다
+        _put(self.db, "CVE-P-pinned-old-KEV", "T0", kev=True, analysis={"scenario": "x"}, saved_days_ago=SITE_DAYS + 5)
 
     def test_order_is_stale_then_old_kev_t0_t1(self):
         rows = self.db.get_analysis_refresh_candidates(limit=10, rule=ac.ANALYSIS_RULE)
         self.assertEqual([r["id"] for r in rows],
-                         ["CVE-E-stale-T1", "CVE-B-old-KEV", "CVE-I-failed-once", "CVE-C-old-T0", "CVE-A-old-T1",
-                          "CVE-J-rule2-KEV", "CVE-K-rule3-KEV"])
+                         ["CVE-E-stale-T1", "CVE-B-old-KEV", "CVE-I-failed-once", "CVE-P-pinned-old-KEV", "CVE-C-old-T0",
+                          "CVE-A-old-T1", "CVE-J-rule2-KEV", "CVE-K-rule3-KEV"])
         self.assertEqual([r["id"] for r in self.db.get_analysis_refresh_candidates(limit=2, rule=ac.ANALYSIS_RULE)],
                          ["CVE-E-stale-T1", "CVE-B-old-KEV"])
-        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 6})
+        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE), {"stale": 1, "old": 7})
         self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, cap=2), {"stale": 1, "old": 1})
 
     def test_rows_the_site_does_not_show_are_left_out(self):
-        """2026-12-09 운영 — 사이트는 최근 90일 안에 저장된 행만 싣는데, 다시 만들기는 안 보이는 행(KEV T0 345 등)도 줄에 두었다."""
+        """2026-12-09 운영 — 사이트는 최근 90일 안에 저장된 행만 싣는데, 다시 만들기는 안 보이는 행(KEV T0 345 등)도 줄에 두었다.
+        2026-12 11차부터 KEV · 공개 룰 행은 창 밖이어도 사이트에 보여 다시 만든다 — 안 보이는 행만 뺀다."""
         ids = [r["id"] for r in self.db.get_analysis_refresh_candidates(limit=20, rule=ac.ANALYSIS_RULE)]
         self.assertNotIn("CVE-0-hidden-stale", ids)
-        self.assertNotIn("CVE-0-hidden-old-KEV", ids)
+        self.assertNotIn("CVE-0-hidden-old-T0", ids)
+        self.assertIn("CVE-P-pinned-old-KEV", ids)
         wider = [r["id"] for r in self.db.get_analysis_refresh_candidates(limit=20, rule=ac.ANALYSIS_RULE,
                                                                           days=SITE_DAYS + 10)]
         self.assertEqual(wider[:2], ["CVE-0-hidden-stale", "CVE-E-stale-T1"], "기간 안에 들면 원래 순서대로 줄에 선다")
-        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, days=SITE_DAYS + 10), {"stale": 2, "old": 7})
+        self.assertEqual(self.db.count_analysis_refresh(ac.ANALYSIS_RULE, days=SITE_DAYS + 10), {"stale": 2, "old": 8})
 
     def test_the_window_is_the_sites(self):
         """사이트에 실리는 기간(export)과 다시 만들기의 기간이 갈라지지 않게 — 기본값이 모두 SITE_DAYS 다."""
@@ -1090,7 +1095,8 @@ class RefreshQueueTests(unittest.TestCase):
                    TursoStore.get_analysis_refresh_candidates, TursoStore.count_analysis_refresh):
             self.assertEqual(inspect.signature(fn).parameters["days"].default, SITE_DAYS, fn.__qualname__)
         self.assertIn("CVE-A-old-T1", self.db.live_ids())
-        self.assertNotIn("CVE-0-hidden-old-KEV", self.db.live_ids(), "사이트에 안 보이는 행 = 다시 만들지 않는 행")
+        self.assertNotIn("CVE-0-hidden-old-T0", self.db.live_ids(), "사이트에 안 보이는 행 = 다시 만들지 않는 행")
+        self.assertIn("CVE-P-pinned-old-KEV", self.db.live_ids(), "KEV 는 창 밖이어도 보이는 행 = 다시 만드는 행")
 
     def test_query_walks_the_new_index(self):
         plan = self.db._query("EXPLAIN QUERY PLAN SELECT id FROM cves WHERE " + TursoStore._REFRESH_WHERE +

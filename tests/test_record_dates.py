@@ -114,7 +114,8 @@ class ExportFieldTests(unittest.TestCase):
         self.assertEqual(ex.export_stats(entries)["cve"]["recent_24h"], 2)
 
     def test_schema_bumped_for_the_new_fields(self):
-        self.assertEqual(ex.export_stats([])["schema"], 5)
+        # 5 에서 올렸다 — 뒤에 다시 올려도(2026-12 11차 6) 이 판보다 낮아지지 않으면 된다.
+        self.assertGreaterEqual(ex.export_stats([])["schema"], 5)
 
 
 class StoreQueryTests(unittest.TestCase):

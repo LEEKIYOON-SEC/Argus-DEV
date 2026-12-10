@@ -8,6 +8,53 @@
 
 ---
 
+## 2026-12-10 · 11차 — 룰 출처 검증 · 색인 시뮬레이션 · 늘어나는 행 · 휴대폰 · 쿼리 계획 · 404 (운영 색인 12-10 · 운영 export 08:07 · 11:08 UTC)
+
+아래 'KEV 343' 을 견준 11-29 export 는 11-29 02:24 UTC 에 받은 것이다.
+
+```
+라이선스 원문     VulnCheck Initial Access Community LICENSE — Apache-2.0, 'Copyright 2026 VulnCheck Inc.', NOTICE 파일 없음.
+                CrowdSec Hub LICENSE — MIT, 'Copyright (c) 2025 CrowdSecurity'. 저장소 크기 VulnCheck 약 31MB · CrowdSec 약 327MB
+                (허브 색인 .index.json 약 4MB 만 받는다)
+IDS 로 읽어 봄    VulnCheck 룰 — Suricata 7.0.3: 116개 중 115개 읽힘(SID 12900118 MQTT 룰 하나 'mixes keywords with conflicting
+                directions' 로 거부) · Snort 2.9.20: 파일 57개 · 룰 117개 모두 통과. 파일을 이어 붙여 읽으면 끝 줄바꿈 없는 파일에서 다음 파일의
+                룰과 붙는다 — 검사의 잘못이고 색인은 파일마다 읽는다
+색인 시뮬레이션     운영 12-10 색인 + 받아 둔 VulnCheck tarball + CrowdSec 허브 색인으로 실제 build_rule_index.main (새 두 출처만 받고 나머지는 이월)
+                → rc 0 · CVE 7,870 → 7,894(색인에 새로 든 CVE 24) · 이월 19,329 매핑
+                VulnCheck: CVE 폴더 57 · 매핑 264(Snort 2.9 121 · Suricata 7 121 · YARA 16 · Sigma 6) · CVE 60(사이트에 있음 39 · 없음 21 ·
+                  직전 색인에 없던 것 14) · 처음 탐지 룰이 생기는 CVE 33 · CVE · 엔진마다 최대 13개(CVE-2026-109618, 상한 3이면 6개 CVE 에서 잘림)
+                CrowdSec: AppSec 238 · 시나리오 35 매핑 · CVE 255(사이트에 있음 124 · 없음 131 · 직전 색인에 없던 것 10) · 처음 탐지 룰이
+                  생기는 CVE 119 · 두 출처 모두 있는 CVE 12
+                CVE 를 본문 전체에서 찾으면 CVE-2026-109618 의 Snort 룰 참고 링크 'php-cve-2026-10961x-lab-poc' 를 CVE-2026-10961 로 읽는다
+늘어나는 행        사이트 목록(08:07 UTC 생성) 21,505행 · CISA KEV 카탈로그 1,821(사이트에 1,478 · 없음 343)
+                KEV 343: 11-29 export 에 있던 KEV 행 1,806 중 12-10 에 없는 것 — 모두 카탈로그에 그대로(창 밖으로 밀림, T0 라 DB 에 남아 있다)
+                새 색인의 탐지 룰 CVE 3,806(사이트에 1,028 · 없음 2,778, 그중 KEV 265) · KEV ∪ 탐지 룰 중 사이트에 없는 것 2,856
+                nuclei 만 있는 CVE 4,088 · 사이트에 없음 3,202(2024 년 이후 925) — DB 에 추적 행으로 있는 것만 보인다(몇 건인지 모른다)
+                사이트에 없는 탐지 룰 CVE 의 연도: 2026 148 · 2025 490 · 2024 238 · 2023 167 …
+                → 사이트 약 24.4천(하한) ~ 27.6천(상한)행
+404(레코드 없음)   새 색인의 탐지 룰 CVE 3,806 을 cvelistV5 에 물어봄 — 200 3,787 · 404 19(0.5%: 2010 1 · 2011 1 · 2012 2 · 2017 1 · 2018 1 ·
+                2019 3 · 2020 2 · 2021 1 · 2022 1 · 2023 1 · 2024 1 · 2025 3 · 2026 1 — 'CVE-2018-100086' · 'CVE-2026-890010' 같은 오타 꼴과
+                예약 번호). 처음 기록 때 '본 것'이라 다시 보지 않는다
+쿼리 계획(SQLite)   전량 export · 증분 export: id 순으로 훑음 · live_ids: SCAN · 보존 조회: SEARCH idx_cves_updated_at (updated_at<?) ·
+                row_counts: SCAN 한 번 · 분석 다시 만들기: idx_cves_analysis_rule · 룰 행 조회: 기본 키
+휴대폰 조건        Pixel 5 · CPU 4배 느리게 · 4G 9Mbps/150ms, 운영 데이터(11:08 UTC export, 21,510행) + DEV 화면 코드, 이 컨테이너에서 gzip 으로
+                늘어날 행은 사이트의 같은 종류 행을 복제(번호만 바꿈 — 제품 · 패키지 · 원문 · KEV 증거도 함께)
+                                         행 수    목록 파일(전송)     목록 첫 화면                받은 양 · JS 메모리
+                지금                       21,510   23.4MB(3.21MB)    11.8 · 12.2 · 12.3 · 14.2초  4.9MB · 61MB
+                하한(KEV 343 · 탐지 룰 T2 2,513)  24,366   26.9MB(3.56MB)    13.7 · 13.9초               5.4MB · 69MB
+                상한(+ nuclei 만 T1 3,202)    27,568   30.2MB(4.08MB)    14.1 · 15.2초               5.9MB · 74MB
+                (참고) 상한을 무거운 행(룰 · KEV)으로만 27,568   30.7MB(4.39MB)    17.5 · 17.7초               6.6MB · 77MB
+                상세 링크 3.3~3.7초 · 목록에서 상세 열기(누른 뒤) 0.4~0.6초 — 모두 그대로. '지금' 이 6차 운영 실측(11.5~12.0초)과 비슷하다
+배포 데이터 크기    약 275MB(조각 122MB · cves.json 60MB) → 하한 365MB(조각 164MB) · 상한 401MB(조각 180MB · cves.json 91MB)
+검사             Python 508 · 노드 126 · 문법 · 브라우저 8(1 건너뜀). 창 밖이던 행 검사 7개는 판정을 빼면 5개 · 갱신 시각을 건드리게 하면
+                1개가 깨지는 것을 확인했다
+브라우저 실데이터    운영 데이터(21,510행)로 DEV 화면 — 12개 모두 통과. 그중 4개 CVE 에 시뮬레이션 색인의 새 출처 룰을 실제 스냅샷
+                (`search_public_only`) · export(`_credited`) 코드로 넣고(CVE-2026-109618 네트워크 룰 38 · VulnCheck · CrowdSec AppSec,
+                CVE-2026-63077 VulnCheck Sigma · YARA, CVE-2018-1000861 · CVE-2018-13379 CrowdSec AppSec · 시나리오) 393 · 360 · 320px —
+                룰 본문을 펼쳐도 가로 넘침 · 오류 없음. 320px 캡처: VulnCheck 줄 'Apache-2.0 · © 2026 VulnCheck Inc.' · 이어 쓴 줄 그대로,
+                CrowdSec 줄 'MIT · © 2025 CrowdSecurity · 작성자 crowdsecurity'
+```
+
 ## 2026-12-10 · 10차 보완 8 — 지난 기한 날짜 882곳 전부 · 새 정리를 운영 분석에 대 봄 (운영 export 01:10 · 08:07 UTC)
 
 ```

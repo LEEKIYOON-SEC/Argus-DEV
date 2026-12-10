@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Set, Tuple
 
-# 사이트(export)가 싣는 기간 — 최근 이만큼 안에 다시 저장된(updated_at) 행만 화면에 나간다(export_rows · live_ids ·
-# export_dashboard_data.export_cves 의 기본값). AI 분석 다시 만들기도 이 안의 행만 한다 — 안 보이는 행을 다시 만들면
-# 모델 호출만 쓰고 화면은 그대로다(2026-12-09 운영: 안 보이는 T0/T1 분석 2,294행이 다시 만들 줄에 있었다).
+# 사이트(export)가 싣는 기간 — 최근 이만큼 안에 다시 저장된(updated_at) 행이 화면에 나간다(export_rows · live_ids ·
+# export_dashboard_data.export_cves 의 기본값). 공개 룰 · KEV 행은 이 기간 밖이어도 나간다(2026-12 11차, TursoStore.VISIBLE).
+# AI 분석 다시 만들기도 보이는 행만 한다 — 안 보이는 행을 다시 만들면 모델 호출만 쓰고 화면은 그대로다
+# (2026-12-09 운영: 안 보이는 T0/T1 분석 2,294행이 다시 만들 줄에 있었다).
 SITE_DAYS = 90
 
 
@@ -141,6 +142,11 @@ class Store(ABC):
 
     @abstractmethod
     def count_rows(self, tracked: bool = False) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def row_counts(self) -> Dict[str, int]:
+        """{total, tracked, protected} — protected 는 보존 정책이 지우지 않는 추적 행(알림 등급 · 공개 룰 · KEV)."""
         raise NotImplementedError
 
     @abstractmethod

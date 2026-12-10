@@ -115,6 +115,10 @@ class FakeSlack:
         self.digests.append([i["id"] for i in items])
         return self.ok
 
+    def send_official_rule_digest(self, items, dashboard_url=None):
+        self.found_digests = getattr(self, "found_digests", []) + [[(i["id"], i["engines"]) for i in items]]
+        return self.ok
+
 
 def _row(cve_id, snapshot=None, checked=None, title=None, **extra):
     row = {"id": cve_id, "is_kev": True, "cvss_score": 9.8, "epss_score": 0.5, "rules_snapshot": snapshot,
@@ -125,14 +129,28 @@ def _row(cve_id, snapshot=None, checked=None, title=None, **extra):
     return row
 
 
-class OfficialRuleTests(unittest.TestCase):
-    """색인(index)은 CVE → 지금 색인에 있는 룰. 스냅샷이 그 룰과 다르면 '빠진 룰이 있다'(rule_manager.missing 과 같은 뜻)."""
+class RuleCheckCase(unittest.TestCase):
+    """실제 check_for_official_rules 를 가짜 DB · Slack · 룰 색인으로 돌리는 틀."""
 
     BUILT = _at(days=-1)
 
     def run_check(self, db, slack, index, answers=None, built=None, deadline=None, index_ok=True, clock=None,
-                  updates_on=False):
+                  updates_on=False, units=frozenset(rule_refresh.LEGACY_UNITS), seen=None, window=None):
         answers = answers if answers is not None else {cve: (rules, True) for cve, rules in index.items()}
+        self.seen = dict(seen or {})
+        # 사이트 창 기준 시각(pipeline_state rule_window_baseline) — 주지 않으면 회차 사이에 이어진다(처음 회차가 지금을 남긴다).
+        if window is not None:
+            self.window = window
+        elif not hasattr(self, "window"):
+            self.window = ""
+
+        def read_window():
+            if isinstance(self.window, Exception):
+                raise self.window
+            return self.window
+
+        def write_window(at):
+            self.window = at
 
         class Rules:
             def search_public_only(self, cve_id):
@@ -147,6 +165,11 @@ class OfficialRuleTests(unittest.TestCase):
                    mock.patch.object(main, "rule_manager_built_at", return_value=built or self.BUILT),
                    mock.patch.object(main, "rule_manager_missing", lambda cve_id, snapshot: snapshot != index.get(cve_id)),
                    mock.patch.object(main, "_rule_updates_on", return_value=updates_on),
+                   mock.patch.object(main, "rule_manager_units", return_value=set(units)),
+                   mock.patch.object(main.pstate, "read_rule_units_seen", lambda: dict(self.seen)),
+                   mock.patch.object(main.pstate, "write_rule_units_seen", lambda table: self.seen.update(table)),
+                   mock.patch.object(main.pstate, "read_rule_window_baseline", read_window),
+                   mock.patch.object(main.pstate, "write_rule_window_baseline", write_window),
                    mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/Argus"})]
         if clock is not None:
             patches.append(mock.patch.object(main, "time", types.SimpleNamespace(time=clock, sleep=time.sleep)))
@@ -167,6 +190,10 @@ class OfficialRuleTests(unittest.TestCase):
         when = datetime.datetime.fromisoformat(stamp)
         expected = datetime.datetime.now(UTC) - datetime.timedelta(days=6)
         self.assertLess(abs((expected - when).total_seconds()), 3600)
+
+
+class OfficialRuleTests(RuleCheckCase):
+    """색인(index)은 CVE → 지금 색인에 있는 룰. 스냅샷이 그 룰과 다르면 '빠진 룰이 있다'(rule_manager.missing 과 같은 뜻)."""
 
     def test_index_not_loaded_changes_nothing(self):
         # 쿨다운을 쓰면 7일 동안 다시 못 본다 — 색인이 없으면 아무것도 적지 않는다.
@@ -309,6 +336,183 @@ class OfficialRuleTests(unittest.TestCase):
         self.assertEqual(rule_refresh.due(db.get_rule_rows(list(index)), built, missing)[0], [])
         self.assertEqual([r["id"] for r in rule_refresh.due(db.get_rule_rows(list(index)), _at(), missing)[0]],
                          ["CVE-2026-0001"])
+
+
+VC_NET = {"engine": "snort2", "source": "VulnCheck Community", "url": "https://example.invalid/vc.snort.rule#L1-L3",
+          "code": 'alert tcp any any -> any any (msg:"VULNCHECK x"; sid:12900067; rev:1;)'}
+CS_APPSEC = {"engine": "crowdsec_appsec", "source": "CrowdSec", "ver": "0.2", "url": "https://example.invalid/vpatch.yaml",
+             "code": "name: crowdsecurity/vpatch-x\nrules:\n  - zones: [URI]\n"}
+
+
+class NewRuleSourceTests(RuleCheckCase):
+    """새로 넣은 출처(VulnCheck · CrowdSec)는 처음 들어온 색인부터 36시간 그 출처의 룰로 알리지 않는다 — 스냅샷은 바꾼다.
+    '공식 룰 발견'이 한 회차에 묶음 기준(10건)을 넘으면 한 통으로."""
+
+    UNITS = frozenset(rule_refresh.LEGACY_UNITS | {"vulncheck", "crowdsec_appsec"})
+
+    def test_rules_only_from_a_new_source_are_saved_without_an_alert(self):
+        db, slack = FakeDB([_row("CVE-2026-0001"), _row("CVE-2026-0002", cvss_score=9.0)]), FakeSlack()
+        index = {"CVE-2026-0001": _rules(network=[VC_NET]), "CVE-2026-0002": _rules(crowdsec_appsec=CS_APPSEC)}
+        self.run_check(db, slack, index, units=self.UNITS)
+        self.assertEqual(slack.sent, [])
+        self.assertEqual({c: db.rows[c]["rules_snapshot"] for c in index}, index)
+        self.assertEqual(self.seen, {"vulncheck": self.BUILT, "crowdsec_appsec": self.BUILT}, "처음 본 색인 시각을 남긴다")
+
+    def test_an_old_source_rule_found_together_still_alerts(self):
+        db, slack = FakeDB([_row("CVE-2026-0001")]), FakeSlack()
+        both = dict(SIGMA, network=[VC_NET])
+        self.run_check(db, slack, {"CVE-2026-0001": both}, units=self.UNITS)
+        self.assertEqual([s["cve_id"] for s in slack.sent], ["CVE-2026-0001"])
+
+    def test_after_the_quiet_window_a_new_source_alerts_like_the_others(self):
+        db, slack = FakeDB([_row("CVE-2026-0001")]), FakeSlack()
+        first = _at(days=-3)
+        self.run_check(db, slack, {"CVE-2026-0001": _rules(network=[VC_NET])}, units=self.UNITS,
+                       seen={"vulncheck": first, "crowdsec_appsec": first})
+        self.assertEqual([s["cve_id"] for s in slack.sent], ["CVE-2026-0001"])
+
+    def test_update_alerts_skip_new_source_rules_but_the_snapshot_follows_the_index(self):
+        old = SIGMA_V2
+        new = dict(SIGMA_V2, network=[VC_NET], crowdsec_appsec=CS_APPSEC)
+        db, slack = FakeDB([_row("CVE-2026-0001", snapshot=old, checked=_at(days=-10))]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2026-0001": new}, updates_on=True, units=self.UNITS)
+        self.assertEqual((slack.updates, slack.digests), ([], []))
+        self.assertEqual(db.rows["CVE-2026-0001"]["rules_snapshot"], new)
+
+    def test_many_found_in_one_run_is_one_digest(self):
+        cves = [f"CVE-2026-{1000 + i}" for i in range(11)]
+        db, slack = FakeDB([_row(c) for c in cves]), FakeSlack()
+        self.run_check(db, slack, {c: SIGMA for c in cves})
+        self.assertEqual(slack.sent, [], "하나씩 보내지 않는다")
+        self.assertEqual(slack.found_digests, [[(c, ["Sigma"]) for c in cves]], "한 통 — 재확인 순서(중요도 · 번호)대로")
+        self.assertTrue(all(db.rows[c]["rules_snapshot"] == SIGMA for c in cves), "묶음이 나간 뒤 저장한다")
+        ten = [f"CVE-2026-{2000 + i}" for i in range(10)]
+        db, slack = FakeDB([_row(c) for c in ten]), FakeSlack()
+        self.run_check(db, slack, {c: SIGMA for c in ten})
+        self.assertEqual((len(slack.sent), getattr(slack, "found_digests", [])), (10, []), "10건까지는 하나씩")
+
+    def test_failed_digest_saves_nothing_and_checks_again_soon(self):
+        cves = [f"CVE-2026-{1000 + i}" for i in range(11)]
+        db = FakeDB([_row(c) for c in cves])
+        self.run_check(db, FakeSlack(ok=False), {c: SIGMA for c in cves})
+        for c in cves:
+            self.assertIsNone(db.rows[c]["rules_snapshot"])
+            self.assertSoon(db.rows[c]["last_rule_check_at"])
+
+
+SIGMA_V3 = _rules(sigma={"source": "SigmaHQ", "code": "title: suspicious request v3", "url": "https://example.invalid/r.yml"})
+
+
+class OutsideWindowTests(RuleCheckCase):
+    """11차부터 사이트 창(90일) 밖의 공개 룰 · KEV 행도 보이고 룰 비교를 받는다. 기준 시각(처음 룰을 비교한 때)에 이미 창 밖이던
+    행은 창 밖에 있던 동안 비교를 받지 않았다 — 그 차이는 첫 비교에서 알리지 않고 맞춘다. 맞춘 뒤에는 다른 행처럼 알린다."""
+
+    OLD = _at(days=-200)
+
+    def test_rules_changed_while_outside_the_window_are_matched_without_an_alert(self):
+        db, slack = FakeDB([_row("CVE-2021-0001", snapshot=SIGMA, checked=self.OLD, updated_at=self.OLD)]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2021-0001": SIGMA_V2}, updates_on=True)
+        self.assertEqual((slack.sent, slack.updates, slack.digests), ([], [], []))
+        self.assertEqual(db.rows["CVE-2021-0001"]["rules_snapshot"], SIGMA_V2)
+        self.assertRecent(db.rows["CVE-2021-0001"]["updated_at"])
+        self.assertRecent(self.window)  # 처음 회차가 기준 시각을 남긴다
+        # 맞춘 뒤(갱신 시각이 창 안)에는 다른 행처럼 알린다.
+        db.rows["CVE-2021-0001"]["last_rule_check_at"] = _at(days=-3)
+        self.run_check(db, slack, {"CVE-2021-0001": SIGMA_V3}, updates_on=True)
+        self.assertEqual([u["cve_id"] for u in slack.updates], ["CVE-2021-0001"])
+
+    def test_detection_rules_found_while_outside_the_window_are_saved_without_an_alert(self):
+        both = dict(NUCLEI, sigma=SIGMA["sigma"])
+        db, slack = FakeDB([_row("CVE-2021-0002", snapshot=NUCLEI, checked=self.OLD, updated_at=self.OLD)]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2021-0002": both})
+        self.assertEqual(slack.sent, [])
+        self.assertEqual(db.rows["CVE-2021-0002"]["rules_snapshot"], both)
+        self.assertRecent(db.rows["CVE-2021-0002"]["updated_at"])
+
+    def test_an_unfinished_try_leaves_the_update_time_so_the_next_one_is_quiet_too(self):
+        both = dict(NUCLEI, sigma=SIGMA["sigma"])
+        db = FakeDB([_row("CVE-2021-0001", snapshot=SIGMA, checked=self.OLD, updated_at=self.OLD),
+                     _row("CVE-2021-0002", snapshot=NUCLEI, checked=self.OLD, updated_at=self.OLD)])
+        index = {"CVE-2021-0001": SIGMA_V2, "CVE-2021-0002": both}
+        self.run_check(db, FakeSlack(), index, updates_on=True,
+                       answers={"CVE-2021-0001": (SIGMA_V2, False), "CVE-2021-0002": (both, False)})
+        for cve in index:
+            [w] = db.wrote(cve)
+            self.assertEqual(sorted(w), ["id", "last_rule_check_at"], "갱신 시각을 건드리지 않는다")
+            self.assertSoon(w["last_rule_check_at"])
+        slack = FakeSlack()
+        self.run_check(db, slack, index, updates_on=True)
+        self.assertEqual((slack.sent, slack.updates, slack.digests), ([], [], []))
+        self.assertEqual({c: db.rows[c]["rules_snapshot"] for c in index}, index)
+
+    def test_a_row_that_left_the_window_after_the_baseline_alerts_as_before(self):
+        # 기준 시각이 100일 전이면 그때의 창은 190일 전까지 — 120일 전에 갱신된 행은 그때 창 안이라 비교를 받아 왔다.
+        row = _row("CVE-2025-0001", snapshot=SIGMA, checked=_at(days=-120), updated_at=_at(days=-120))
+        db, slack = FakeDB([row]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2025-0001": SIGMA_V2}, updates_on=True, window=_at(days=-100))
+        self.assertEqual([u["cve_id"] for u in slack.updates], ["CVE-2025-0001"])
+
+    def test_regular_recheck_rows_carry_no_update_time_and_alert_as_before(self):
+        # 기존 재확인 대상(get_rule_recheck_candidates — 룰을 못 찾은 행을 7일마다 본다)은 갱신 시각을 싣지 않는다. 11차 전에도
+        # 창과 상관없이 보던 행이라 그대로 알린다.
+        class RecheckOnly(FakeDB):
+            def get_rule_rows(self, ids, days=90):
+                return {}
+
+            def get_rule_recheck_candidates(self, limit=10):
+                return [{k: v for k, v in r.items() if k != "updated_at"}
+                        for r in super().get_rule_recheck_candidates(limit)]
+
+        db = RecheckOnly([_row("CVE-2026-0001", updated_at=self.OLD)], regular=["CVE-2026-0001"])
+        slack = FakeSlack()
+        self.run_check(db, slack, {"CVE-2026-0001": SIGMA})
+        self.assertEqual([s["cve_id"] for s in slack.sent], ["CVE-2026-0001"])
+
+    def test_unreadable_baseline_keeps_rows_outside_the_window_now_quiet(self):
+        db, slack = FakeDB([_row("CVE-2021-0001", snapshot=SIGMA, checked=self.OLD, updated_at=self.OLD)]), FakeSlack()
+        self.run_check(db, slack, {"CVE-2021-0001": SIGMA_V2}, updates_on=True, window=RuntimeError("상태 조회 실패"))
+        self.assertEqual((slack.updates, slack.digests), ([], []))
+        self.assertEqual(db.rows["CVE-2021-0001"]["rules_snapshot"], SIGMA_V2)
+        self.assertIsInstance(self.window, RuntimeError, "읽지 못했으면 기준 시각을 새로 적지 않는다")
+
+    def test_cutoff(self):
+        cut = rule_refresh.window_cutoff("2026-12-10T00:00:00+00:00", 90)
+        self.assertEqual(cut, datetime.datetime(2026, 9, 11, tzinfo=UTC))
+        # 시간대를 따져 견준다 — '2026-09-11T08:00+09:00' 은 글자로는 기준보다 뒤지만 UTC 로 9-10 23:00 이라 앞이다.
+        self.assertTrue(rule_refresh.outside_before({"updated_at": "2026-09-11T08:00:00+09:00"}, cut))
+        self.assertFalse(rule_refresh.outside_before({"updated_at": "2026-09-11T10:00:00+09:00"}, cut))
+        self.assertFalse(rule_refresh.outside_before({"updated_at": "2026-01-01T00:00:00+00:00"}, None))
+        self.assertFalse(rule_refresh.outside_before({}, cut))
+        self.assertIsNone(rule_refresh.window_cutoff("", 90))
+
+
+class QuietUnitsTests(unittest.TestCase):
+    def test_window(self):
+        built = "2026-12-11T03:40:00+00:00"
+        quiet, table = rule_refresh.quiet_units({"sigma", "vulncheck"}, built, {})
+        self.assertEqual((quiet, table), (frozenset({"vulncheck"}), {"vulncheck": built}))
+        later = "2026-12-12T03:40:00+00:00"
+        self.assertEqual(rule_refresh.quiet_units({"vulncheck"}, later, table)[0], frozenset({"vulncheck"}),
+                         "다음 날 색인까지는 조용히")
+        self.assertEqual(rule_refresh.quiet_units({"vulncheck"}, "2026-12-13T03:40:00+00:00", table)[0], frozenset())
+        self.assertEqual(rule_refresh.quiet_units({"vulncheck"}, "", {})[0], frozenset(), "만든 시각이 없는 옛 색인")
+
+    def test_without(self):
+        rules = dict(SIGMA, network=[VC_NET, {"engine": "snort2", "source": "Snort 2.9 ET Open", "code": "alert"}],
+                     crowdsec_appsec=CS_APPSEC)
+        out = rule_refresh.without(rules, {"vulncheck", "crowdsec_appsec"})
+        self.assertEqual([r["source"] for r in out["network"]], ["Snort 2.9 ET Open"])
+        self.assertIsNone(out["crowdsec_appsec"])
+        self.assertEqual(out["sigma"], SIGMA["sigma"])
+        self.assertIs(rule_refresh.without(rules, frozenset()), rules)
+
+    def test_found_labels(self):
+        rules = dict(SIGMA, network=[VC_NET, dict(VC_NET, engine="suricata7"),
+                                     {"engine": "snort2", "source": "Snort 2.9 ET Open", "code": "alert"}],
+                     crowdsec_appsec=CS_APPSEC)
+        rules["sigma"] = dict(rules["sigma"], engine="sigma")
+        self.assertEqual(rule_refresh.found_labels(rules),
+                         ["Snort 2.9 (VulnCheck)", "Suricata 7 (VulnCheck)", "Snort 2.9 (ET Open)", "Sigma", "CrowdSec AppSec"])
 
 
 class RuleUpdatesOnTests(unittest.TestCase):

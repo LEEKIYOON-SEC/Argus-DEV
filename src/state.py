@@ -143,3 +143,27 @@ def write_rule_update_baseline(built_at: str) -> None:
     data = _read_state()
     data["rule_update_baseline"] = built_at
     _write_state(data)
+
+
+def read_rule_window_baseline() -> str:
+    """11차 뒤 처음 룰을 비교한 시각 — 그때 이미 사이트 창 밖이던 행은 첫 비교를 알림 없이 맞춘다(rule_refresh.outside_before)."""
+    v = _read_state().get("rule_window_baseline")
+    return v if isinstance(v, str) else ""
+
+
+def write_rule_window_baseline(at: str) -> None:
+    data = _read_state()
+    data["rule_window_baseline"] = at
+    _write_state(data)
+
+
+def read_rule_units_seen() -> Dict[str, str]:
+    """새로 넣은 룰 출처(묶음)를 처음 본 색인 시각 — 그때부터 36시간은 그 출처의 룰로 알리지 않는다(rule_refresh.quiet_units)."""
+    v = _read_state().get("rule_units_seen")
+    return {str(k): str(t) for k, t in v.items()} if isinstance(v, dict) else {}
+
+
+def write_rule_units_seen(seen: Dict[str, str]) -> None:
+    data = _read_state()
+    data["rule_units_seen"] = dict(seen)
+    _write_state(data)

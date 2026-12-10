@@ -26,6 +26,7 @@ from pages import dashboard_url as _dashboard_url
 from collector import Collector
 from config import config
 from store import Store, create_store
+from store.base import SITE_DAYS
 from logger import logger
 from notifier import SlackNotifier
 from rate_limiter import (gemini_backoff, gemini_error_kind, rate_limit_manager)
@@ -34,6 +35,7 @@ from rule_manager import RuleManager
 from rule_manager import built_at as rule_manager_built_at
 from rule_manager import index_ok as rule_manager_index_ok
 from rule_manager import indexed_ids as rule_manager_ids
+from rule_manager import index_units as rule_manager_units
 from rule_manager import missing as rule_manager_missing
 
 KST = pytz.timezone('Asia/Seoul')
@@ -531,11 +533,50 @@ def _rule_updates_on(built: str) -> bool:
     return rule_refresh.after(built, baseline)
 
 
-class _RuleUpdateAlerts:
-    """탐지 룰 갱신 알림 — 제목은 DB 의 한국어 제목, 링크는 CVE 상세."""
+def _quiet_units(built: str) -> frozenset:
+    """새로 넣은 룰 출처 중 아직 알리지 않을 것 — 처음 본 시각을 남기고(pipeline_state) 36시간은 알림 없이 맞춘다."""
+    units = rule_manager_units()
+    try:
+        seen = pstate.read_rule_units_seen()
+    except Exception as e:
+        # 기록을 못 읽었으면 새 출처 전부를 조용히 둔다 — 알림 폭풍보다 늦은 알림이 낫다.
+        logger.warning(f"새 룰 출처 기록 조회 실패({e}) — 이번 회차는 새 출처의 룰로 알리지 않는다")
+        return frozenset(set(units) - rule_refresh.LEGACY_UNITS)
+    quiet, table = rule_refresh.quiet_units(units, built, seen)
+    if table != seen:
+        try:
+            pstate.write_rule_units_seen(table)
+            logger.info(f"새 룰 출처 {sorted(set(table) - set(seen))} 를 처음 본 색인 기록({built}) — "
+                        f"{int(rule_refresh.QUIET.total_seconds() // 3600)}시간 동안 그 출처의 룰로는 알리지 않는다")
+        except Exception as e:
+            logger.warning(f"새 룰 출처 기록 저장 실패({e}) — 다음 회차가 다시 기록한다")
+    return quiet
 
-    def __init__(self, db: Store, notifier: SlackNotifier):
-        self.db, self.notifier = db, notifier
+
+def _window_cutoff() -> Optional[datetime.datetime]:
+    """11차 뒤 처음 룰을 비교한 시각에서 사이트 창(SITE_DAYS)을 뺀 시각 — 갱신 시각이 이보다 앞인 행은 그때 이미 창 밖이라
+    룰 비교를 받지 않았다(rule_refresh.outside_before). 처음이면 지금을 남긴다. 기록을 못 읽으면 지금을 기준으로 한다 —
+    알림 폭풍보다 늦은 알림이 낫다."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    try:
+        baseline = pstate.read_rule_window_baseline()
+    except Exception as e:
+        logger.warning(f"사이트 창 기준 시각 조회 실패({e}) — 이번 회차는 지금 창 밖인 행의 룰 차이를 알리지 않는다")
+        return rule_refresh.window_cutoff(now, SITE_DAYS)
+    if not baseline:
+        baseline = now
+        try:
+            pstate.write_rule_window_baseline(baseline)
+            logger.info(f"사이트 창 기준 시각 기록({baseline}) — 그때 이미 창 밖이던 공개 룰 · KEV 행은 첫 룰 비교를 "
+                        f"알림 없이 맞춘다")
+        except Exception as e:
+            logger.warning(f"사이트 창 기준 시각 저장 실패({e}) — 다음 회차가 다시 기록한다")
+    return rule_refresh.window_cutoff(baseline, SITE_DAYS)
+
+
+class _CveTitles:
+    def __init__(self, db: Store):
+        self.db = db
 
     def _title(self, cve_id: str) -> str:
         try:
@@ -544,6 +585,31 @@ class _RuleUpdateAlerts:
             logger.warning(f"{cve_id} 제목 조회 실패: {e}")
             state = {}
         return state.get('title_ko') or state.get('title') or cve_id
+
+
+class _FoundRuleAlerts(_CveTitles):
+    """공식 룰 발견(탐지 룰이 없던 CVE 에 탐지 룰이 생김) — 한 회차에 묶음 기준을 넘으면 한 통으로."""
+
+    def __init__(self, db: Store, notifier: SlackNotifier):
+        super().__init__(db)
+        self.notifier = notifier
+
+    def one(self, cve_id: str, rules: Dict) -> bool:
+        return self.notifier.send_official_rule_update(cve_id=cve_id, title=self._title(cve_id),
+                                                       rules_info=rules, dashboard_url=_cve_url(cve_id))
+
+    def many(self, items: List[Tuple[str, Dict]]) -> bool:
+        rows = [{"id": cve_id, "title": self._title(cve_id), "engines": rule_refresh.found_labels(rules),
+                 "url": _cve_url(cve_id)} for cve_id, rules in items]
+        return self.notifier.send_official_rule_digest(rows, dashboard_url=_dashboard_url())
+
+
+class _RuleUpdateAlerts(_CveTitles):
+    """탐지 룰 갱신 알림 — 제목은 DB 의 한국어 제목, 링크는 CVE 상세."""
+
+    def __init__(self, db: Store, notifier: SlackNotifier):
+        super().__init__(db)
+        self.notifier = notifier
 
     def one(self, cve_id: str, changes: List[Dict]) -> bool:
         return self.notifier.send_rule_update(cve_id, self._title(cve_id), changes,
@@ -579,9 +645,12 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
             return
         logger.info(f"재확인 대상: {len(candidates)}건 · 이미 탐지 룰이 있던 CVE {len(known)}건")
 
-        found_count = 0
+        found: List[Tuple[str, Dict]] = []
         template_only = 0
-        unsent = 0
+        quiet_found = 0
+        settled_found = 0
+        quiet = _quiet_units(built)
+        window = _window_cutoff()
 
         for record in candidates:
             if deadline_ts is not None and time.time() > deadline_ts:
@@ -589,57 +658,44 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
                                "(쿨다운을 안 쓴 대상은 다음 실행이 그대로 이어받는다)")
                 break
             cve_id = record['id']
+            # 기준 시각에 이미 사이트 창 밖이던 행(11차 전에는 비교하지 않았다) — 그동안 생긴 탐지 룰은 알림 없이 맞추고,
+            # 맞추기 전에는 갱신 시각을 건드리지 않는다(rule_refresh.outside_before).
+            settle = rule_refresh.outside_before(record, window)
 
             try:
                 rules, complete = rule_manager.search_public_only(cve_id)
                 now_iso = datetime.datetime.now(KST).isoformat()
+                touch = {} if settle else {"updated_at": now_iso}
 
                 if not complete:
                     db.upsert_cve({
                         "id": cve_id,
                         "last_rule_check_at": _recheck_soon(),
-                        "updated_at": now_iso
+                        **touch
                     })
                     continue
 
-                # 알림은 탐지 룰(Sigma · Snort · Suricata · Splunk · YARA)이 처음 생겼을 때만. nuclei 점검 템플릿만 찾으면
-                # 화면에 싣도록 스냅샷만 남긴다 — 템플릿은 등급 판정의 T1 근거라 새로 생기면 즉시 알림이 따로 나간다.
+                # 알림은 탐지 룰(Sigma · Snort · Suricata · Splunk · YARA · CrowdSec)이 처음 생겼을 때만. nuclei 점검
+                # 템플릿만 찾으면 화면에 싣도록 스냅샷만 남긴다 — 템플릿은 등급 판정의 T1 근거라 새로 생기면 즉시 알림이 따로 나간다.
+                # 새로 넣은 출처의 룰만 찾은 것(quiet)도 알림 없이 스냅샷만 — 출처를 넣은 날 수백 건이 한꺼번에 생긴다.
                 kind = rule_refresh.found_kind(rules)
+                loud = kind == "detection" and not settle and (
+                    not quiet or rule_refresh.found_kind(rule_refresh.without(rules, quiet)) == "detection")
 
-                if kind == "detection":
-                    found_count += 1
+                if loud:
                     logger.info(f"✅ {cve_id}: 공식 룰 발견!")
-
-                    full = db.get_cve(cve_id) or {}
-                    title_ko = (full.get('last_alert_state') or {}).get('title_ko') or cve_id
-                    sent = notifier.send_official_rule_update(
-                        cve_id=cve_id,
-                        title=title_ko,
-                        rules_info=rules,
-                        dashboard_url=_cve_url(cve_id),
-                    ) is not False
-                    if not sent:
-                        # 즉시 알림과 같다 — 찾은 룰을 저장하면 이 CVE 는 재확인 대상에서 빠져 알림이 다시 나가지 않는다.
-                        # 저장하지 않고 '곧 다시 확인'으로만 남긴다(다음 확인 때 다시 찾아 다시 알린다).
-                        unsent += 1
-                        logger.error(f"{cve_id} 공식 룰 알림 전송 실패 — 찾은 룰을 저장하지 않는다 (다음 확인 때 다시 알린다)")
-                        db.upsert_cve({
-                            "id": cve_id,
-                            "last_rule_check_at": _recheck_soon(),
-                            "updated_at": now_iso
-                        })
-                        continue
-
-                    db.upsert_cve({
-                        "id": cve_id,
-                        "has_official_rules": True,
-                        "rules_snapshot": rules,
-                        "last_rule_check_at": now_iso,
-                        "updated_at": now_iso
-                    })
-                elif kind == "check":
-                    template_only += 1
-                    logger.info(f"{cve_id}: nuclei 점검 템플릿만 — 탐지 룰이 아니라 알림 없이 스냅샷만 남긴다")
+                    # 알림은 회차 끝에 — 묶음 기준을 넘으면 한 통으로(rule_refresh.announce_found). 알림이 나간 뒤에 저장한다.
+                    found.append((cve_id, rules))
+                elif kind:
+                    if kind == "check":
+                        template_only += 1
+                        logger.info(f"{cve_id}: nuclei 점검 템플릿만 — 탐지 룰이 아니라 알림 없이 스냅샷만 남긴다")
+                    elif settle:
+                        settled_found += 1
+                        logger.info(f"{cve_id}: 사이트 창 밖에 있던 행 — 그동안 생긴 탐지 룰은 알림 없이 스냅샷만 남긴다")
+                    else:
+                        quiet_found += 1
+                        logger.info(f"{cve_id}: 새로 넣은 출처 {sorted(quiet)} 의 룰만 — 알림 없이 스냅샷만 남긴다")
                     db.upsert_cve({
                         "id": cve_id,
                         "has_official_rules": True,
@@ -651,7 +707,7 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
                     db.upsert_cve({
                         "id": cve_id,
                         "last_rule_check_at": now_iso,
-                        "updated_at": now_iso
+                        **touch
                     })
 
             except Exception as e:
@@ -660,21 +716,32 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
                     db.upsert_cve({
                         "id": cve_id,
                         "last_rule_check_at": _recheck_soon(),
-                        "updated_at": datetime.datetime.now(KST).isoformat()
+                        **({} if settle else {"updated_at": datetime.datetime.now(KST).isoformat()})
                     })
                 except Exception as e:
                     logger.warning(f"{cve_id} 룰 재확인 쿨다운 기록 실패: {e}")
                 continue
 
+        stamp = lambda: datetime.datetime.now(KST).isoformat()  # noqa: E731
+        _saved, unsent = rule_refresh.announce_found(db, found, _FoundRuleAlerts(db, notifier),
+                                                     config.ALERTS["bundle_over"], stamp, _recheck_soon)
         announce = _RuleUpdateAlerts(db, notifier) if _rule_updates_on(built) else None
+        live = [r for r in known if not rule_refresh.outside_before(r, window)]
+        settled = [r for r in known if rule_refresh.outside_before(r, window)]
         refreshed = rule_refresh.refresh_known(
-            db, rule_manager.search_public_only, known,
-            now=lambda: datetime.datetime.now(KST).isoformat(), soon=_recheck_soon,
+            db, rule_manager.search_public_only, live,
+            now=stamp, soon=_recheck_soon,
             deadline_ts=deadline_ts, announce=announce,
-            bundle_over=config.ALERTS["bundle_over"], built_at=built)
-        logger.info(f"=== 공식 룰 재발견 체크 완료 (탐지 룰 발견: {found_count}건"
+            bundle_over=config.ALERTS["bundle_over"], built_at=built, quiet=quiet)
+        settled_n = rule_refresh.refresh_known(
+            db, rule_manager.search_public_only, settled,
+            now=stamp, soon=_recheck_soon, deadline_ts=deadline_ts, touch=False) if settled else 0
+        logger.info(f"=== 공식 룰 재발견 체크 완료 (탐지 룰 발견: {len(found)}건"
                     + (f"(알림 실패 — 다시 확인 {unsent}건)" if unsent else "")
-                    + f" · nuclei 템플릿만: {template_only}건 · 스냅샷 갱신: {refreshed}건) ===")
+                    + (f" · 새 출처 룰만(알림 없음): {quiet_found}건" if quiet_found else "")
+                    + f" · nuclei 템플릿만: {template_only}건 · 스냅샷 갱신: {refreshed + settled_n}건"
+                    + (f" · 사이트 창 밖이던 행(알림 없음): 발견 {settled_found}건 · 스냅샷 {settled_n}건"
+                       if settled_found or settled_n else "") + ") ===")
 
     except Exception as e:
         logger.error(f"공식 룰 체크 프로세스 실패: {e}")
@@ -728,6 +795,16 @@ def _attack_table_missing(what: str) -> bool:
     return True
 
 
+def _analysis_headroom() -> int:
+    return sum(rate_limit_manager.daily_headroom(key) for _model, key in config.ANALYSIS_MODELS)
+
+
+def _quiet_report(row: Dict) -> bool:
+    """알림이 한 번도 나가지 않은 T1 — get_missing_report_candidates 가 줄 뒤쪽에 둔다. T0 은 알림이 없었어도 먼저 만든다."""
+    state = row.get('last_alert_state') or {}
+    return not row.get('last_alert_at') and state.get('tier') != risk.T0
+
+
 def backfill_reports(db: Store, deadline_ts: float, limit: int = 0) -> int:
     if all(rate_limit_manager.is_rpd_exhausted(key)
            for _model, key in config.ANALYSIS_MODELS):
@@ -749,6 +826,11 @@ def backfill_reports(db: Store, deadline_ts: float, limit: int = 0) -> int:
     for row in rows:
         if time.time() > deadline_ts:
             logger.warning("⏰ 시간 예산 도달 — 리포트 보강 중단 (다음 실행 이어받음)")
+            break
+        if _quiet_report(row) and _analysis_headroom() <= config.PERFORMANCE["analysis_refresh_reserve"]:
+            # 알림 없이 조용히 들어온 T1(seed · 탐지 룰 채우기)은 새 알림 몫을 남긴 만큼만 — 줄 뒤쪽이라 여기서 멈춘다.
+            logger.info(f"📝 리포트 보강: 하루 한도가 새 알림 몫({config.PERFORMANCE['analysis_refresh_reserve']}회)만 "
+                        f"남아 알림 없이 들어온 행은 다음에 만든다")
             break
         state = _report_state(row)
         try:
@@ -780,7 +862,7 @@ def refresh_reports(db: Store, deadline_ts: float) -> int:
     if _attack_table_missing("분석 다시 만들기"):
         return 0
     perf = config.PERFORMANCE
-    headroom = sum(rate_limit_manager.daily_headroom(key) for _model, key in config.ANALYSIS_MODELS)
+    headroom = _analysis_headroom()
     room = min(perf["analysis_refresh_per_run"], headroom - perf["analysis_refresh_reserve"])
     if room <= 0:
         logger.info(f"📝 분석 다시 만들기: 하루 한도 남은 {headroom}회 — 새 알림 몫"
@@ -846,17 +928,30 @@ def sweep_heavy_signals(collector: Collector, db: Store, notifier: SlackNotifier
         if time.time() > deadline_ts:
             logger.warning(f"⏰ [{diff.source.label}] 시간 예산 도달 — 나머지는 다음 실행")
             break
+        source = diff.source
         targets = {t: signal_snapshot.cve_of(t) for t in diff.added}
-        hold = diff.bulk(config.ALERTS["bundle_over"])
+        processed: List[str] = []
+        if source.untracked_only:
+            # 추적 중인 CVE 는 이 출처가 맡지 않는다 — '본 것'으로만 남긴다(공식 룰 재확인이 알림 규칙대로 맡는다).
+            try:
+                rows, _covered = db.get_cves(list(targets.values()))
+            except Exception as e:
+                logger.warning(f"[{source.label}] 추적 여부 조회 실패({e}) — 이번 회차 생략")
+                continue
+            tracked = {c for c, row in rows.items() if (row or {}).get("last_alert_state")}
+            processed += [t for t, c in targets.items() if c in tracked]
+            targets = {t: c for t, c in targets.items() if c not in tracked}
+        hold = diff.bulk(config.ALERTS["bundle_over"]) and not source.silent
         if hold:
-            logger.info(f"[{diff.source.label}] 새로 생긴 것 {diff.pending:,}건 — 이번 회차 알림은 묶음으로 "
+            logger.info(f"[{source.label}] 새로 생긴 것 {diff.pending:,}건 — 이번 회차 알림은 묶음으로 "
                         f"(KEV 새 등재는 하나씩 · AI 분석은 리포트 보강이 뒤에 만든다)")
         records, absent = feed.fetch_records(
-            list(targets.values()), workers=config.PERFORMANCE["max_workers"] * 2)
-        processed: List[str] = [t for t, c in targets.items() if c in absent]
+            list(targets.values()), workers=config.PERFORMANCE["max_workers"] * 2) if targets else ({}, set())
+        if not source.retry_absent:
+            processed += [t for t, c in targets.items() if c in absent]
         for token, cve_id in targets.items():
             if time.time() > deadline_ts:
-                logger.warning(f"⏰ [{diff.source.label}] 시간 예산 도달 — 나머지는 다음 실행")
+                logger.warning(f"⏰ [{source.label}] 시간 예산 도달 — 나머지는 다음 실행")
                 break
             record = records.get(cve_id)
             if record is None:
@@ -869,10 +964,20 @@ def sweep_heavy_signals(collector: Collector, db: Store, notifier: SlackNotifier
             if st is None:
                 processed.append(token)
                 continue
+            if source.state_flag:
+                st[source.state_flag] = True
+            rules_info = None
+            if source.rules:
+                # 룰 스냅샷을 함께 남긴다 — 없으면 공식 룰 재확인이 '룰이 없던 CVE 에 룰이 생김'으로 알린다.
+                rules, complete = RuleManager().search_public_only(cve_id)
+                if not complete:
+                    continue
+                rules_info = {"has_official": True, "rules": rules}
             out = pipeline.process(st, db, notifier,
-                                   reason_prefix=f"[{diff.source.label}] ",
+                                   reason_prefix=f"[{source.label}] ",
                                    make_report=make_analysis,
-                                   hold=hold, source=diff.source.label)
+                                   hold=hold, source=source.label,
+                                   silent=source.silent, rules_info=rules_info)
             outcomes.append(out)
             if not out.needs_retry:
                 processed.append(token)

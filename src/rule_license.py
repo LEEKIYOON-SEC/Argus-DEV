@@ -10,6 +10,13 @@
     함께 배포되는 VRT 라이선스 §2.3 은 Community Rules 가 그 계약의 대상이 아니라고 적는다.
   - YARA: YARA Forge 는 룰마다 원 저장소의 LICENSE 링크(license_url)만 준다. 저장소별 라이선스는 아래 표로 정하고,
     표에 없는 저장소나 LICENSE 가 없는 저장소(license_url 'N/A')의 룰은 본문 없이 링크만 싣는다.
+
+원문 확인 (2026-12-10)
+  - VulnCheck Initial Access Community: 저장소 LICENSE — Apache-2.0 (Copyright 2026 VulnCheck Inc.), NOTICE 파일 없음.
+    Snort 2.9 · Suricata · YARA · Sigma 룰을 CVE 폴더(feed/cve-…)마다 싣는다. VulnCheck 블로그 글의 룰은 사이트 이용 조건이
+    허락 없는 재게시를 막아 싣지 않는다 — 이 저장소에 올라온 룰만 싣는다.
+  - CrowdSec Hub: 저장소 LICENSE — MIT (Copyright (c) 2025 CrowdSecurity). crowdsecurity 이름의 AppSec 룰(가상 패치)과
+    시나리오만 싣는다(다른 작성자가 올린 항목은 저작권자가 달라 싣지 않는다).
 """
 import re
 from typing import Dict, Optional
@@ -22,7 +29,14 @@ SOURCES = {
                "license_url": "https://github.com/projectdiscovery/nuclei-templates/blob/main/LICENSE.md"},
     "et-open": {"license": "BSD", "license_url": "https://rules.emergingthreats.net/open/suricata-7.0/LICENSE"},
     "snort-community": {"license": "GPLv2", "license_url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"},
+    "vulncheck-community": {"license": "Apache-2.0",
+                            "license_url": "https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE"},
+    "crowdsec": {"license": "MIT", "license_url": "https://github.com/crowdsecurity/hub/blob/master/LICENSE"},
 }
+
+# 출처 이름으로 정해지는 곳 — 엔진보다 먼저 본다. 'VulnCheck Community' 는 이름에 community 가 있어도 Snort Community(GPLv2)가
+# 아니고, YARA 룰이어도 YARA Forge 처럼 원 저장소를 따로 확인하지 않는다(저장소 하나 · 라이선스 하나).
+NAMED_SOURCES = {"VulnCheck Community": "vulncheck-community"}
 
 # YARA 원 저장소(소문자 owner/repo) → (라이선스, 저작권 문구). 그 저장소의 LICENSE 파일을 직접 확인한 것만 적는다.
 # 저작권 문구는 LICENSE 에 적힌 그대로다(2026-09-29 확인) — BSD · MIT 는 사본에 이 문구를 유지하라고 적는다.
@@ -37,17 +51,41 @@ YARA_REPOS = {
 }
 
 NETWORK_ENGINES = ("snort2", "snort3", "suricata5", "suricata7")
+# CrowdSec — AppSec 룰은 웹 요청을 막는 가상 패치(WAF), 시나리오는 로그에서 공격 행위를 찾아 IP 를 막는다.
+CROWDSEC_ENGINES = ("crowdsec_appsec", "crowdsec_scenario")
+# 스냅샷에 엔진 이름을 키로 하나씩 싣는 룰(네트워크 룰은 network 목록에 다 싣는다).
+SINGLE_DETECTION_ENGINES = ("sigma", "yara", "splunk") + CROWDSEC_ENGINES
+SINGLE_ENGINES = ("sigma", "nuclei", "splunk", "yara") + CROWDSEC_ENGINES
 LINK_ONLY_ENGINES = ("nuclei",)
+# 알림 · 분석 근거에 적는 출처 이름(source_of 값 → 이름).
+SOURCE_NAMES = {"et-open": "ET Open", "snort-community": "Snort Community", "vulncheck-community": "VulnCheck",
+                "crowdsec": "CrowdSec", "sigma": "SigmaHQ", "splunk": "Splunk ESCU", "yara": "YARA Forge",
+                "nuclei": "nuclei-templates"}
+# 알림 · 분석 근거에 적는 엔진 이름(화면은 docs/js/context.js ENGINES).
+ENGINE_TITLES = {"sigma": "Sigma", "yara": "YARA", "splunk": "Splunk ESCU", "nuclei": "nuclei",
+                 "crowdsec_appsec": "CrowdSec AppSec", "crowdsec_scenario": "CrowdSec 시나리오"}
+# 색인을 엔진이 아니라 출처로 세는 곳 — 출처 하나가 여러 엔진의 룰을 싣는다(이월 · 엔진별 상한 · 새 출처 알림).
+SOURCE_UNITS = {"VulnCheck Community": "vulncheck"}
 
 _GITHUB = re.compile(r"github\.com/+([^/\s]+)/+([^/\s#?]+)", re.I)
 
 
 def source_of(rule: Dict) -> Optional[str]:
-    """룰이 온 곳 — 네트워크 룰은 엔진이 같아도 ET Open(BSD)과 Snort Community(GPLv2)로 나뉜다."""
+    """룰이 온 곳 — 네트워크 룰은 엔진이 같아도 ET Open(BSD) · Snort Community(GPLv2) · VulnCheck(Apache-2.0)로 나뉜다."""
+    named = NAMED_SOURCES.get(rule.get("source") or "")
+    if named:
+        return named
     engine = rule.get("engine") or ""
+    if engine in CROWDSEC_ENGINES:
+        return "crowdsec"
     if engine in NETWORK_ENGINES:
         return "snort-community" if "community" in (rule.get("source") or "").lower() else "et-open"
     return engine or None
+
+
+def unit_of(rule: Dict) -> str:
+    """색인에서 함께 받고 함께 이월하는 묶음 — 출처 하나가 여러 엔진을 싣는 곳(VulnCheck)은 출처, 나머지는 엔진."""
+    return SOURCE_UNITS.get(rule.get("source") or "") or str(rule.get("engine") or "")
 
 
 def repo_of(url: str) -> str:
@@ -62,15 +100,16 @@ def et_open_sid_ok(sid: Optional[int]) -> bool:
 
 def terms(rule: Dict) -> Dict:
     """룰 하나에 적을 라이선스 — {license, license_url, holder, link_only}. link_only 면 본문을 싣지 않는다.
-    holder 는 YARA 원 저장소의 저작권 문구다(ET Open · Snort Community 의 저작권 줄은 화면이 출처로 안다)."""
+    holder 는 YARA 원 저장소의 저작권 문구다(ET Open · Snort Community · VulnCheck · CrowdSec 의 저작권 줄은 화면이 출처로 안다)."""
     engine = rule.get("engine") or ""
-    if engine == "yara":
+    source = source_of(rule)
+    if source == "yara":
         lic_url = str(rule.get("license_url") or "")
         if not lic_url.lower().startswith(("http://", "https://")):
             return {"license": "", "license_url": "", "holder": "", "link_only": True}
         name, holder = YARA_REPOS.get(repo_of(lic_url), ("", ""))
         return {"license": name, "license_url": lic_url, "holder": holder, "link_only": not name}
-    base = SOURCES.get(source_of(rule) or "")
+    base = SOURCES.get(source or "")
     if base is None:
         return {"license": str(rule.get("license") or ""), "license_url": str(rule.get("license_url") or ""),
                 "holder": "", "link_only": engine in LINK_ONLY_ENGINES}
@@ -81,12 +120,12 @@ def terms(rule: Dict) -> Dict:
 def apply(rule: Dict) -> Dict:
     """라이선스 표기를 바로잡은 사본. 본문을 실을 수 없는 룰은 code 를 뺀다. 여러 번 적용해도 결과가 같다.
 
-    license_url · holder(저작권 문구)는 룰마다 다른 YARA 에만 남긴다 — 출처가 정해진 룰은 화면이 출처로 안다.
+    license_url · holder(저작권 문구)는 룰마다 다른 YARA Forge 룰에만 남긴다 — 출처가 정해진 룰은 화면이 출처로 안다.
     """
     out = {k: v for k, v in rule.items() if k != "note"}
     t = terms(rule)
     out["license"] = t["license"]
-    if out.get("engine") == "yara":
+    if source_of(rule) == "yara":
         out["license_url"] = t["license_url"]
         if t["holder"]:
             out["holder"] = t["holder"]

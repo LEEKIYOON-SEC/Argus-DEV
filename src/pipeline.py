@@ -24,6 +24,8 @@ STATE_FIELDS = frozenset({
     "has_poc", "poc_urls", "has_public_exploit",
     "has_metasploit_module", "metasploit_modules",
     "has_nuclei_template", "nuclei_severity",
+    # 공개 탐지 · 차단 룰이 있다(룰 색인 · 스냅샷의 Snort · Suricata · Sigma · YARA · Splunk · CrowdSec) — T2 detection_rule.
+    "has_detection_rules",
     "ai_discovered", "ai_program", "ai_detail", "ai_url", "analysis",
     "cvss", "cvss_version", "cvss_scores", "epss", "epss_percentile", "assigner",
     "tier", "fired_triggers",
@@ -176,9 +178,11 @@ def carry_forward(state: Dict, last: Optional[Dict]) -> Dict:
 
 def process(state: Dict, db, notifier, *, reason_prefix: str = "",
             make_report=None, rows: Optional["RowCache"] = None,
-            silent: bool = False, hold: bool = False, source: str = "") -> Outcome:
+            silent: bool = False, hold: bool = False, source: str = "",
+            rules_info: Optional[Dict] = None) -> Outcome:
     """hold — 이 알림을 하나씩 보내지 않고 회차 끝 묶음에 넣으라는 뜻(출처 하나에서 새로 생긴 것이 묶음 기준을 넘었다).
-    KEV 새 등재는 hold 여도 하나씩 보낸다. 하나씩 보낸 알림이 회차의 묶음 기준에 닿으면 그다음부터는 hold 가 없어도 묶는다."""
+    KEV 새 등재는 hold 여도 하나씩 보낸다. 하나씩 보낸 알림이 회차의 묶음 기준에 닿으면 그다음부터는 hold 가 없어도 묶는다.
+    rules_info — 부르는 쪽이 이미 찾은 룰 스냅샷({has_official, rules}). 분석을 만들며 룰을 찾으면 그것을 쓴다."""
     cve_id = state['id']
     try:
         last_row = rows.get(cve_id) if rows is not None else db.get_cve(cve_id)
@@ -199,12 +203,12 @@ def process(state: Dict, db, notifier, *, reason_prefix: str = "",
         held = announce and not kev_new and (hold or notifier.should_hold())
         reason = f"{reason_prefix}{decision.reason}" if reason_prefix else decision.reason
 
-        rules_info = None
         # 묶는 알림은 AI 분석을 지금 만들지 않는다 — 리포트 보강(backfill_reports, T0 먼저)이 뒤에 만든다.
         if announce and not held and make_report is not None and not state.get('analysis'):
-            analysis, rules_info = make_report(state, decision.reason)
+            analysis, found = make_report(state, decision.reason)
             if analysis:
                 state['analysis'] = analysis
+            rules_info = found or rules_info
 
         sent = True
         if announce and not held:

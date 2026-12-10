@@ -67,9 +67,9 @@ test('수정 버전 — OSV 수정 버전 yes · 기록은 있는데 수정 없�
   assert.equal(states(row(), { packages: {} }).PATCH_AVAILABLE, 'unknown');
 });
 
-test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA 만 탐지 룰, nuclei 점검 템플릿은 따로', () => {
+test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA · CrowdSec 만 탐지 룰, nuclei 점검 템플릿은 따로', () => {
   assert.equal(states(row({ rule_engines: ['suricata7'] })).PUBLIC_DETECTION, 'yes');
-  for (const e of ['sigma', 'snort2', 'snort3', 'suricata5', 'splunk', 'yara']) {
+  for (const e of ['sigma', 'snort2', 'snort3', 'suricata5', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario']) {
     assert.equal(states(row({ rule_engines: [e] })).PUBLIC_DETECTION, 'yes', e);
   }
   assert.equal(states(row({ has_nuclei_template: true })).PUBLIC_DETECTION, 'no', 'nuclei 색인만 — 점검 템플릿은 탐지 룰이 아니다');
@@ -87,7 +87,9 @@ test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA 만 탐지 
   assert.equal(CTX.hasCheckTemplate(both), true);
   assert.equal(CTX.hasCheckTemplate(row({ has_nuclei_template: true })), true, 'nuclei 색인만 있어도');
   assert.equal(CTX.hasCheckTemplate(row({ rule_engines: ['sigma'] })), false);
-  assert.deepEqual(CTX.RULE_FAMILIES.map(f => f.key), ['snort', 'suricata', 'sigma', 'yara', 'splunk']);
+  assert.deepEqual(CTX.RULE_FAMILIES.map(f => f.key), ['snort', 'suricata', 'sigma', 'yara', 'splunk', 'crowdsec']);
+  assert.deepEqual(CTX.ruleFamilies(row({ rule_engines: ['crowdsec_scenario', 'crowdsec_appsec'] })), ['crowdsec'],
+                   'CrowdSec AppSec · 시나리오는 한 계열(has:crowdsec)');
   assert.equal(CTX.sourceFlags(row({ rule_engines: ['nuclei'] })).nuclei, true, '출처 화면 nuclei 건수 = has:nuclei');
   assert.equal('rules' in CTX.sourceFlags(row()), false, '쓰지 않던 rules 값은 지웠다');
 });

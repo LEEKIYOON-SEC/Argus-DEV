@@ -1,8 +1,10 @@
 name: Argus Maintenance
 
 on:
+  # 일요일은 주간 작업 전부(패키지 색인 · 룰 색인 · 제조사 채우기), 월~토요일은 룰 색인만 — 단계마다 github.event.schedule 로 가른다.
   #schedule:
     #- cron: '40 3 * * 0'
+    #- cron: '40 3 * * 1-6'
   workflow_dispatch:
     inputs:
       task:
@@ -22,8 +24,9 @@ on:
           - backfill-translations
           - backfill-record-dates
           - restore-titles
+          - backfill-rules
       dry_run:
-        description: 'backfill-cvss · restore-titles: 계산만 하고 저장하지 않기'
+        description: 'backfill-cvss · restore-titles · backfill-rules: 계산만 하고 저장하지 않기'
         type: boolean
         default: false
 
@@ -54,7 +57,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Build package index
-        if: ${{ github.event_name == 'schedule' || inputs.task == 'package-index' }}
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '40 3 * * 0') || inputs.task == 'package-index' }}
         env:
           ARGUS_STORE: turso
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
@@ -67,6 +70,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python src/build_rule_index.py
+
+      # 시험 출처(Sentinel · Google SecOps · Elastic) — 색인에 넣지 않고 건수만 잰다(docs/data/rule-trials.json). 주간 · 손으로 돌릴 때만.
+      - name: Measure trial rule sources
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '40 3 * * 0') || inputs.task == 'rule-index' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: python src/rule_trials.py
 
       - name: Backfill currently exploited (KEV)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-exploited' }}
@@ -167,8 +177,24 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: python src/restore_titles.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
+      # 한 번(다시 돌려도 된다) — 공개 탐지 룰이 있는데 사이트에 없는 CVE 를 알림 없이 올린다(2026-12 11차). 먼저 dry_run 으로 수를 본다.
+      - name: Backfill CVEs with public detection rules
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-rules' }}
+        env:
+          ARGUS_STORE: turso
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          VULNCHECK_API_KEY: ${{ secrets.VULNCHECK_API_KEY }}
+          BACKFILL_RULES_BUDGET_S: '2700'
+        run: python src/backfill_rules.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
       - name: Backfill affected vendors
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-vendors') }}
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '40 3 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-vendors') }}
         continue-on-error: true
         env:
           ARGUS_STORE: turso
@@ -182,7 +208,7 @@ jobs:
         if: ${{ github.event_name == 'schedule' || inputs.task == 'package-index' || inputs.task == 'rule-index' }}
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          ARGUS_FRESH_FILES: cve-packages.json,detection-rules.json
+          ARGUS_FRESH_FILES: cve-packages.json,detection-rules.json,rule-trials.json
         run: python src/fetch_published.py
 
       - name: Set up Node

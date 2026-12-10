@@ -102,7 +102,7 @@ def _fresh() -> set:
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:] or ["cves.json", "stats.json", "cve-products.json",
                                    "cve-packages.json",
-                                   "detection-rules.json",
+                                   "detection-rules.json", "rule-trials.json",
                                    "lifecycle.json", "lifecycle_aliases.json",
                                    "lifecycle_catalog.json",
                                    "cve-facts.json", "cve-evidence.json"]))

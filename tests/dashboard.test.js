@@ -396,8 +396,35 @@ test('탐지 룰 목록 — ET Open 은 분류 파일 + SID 위치, Snort Commun
   assert.doesNotMatch(items[4], /rule-body-btn|<pre/, '점검 템플릿은 본문을 싣지 않는다');
   // rule_engines 에만 있고 룰 본문이 없는 네트워크 엔진 — 룰이 온 곳(ET Open · Snort Community)을 몰라 라이선스를 짐작해 적지 않는다
   const bare = d.run(`renderRuleList({ id: 'CVE-B', rule_engines: ['snort2'], rules: {} })`);
-  assert.match(bare, /class="rule-eng">Snort 2<\/span>[\s\S]*?<b>ET Open · Snort Community<\/b><\/span>/);
+  assert.match(bare, /class="rule-eng">Snort 2<\/span>[\s\S]*?<b>ET Open · Snort Community · VulnCheck<\/b><\/span>/);
   assert.doesNotMatch(bare, /라이선스|class="rule-open"|rule-body-btn/);
+});
+
+test('탐지 룰 목록 — VulnCheck 는 Apache-2.0(Snort Community 아님) · 그 룰의 줄 링크, CrowdSec 은 MIT · 본문', () => {
+  const d = dashboard();
+  const vc = 'alert tcp any any -> any any ( \\\nmsg:"VULNCHECK CVE-2026-0769 Langflow - Attempt"; \\\nsid:12900067; rev:1;)';
+  const vcUrl = 'https://github.com/vulncheck-oss/initial-access-community/blob/main/feed/cve-2026-0769/cve-2026-0769.snort.rule#L1-L3';
+  const csUrl = 'https://github.com/crowdsecurity/hub/blob/master/appsec-rules/crowdsecurity/vpatch-CVE-2026-0769.yaml';
+  const html = d.run(`renderRuleList({ id: 'CVE-2026-0769', rules: {
+    crowdsec_appsec: { engine: 'crowdsec_appsec', source: 'CrowdSec', license: 'MIT', ver: '0.2', author: 'crowdsecurity',
+                       url: ${JSON.stringify(csUrl)}, code: 'name: crowdsecurity/vpatch-CVE-2026-0769\\nrules:\\n  - zones: [URI]' },
+    yara: { engine: 'yara', source: 'VulnCheck Community', license: 'Apache-2.0', author: 'VulnCheck',
+            url: 'https://github.com/vulncheck-oss/initial-access-community/blob/main/feed/cve-2026-0769/cve-2026-0769.yara',
+            code: 'rule CVE_2026_0769 { condition: true }' },
+    network: [{ engine: 'snort2', source: 'VulnCheck Community', license: 'Apache-2.0', url: ${JSON.stringify(vcUrl)},
+                code: ${JSON.stringify(vc)} }] } })`);
+  const items = html.split('<div class="rule-item">').slice(1);
+  assert.deepEqual(items.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Snort 2', 'CrowdSec AppSec', 'YARA']);
+  assert.match(items[0], /<b>VulnCheck Community<\/b><code>SID 12900067<\/code>/);
+  assert.match(items[0], /라이선스 <a href="https:\/\/github\.com\/vulncheck-oss\/initial-access-community\/blob\/main\/LICENSE"[^>]*>Apache-2\.0 ↗<\/a> · © 2026 VulnCheck Inc\./);
+  assert.doesNotMatch(items[0], /GPLv2|snort\.org/, "'Community' 가 이름에 있어도 Snort Community 가 아니다");
+  assert.ok(items[0].includes(`href="${vcUrl}"`), '원문 링크는 그 룰의 줄 범위');
+  assert.match(items[1], /<b>CrowdSec<\/b>/);
+  assert.match(items[1], /라이선스 <a href="https:\/\/github\.com\/crowdsecurity\/hub\/blob\/master\/LICENSE"[^>]*>MIT ↗<\/a> · © 2025 CrowdSecurity/);
+  assert.match(items[1], /rule-body-btn/, 'CrowdSec 룰은 본문을 싣는다');
+  assert.match(items[2], /라이선스 <a href="https:\/\/github\.com\/vulncheck-oss\/initial-access-community\/blob\/main\/LICENSE"[^>]*>Apache-2\.0 ↗<\/a>/,
+               'VulnCheck YARA 는 YARA Forge 처럼 원 저장소 라이선스를 따로 찾지 않는다');
+  assert.match(items[2], /rule-body-btn/);
 });
 
 test('대시보드 — 전체 데이터 전에 CI 사전 계산으로 먼저 그리고, 숫자는 같다', () => {
@@ -959,9 +986,10 @@ test('조건 줄 — 조건 칩은 늘 모두 보이고(접지 않음) 칩에는
   // '필터' 안은 세 묶음 — 출처별 · 탐지 룰 엔진 · 기록 없음 · 미확인. 예전 묶음(has:msf · has:rules)은 없다.
   const terms = id => [...d.el(id).innerHTML.matchAll(/data-term="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(terms('source-chips'), ['has:vulncheck-kev', 'has:ssvc-active', 'has:metasploit', 'has:edb', 'has:poc', 'has:nuclei', 'has:ai']);
-  assert.deepEqual(terms('engine-chips'), ['has:snort', 'has:suricata', 'has:sigma', 'has:yara', 'has:splunk']);
+  assert.deepEqual(terms('engine-chips'), ['has:snort', 'has:suricata', 'has:sigma', 'has:yara', 'has:splunk', 'has:crowdsec']);
   assert.deepEqual(terms('state-chips'), ['no:patch', 'unknown:eol']);
-  assert.match(d.el('engine-chips').innerHTML, /class="q-chip is-source g-defense" data-term="has:snort"\s+title="Snort 2 · Snort 3 탐지 룰 있음 \(ET Open · Snort Community\) \(검색어 has:snort, 전체 0건\)">\s*<i><\/i>Snort<\/button>/);
+  assert.match(d.el('engine-chips').innerHTML, /class="q-chip is-source g-defense" data-term="has:snort"\s+title="Snort 2 · Snort 3 탐지 룰 있음 \(ET Open · Snort Community · VulnCheck\) \(검색어 has:snort, 전체 0건\)">\s*<i><\/i>Snort<\/button>/);
+  assert.match(d.el('engine-chips').innerHTML, /data-term="has:crowdsec"\s+title="CrowdSec AppSec · CrowdSec 시나리오 탐지 룰 있음 \(CrowdSec Hub\)/);
   assert.match(d.el('engine-chips').innerHTML, /data-term="has:sigma"[^>]*전체 1건\)">\s*<i><\/i>Sigma</, '건수는 검색어로 센 값');
   assert.match(src, /data-term="has:nuclei"[^>]*title="nuclei 점검 템플릿 있음\. [^"]*탐지 룰에는 넣지 않습니다/);
   // 출처가 판단하지 못한 CVE 가 많은 칩 — 출처가 판단한 CVE 수 · 비율 · 미확인 수를 지금 데이터로 세어 설명에

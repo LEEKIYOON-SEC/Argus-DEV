@@ -273,10 +273,13 @@ class TranslateRunTests(unittest.TestCase):
         _add(self.db, "CVE-2026-0102", tier="T0", published="2017-06-01", title="Exploited product flaw lets attackers in")
         _add(self.db, "CVE-2026-0103", tier="T3", published="2016-06-01", title="제품 원격 코드 실행 취약점",
              desc_ko="원격 공격자가 들어올 수 있다.")
+        _add(self.db, "CVE-2026-0104", tier="T1", published="2018-07-01", title="Alerted product flaw lets attackers in")
+        self.db.upsert_cve({"id": "CVE-2026-0104", "last_alert_at": "2026-11-20T00:00:00+09:00"})
         models = self.use(lambda line: ("제품 원격 코드 실행 취약점", "원격 공격자가 들어올 수 있다."))
-        self.assertEqual(self.run_once(), 4)
-        self.assertEqual([t.split()[0] for t in models.titles()], ["Exploited", "Weaponized", "Recent", "Old"],
-                         "T0 → T1 → 최근 공개 → 나머지는 CVE 번호 순서. 우선 처리한 행은 같은 회차에 다시 보내지 않는다")
+        self.assertEqual(self.run_once(), 5)
+        self.assertEqual([t.split()[0] for t in models.titles()], ["Exploited", "Alerted", "Recent", "Weaponized", "Old"],
+                         "T0 → 알림이 나간 T1 → 최근 공개 → 알림 없이 조용히 들어온 예전 T1(2026-12 11차) → 나머지는 CVE 번호 "
+                         "순서. 우선 처리한 행은 같은 회차에 다시 보내지 않는다")
 
     def test_generic_titles_get_only_a_type_after_their_own_product_words(self):
         _add(self.db, "CVE-2026-0200", tier="T0", title="Apple iOS and iPadOS vulnerability",
@@ -408,10 +411,14 @@ class TranslationQueryTests(unittest.TestCase):
         _add(self.db, "CVE-2026-0004", tier="T0", published="2017-01-01", title="CVE-2026-0004")
         _add(self.db, "CVE-2026-0005", tier="T0", published=RECENT, title_ko="제품 원격 코드 실행 취약점")
         _add(self.db, "CVE-2026-0006", tier="T3", published=RECENT)
+        _add(self.db, "CVE-2026-0007", tier="T1", published="2018-01-01")
+        self.db.upsert_cve({"id": "CVE-2026-0007", "last_alert_at": "2026-11-20T00:00:00+09:00"})
         since = (TODAY - datetime.timedelta(days=30)).isoformat()
         rows = self.db.get_translation_priority_candidates(limit=50, since=since, rule=RULE)
-        self.assertEqual([r["id"] for r in rows], ["CVE-2026-0004", "CVE-2026-0003", "CVE-2026-0002", "CVE-2026-0006"],
-                         "T0 → T1 → T2 → T3, 오래된 T2 와 한국어 제목은 없다")
+        self.assertEqual([r["id"] for r in rows],
+                         ["CVE-2026-0004", "CVE-2026-0007", "CVE-2026-0002", "CVE-2026-0006", "CVE-2026-0003"],
+                         "T0 → T1 → T2 → T3, 오래된 T2 와 한국어 제목은 없다 — 알림 없이 조용히 들어온 예전 T1(0003)은 "
+                         "최근 행 뒤(2026-12 11차), 알림이 나간 예전 T1(0007) · T0 은 그대로 앞")
         self.assertEqual(len(self.db.get_translation_priority_candidates(limit=2, since=since, rule=RULE)), 2)
 
     def test_priority_query_skips_only_titles_tried_under_this_rule(self):

@@ -295,15 +295,21 @@ class TursoStore(Store):
             out.append({"id": cve_id, "last_alert_state": state})
         return out
 
+    # 알림을 한 번도 보내지 않고 조용히 들어온 예전 행(seed · 탐지 룰 채우기 · since 전 공개) — 알림이 나갔거나 최근 공개된 행 뒤로.
+    # T0(KEV 등)은 알림이 없었어도 앞에 둔다.
+    _QUIET_LAST = ("CASE WHEN tier != 'T0' AND last_alert_at IS NULL AND coalesce(published, '') < ? "
+                   "THEN 1 ELSE 0 END")
+
     def get_translation_priority_candidates(self, limit: int, since: str, rule: int) -> List[Dict]:
         """먼저 번역할 행 — 보이는 제목에 한글이 없고, 알림 등급(T0 · T1)이거나 since(YYYY-MM-DD) 이후 공개.
         지금 규칙(rule)으로 답을 받았지만 쓸 수 없었던 제목(ko_tried · ko_rule)은 뺀다(translation.tried 와 같다).
-        T0 → T1 → T2 → T3, 같은 등급이면 최근 공개 먼저."""
+        알림이 나갔거나 since 이후 공개된 행 먼저, 그 안에서 T0 → T1 → T2 → T3, 같은 등급이면 최근 공개 먼저 —
+        알림 없이 조용히 들어온 예전 알림 등급 행(2026-12 11차 탐지 룰 채우기)이 최근 행을 밀어내지 않는다."""
         return self._translation_rows(
             f"{self._SHOWN_TITLE} NOT GLOB '*[가-힣]*' "
             "AND (tier IN ('T0', 'T1') OR published >= ?) "
             f"AND NOT {self._TRIED}",
-            (since, int(rule)), limit)
+            (since, int(rule), since), limit, order=f"{self._QUIET_LAST}, {self._PRIORITY_ORDER}")
 
     def get_translation_backfill_candidates(self, limit: int, after: str, rule: int) -> List[Dict]:
         """CVE 번호 순서로 after 다음부터 — 보이는 제목에 한글이 없거나, 보이는 설명에 한글이 없고 로마자가 있는 행만.
@@ -326,12 +332,14 @@ class TursoStore(Store):
             (f"*{translation.GENERIC_SUFFIX}", int(rule)), limit)
 
     def get_missing_report_candidates(self, limit: int = 20) -> List[Dict]:
-        cols = ("id", "cvss_score", "epss_score", "is_kev", "last_alert_state", "updated_at")
+        """분석이 없는 T0 · T1 — T0 먼저, 같은 등급이면 알림이 나간 행 먼저(알림 없이 조용히 들어온 행은 뒤 —
+        main.backfill_reports 가 새 알림 몫을 남긴 만큼만 만든다)."""
+        cols = ("id", "cvss_score", "epss_score", "is_kev", "last_alert_state", "updated_at", "last_alert_at")
         rows = self._query(
             f"SELECT {', '.join(cols)} FROM cves "
             "WHERE last_alert_state IS NOT NULL AND has_analysis = 0 "
             "AND tier IN ('T0', 'T1') "
-            "ORDER BY CASE tier WHEN 'T0' THEN 0 ELSE 1 END, "
+            "ORDER BY CASE tier WHEN 'T0' THEN 0 ELSE 1 END, (last_alert_at IS NULL), "
             "  json_extract(last_alert_state, '$.is_kev_ransomware') DESC, "
             "  is_kev DESC, coalesce(published, '') DESC, cvss_score DESC "
             "LIMIT ?", (limit,))
@@ -344,11 +352,15 @@ class TursoStore(Store):
             "AND tier IN ('T0', 'T1') GROUP BY tier")
         return {t: n for t, n in rows}
 
+    # 사이트에 보이는 행 — SITE_DAYS 안에 갱신됐거나, 공개 룰이 있거나(has_official_rules — nuclei 점검 템플릿 포함), KEV 에 있는
+    # 행(2026-12 11차). 룰 · KEV 행은 창 밖으로 밀려도 보이고, 보존 정책도 지우지 않는다(export_dashboard_data._doomed).
+    # export_rows(전량) · live_ids · get_rule_rows · 분석 다시 만들기가 같은 기준을 쓴다. '+' 는 그 컬럼의 인덱스를 고르지 않게 한다.
+    VISIBLE = "(+updated_at >= ? OR +has_official_rules = 1 OR +is_kev = 1)"
+
     # analysis_rule 은 생성 컬럼(turso_schema.ANALYSIS_RULE_EXPR) — 인덱스(analysis_rule, is_kev DESC, tier) 순서대로 읽고
     # limit 에서 멈춘다. tier 앞의 '+' 는 tier 인덱스를 고르지 않게 한다(그러면 T0 · T1 전부를 읽고 정렬한다).
-    # 사이트에 보이는 행만 — updated_at 이 SITE_DAYS 안(export_rows 와 같은 기준). updated_at 앞의 '+' 도 같은 까닭이다
-    # (updated_at 인덱스로 90일 치를 다 읽고 정렬하지 않게).
-    _REFRESH_WHERE = "analysis_rule < ? AND +tier IN ('T0', 'T1') AND +updated_at >= ?"
+    # 사이트에 보이는 행만(VISIBLE — export_rows 와 같은 기준).
+    _REFRESH_WHERE = f"analysis_rule < ? AND +tier IN ('T0', 'T1') AND {VISIBLE}"
 
     def get_analysis_refresh_candidates(self, limit: int, rule: int, days: int = SITE_DAYS) -> List[Dict]:
         cols = ("id", "cvss_score", "epss_score", "is_kev", "last_alert_state", "updated_at")
@@ -391,8 +403,9 @@ class TursoStore(Store):
         logger.info(f"공개 룰 재확인 대상 {len(out)}건")
         return out
 
+    # updated_at — 사이트 창 밖이던 행인지 본다(rule_refresh.outside_before, 2026-12 11차).
     _RULE_COLS = ("id", "cvss_score", "epss_score", "is_kev",
-                  "has_official_rules", "rules_snapshot", "last_rule_check_at")
+                  "has_official_rules", "rules_snapshot", "last_rule_check_at", "updated_at")
 
     def get_rule_rows(self, cve_ids, days: int = 90) -> Dict[str, Dict]:
         # 대시보드에 나오는 행(live_ids 와 같은 기준)만 — 룰 스냅샷을 색인과 견줘 빠진 룰을 찾는다(rule_refresh).
@@ -404,7 +417,7 @@ class TursoStore(Store):
             marks = ",".join("?" * len(chunk))
             found = self._query(
                 f"SELECT {', '.join(self._RULE_COLS)} FROM cves WHERE id IN ({marks}) "
-                "AND last_alert_state IS NOT NULL AND updated_at >= ?", (*chunk, cutoff))
+                f"AND last_alert_state IS NOT NULL AND {self.VISIBLE}", (*chunk, cutoff))
             for values in found:
                 row = self._row(values, self._RULE_COLS)
                 rows[row["id"]] = row
@@ -504,16 +517,16 @@ class TursoStore(Store):
                     "last_alert_at", "last_alert_state", "rules_snapshot", "updated_at")
 
     def export_rows(self, since: Optional[str], days: int = SITE_DAYS) -> List[Dict]:
-        cutoff = since or _days_ago(days)
+        """since 가 있으면 그 뒤에 바뀐 행(증분), 없으면 사이트에 보이는 행 전부(VISIBLE)."""
+        where, params = ("updated_at >= ?", (since,)) if since else (self.VISIBLE, (_days_ago(days),))
         rows = self._query(
             f"SELECT {', '.join(self._EXPORT_COLS)} FROM cves "
-            "WHERE last_alert_state IS NOT NULL AND updated_at >= ? ORDER BY id",
-            (cutoff,))
+            f"WHERE last_alert_state IS NOT NULL AND {where} ORDER BY id", params)
         return [self._row(r, self._EXPORT_COLS) for r in rows]
 
     def live_ids(self, days: int = SITE_DAYS) -> Set[str]:
         rows = self._query(
-            "SELECT id FROM cves WHERE last_alert_state IS NOT NULL AND updated_at >= ?",
+            f"SELECT id FROM cves WHERE last_alert_state IS NOT NULL AND {self.VISIBLE}",
             (_days_ago(days),))
         return {r[0] for r in rows}
 
@@ -524,12 +537,24 @@ class TursoStore(Store):
         rows = self._query(sql)
         return rows[0][0] if rows else 0
 
-    _RETENTION_COLS = ("id", "is_kev", "cvss_score", "epss_score", "last_alert_state")
+    def row_counts(self) -> Dict[str, int]:
+        """보존 정책의 행 수를 한 번에 — 전체 · 추적 · 지우지 않는 추적 행(공개 룰 · KEV · 알림 등급으로 저장된 것).
+        따로 세면 전체 행을 두 번 읽었다(Turso 는 읽은 행 수로 센다)."""
+        rows = self._query(
+            "SELECT count(*), coalesce(sum(last_alert_state IS NOT NULL), 0), "
+            "coalesce(sum(last_alert_state IS NOT NULL AND (has_official_rules = 1 OR is_kev = 1 "
+            "OR tier IN ('T0', 'T1'))), 0) FROM cves")
+        total, tracked, kept = rows[0] if rows else (0, 0, 0)
+        return {"total": total, "tracked": tracked, "protected": kept}
+
+    _RETENTION_COLS = ("id", "is_kev", "cvss_score", "epss_score", "last_alert_state", "has_official_rules")
 
     def retention_rows(self, before: str, limit: int, *, tracked: bool = False,
                        unalerted: bool = False, oldest_first: bool = False,
                        offset: int = 0) -> List[Dict]:
-        clauses = ["updated_at < ?"]
+        """before 보다 오래된 행 — 공개 룰 · KEV 행은 처음부터 빼고 읽는다(지우지 않는다, 2026-12 11차).
+        갱신 시각 순서로 읽어 updated_at 인덱스로 오래된 행만 훑는다(번호 순서면 표 전체를 훑었다)."""
+        clauses = ["updated_at < ?", "has_official_rules = 0", "is_kev = 0"]
         if tracked:
             clauses.append("last_alert_state IS NOT NULL")
         if unalerted:
@@ -537,7 +562,7 @@ class TursoStore(Store):
         rows = self._query(
             f"SELECT {', '.join(self._RETENTION_COLS)} FROM cves "
             f"WHERE {' AND '.join(clauses)} "
-            f"ORDER BY {'updated_at' if oldest_first else 'id'} LIMIT ? OFFSET ?",
+            "ORDER BY updated_at, id LIMIT ? OFFSET ?",
             (before, max(1, limit), max(0, offset)))
         return [self._row(r, self._RETENTION_COLS) for r in rows]
 

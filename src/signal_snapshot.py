@@ -9,6 +9,7 @@ from typing import Callable, Dict, List, Optional, Set
 import ai_provenance
 import enrichment_sources
 import risk
+import rule_manager
 from logger import logger
 
 @dataclass(frozen=True)
@@ -22,6 +23,15 @@ class Source:
     catch_up: Optional[Callable[[Set[str], object], Set[str]]] = None
     # 상한(cap)에 걸리면 최신 CVE(연도 · 번호가 큰 것)부터 처리한다. 기본은 ID 오름차순.
     newest_first: bool = False
+    # 탐지 룰 출처(2026-12 11차) — 알림 없이 저장하고(silent), 상태에 표시(state_flag)를 켜고, 룰 스냅샷을 함께 남긴다(rules).
+    # 추적하지 않던 CVE 만 맡는다(untracked_only) — 추적 중인 CVE 의 새 룰은 공식 룰 재확인(main.check_for_official_rules)이
+    # 알림 규칙대로 맡는다. 레코드가 아직 없는(공개 전 · 404) CVE 는 '본 것'으로 두지 않고 다음에 다시 본다(retry_absent) —
+    # ET Open 은 공개 전에 번호를 적은 룰을 내기도 해, 공개된 뒤에 처리해야 한다.
+    silent: bool = False
+    state_flag: str = ""
+    rules: bool = False
+    untracked_only: bool = False
+    retry_absent: bool = False
 
 
 _RANSOM_SUFFIX = "#ransomware"
@@ -80,6 +90,13 @@ def _poc_ids() -> Optional[Set[str]]:
     return set(idx) or None
 
 
+def _detection_ids() -> Optional[Set[str]]:
+    # 룰 색인을 받지 못했으면 대조하지 않는다 — 빈 집합으로 저장하면 다음 회차에 전부 '새로 생김'이 된다.
+    if not rule_manager.index_ok():
+        return None
+    return set(rule_manager.detection_ids()) or None
+
+
 POC_CATCH_UP_DAYS = 90
 
 
@@ -130,6 +147,10 @@ SOURCES: Dict[str, Source] = {
         # PoC 는 T2(관찰) 근거라 매시 bulk-lane 이면 충분하다. 레코드가 바뀐 뒤에 PoC 가 생긴 CVE 를 다시 판정한다.
         Source("poc_in_github", "PoC-in-GitHub", False, _poc_ids,
                catch_up=_poc_catch_up, newest_first=True),
+        # 공개 탐지 · 차단 룰이 새로 생긴 CVE — 추적하지 않던 것을 T2(detection_rule)로 알림 없이 저장한다(2026-12 11차).
+        # 처음 기록할 때 이미 색인에 있던 CVE 는 '본 것'으로 둔다 — 한 번 채우기는 정비 작업(backfill_rules.py)이 한다.
+        Source("detection_rules", "공개 탐지 룰", False, _detection_ids, newest_first=True,
+               silent=True, state_flag="has_detection_rules", rules=True, untracked_only=True, retry_absent=True),
     )
 }
 

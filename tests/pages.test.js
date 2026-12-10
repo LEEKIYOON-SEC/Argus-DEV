@@ -244,7 +244,7 @@ test('알림 링크 — 조각이 없거나 그 CVE 가 없으면 예전처럼 �
   assert.match(page.d.el('modal-body').innerHTML, /id="d-threat"/);
   const odd = await open('cve.html?cve=CVE-2026-9999', siteFiles());
   assert.equal(odd.d.run('dataMode'), 'list', '추적 목록에 없는 CVE — 목록을 받아 예전 안내를 보인다');
-  assert.match(odd.d.el('modal-body').innerHTML, /지금 추적 목록\(최근 90일 안에 갱신된 CVE\)에 없는 CVE/);
+  assert.match(odd.d.el('modal-body').innerHTML, /지금 추적 목록\(최근 90일 안에 갱신된 CVE · 공개 룰이나 KEV가 있는 CVE\)에 없는 CVE/);
 });
 
 test('목록용 패키지인데 CI 사전 계산이 안 맞으면 전체 패키지 파일로 바꿔 수명주기를 직접 센다', async () => {

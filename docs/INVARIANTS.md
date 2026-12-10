@@ -80,6 +80,7 @@ v2 벡터는 `PR` 대신 `Au` 를 써서 `is_remote_unauth` 가 거짓이므로 
 | **KEV 새 등재**(`risk.KEV_TRIGGERS` — CISA KEV · VulnCheck KEV 트리거가 이번에 처음 켜진 알림)는 묶지 않고 늘 하나씩 보낸다 — CVE 가 오래됐어도, 다른 출처의 대량 변경과 같은 회차여도. 이미 KEV 로 알린 CVE 에 다른 신호가 새로 붙은 알림은 묶음 규칙(§4)을 따른다 | 실제 악용 확인 알림이 묶음 한 줄로 묻힌다 | test_alert_bundle |
 | 메모리 손상 CWE(122 · 787 · 416 등)는 `WEAPONIZABLE_CWE` 에 넣지 않고, CWE-288(대체 경로 인증 우회)은 넣는다 | 메모리 손상은 패치 화요일 · 브라우저(UI:R) 건으로 T2 만 늘고 KEV 비율이 낮다 | test_signal_snapshot |
 | `WEAPONIZABLE_CWE` 는 **번호가 정확히 같은 것만** 맞춘다(하위 CWE 를 따라가지 않는다). 하위 번호를 넣을 때는 비율과 물량을 따로 잰다 | 물량을 재지 않고 넓히면 T2 가 는다 | — |
+| **공개 탐지 · 차단 룰**(Snort · Suricata · Sigma · YARA · Splunk · CrowdSec — nuclei 점검 템플릿은 아님)이 있으면 **T2(`detection_rule`)** 다 — 알림 등급이 아니다. 상태의 `has_detection_rules`(대조 출처 §3 · 한 번 채우기가 적는다, `pipeline.STATE_FIELDS`)로 켜고, export 는 룰 스냅샷의 엔진으로도 켠다(`export_dashboard_data._verdict_of` — 11차 전에 룰을 받은 행) | 표시가 없으면 룰만 있는 CVE 가 T3 로 버려져 사이트에 나오지 않는다(KISA 공지의 Node.js CVE 4건, 실측 기록 2026-12-10). 알림 등급으로 두면 옛 CVE 수천 건이 즉시 알림이 된다 | test_detection_tier |
 
 ---
 
@@ -99,6 +100,8 @@ v2 벡터는 `PR` 대신 `Au` 를 써서 `is_remote_unauth` 가 거짓이므로 
 | PoC 소스는 상한(`snapshot_cap`)에 걸리면 **최신 CVE 부터** 처리한다(`newest_first`). 다른 소스는 ID 오름차순 그대로 | 오름차순이면 형식이 틀린 옛 ID 부터 집어 최근 CVE 가 몇 시간 늦는다 | test_signal_snapshot |
 | 공개 전에 PoC 가 먼저 올라온 CVE 는 이 대조에서 레코드가 없어(404) '본 것'이 된다 — 공개 때 fast-lane 판정이 **이번 시(時)의 PoC 색인**을 써야 한다(§6) | 묵은 색인으로 판정하면 T3 로 지나간다 | test_signal_snapshot |
 | 대조 결과(`Diff.pending`)는 상한(`snapshot_cap`)을 적용하기 **전**에 새로 생긴 전체 건수다. 묶음 기준(`config.ALERTS` 의 `bundle_over`)을 넘으면 그 회차의 그 출처 알림은 묶는다(§4) | 출처 쪽의 일괄 변경(2026-11-23 Exploit-DB 2,837건 · 11-25 EPSS 상위 1% 경계 이동 941건)이 CVE 마다 알림이 돼 하루 1,021건까지 나갔다. 상한 뒤 건수로 보면 대량 변경이 회차마다 80건으로만 보인다 | test_signal_snapshot · test_alert_bundle |
+| **'공개 탐지 룰' 출처(`detection_rules`, bulk-lane)는 알림 없이(`silent`) 추적하지 않던 CVE 만 판정한다**(`untracked_only`) — 상태에 `has_detection_rules` 를 켜고(`state_flag`, §2) 룰 스냅샷을 함께 저장한다(`rules`). 추적 중인 CVE 는 '본 것'으로만 두고 공식 룰 재확인(§4)이 알림 규칙대로 맡는다. 룰 원문을 다 못 받으면 다음 회차. 묶음 표시(`hold`)는 쓰지 않는다. 처음 기록 때 색인에 있던 CVE 는 모두 '본 것'(`catch_up` 없음) — 그때까지의 것은 한 번 채우기(`backfill_rules.py`, §11)가 맡는다. 색인을 못 받았으면 대조하지 않는다(`_detection_ids` → `None`) | 추적 중인 CVE 까지 맡으면 스냅샷이 먼저 채워져 '공식 룰 발견' 알림이 빠진다. 스냅샷 없이 저장하면 다음 재확인이 '룰이 없던 CVE 에 룰이 생김'으로 알린다 | test_detection_tier |
+| 이 출처는 **레코드 없음(404)을 '본 것'으로 두지 않고** 다음 회차에 다시 본다(`retry_absent`) — 빠른 레인은 룰 색인을 보지 않으므로, 공개 전에 룰이 붙은 CVE(ET Open 이 그런다)는 공개된 뒤 이 출처가 판정해야 한다. 다시 보는 404 도 상한(`snapshot_cap` 80) 안에 최신 번호부터 들어가므로, 영영 공개되지 않는 번호가 80개를 넘으면 새 번호가 밀린다 — 그때는 재시도 상한을 둔다 | 404 를 '본 것'으로 두면 그 CVE 는 공개된 뒤에도 T3 로 지나간다. 2026-12-10 실측: 색인의 탐지 룰 CVE 3,806 중 404 는 19(0.5%, 16년치 누적 — 오타 · 예약만 된 번호), 처음 기록 때 '본 것'이라 다시 보지 않는다 | test_detection_tier |
 
 ---
 
@@ -125,7 +128,9 @@ v2 벡터는 `PR` 대신 `Au` 를 써서 `is_remote_unauth` 가 거짓이므로 
 | **리포트 본문은 `id` 하나만 있어도 만들어져야 한다** — 없는 값은 폴백 | 알림 시점 상태에는 `title_ko` 가 없다 — KeyError 를 except 가 삼켜 알림이 리포트 링크 없이 나갔다 | — |
 | Slack 에 넣는 바깥 글(제목 · 제품 · 룰 본문)은 `notifier.esc` 로 `& < >` 를 바꾸고 `_SECTION_MAX` · `_HEADER_MAX` 로 자른다. 버튼 주소는 `http_url` 을 통과한 것만 쓴다 | Slack 은 한도를 넘거나 주소 꼴이 아닌 값이 하나라도 있으면 메시지 전체를 400 으로 거부한다 | test_notifier |
 | Slack 이 4xx(429 제외)로 거부한 메시지는 **다시 보내지 않는다** | 내용이 잘못된 메시지는 몇 번을 보내도 같다. 재시도 대기만 회차 시간을 쓴다 | test_notifier |
-| **공식 룰 발견 알림**(`main.check_for_official_rules`)은 탐지 룰이 처음 생겼을 때만 보내고, **보낸 뒤에만** 찾은 룰을 저장한다. 전송이 실패하면 '곧 다시 확인'(`_recheck_soon`)으로만 남겨 다음 확인 때 다시 알린다 | 저장한 뒤에 전송이 실패하면 그 CVE 는 재확인 대상에서 빠져 알림이 끝내 나가지 않는다(2026-11-30 전 동작) | test_official_rules |
+| **공식 룰 발견 알림**(`main.check_for_official_rules`)은 탐지 룰이 처음 생겼을 때만 보내고, **보낸 뒤에만** 찾은 룰을 저장한다. 전송이 실패하면 '곧 다시 확인'(`_recheck_soon`)으로만 남겨 다음 확인 때 다시 알린다. 한 회차에 `bundle_over` 를 넘으면 한 통으로 묶는다(`rule_refresh.announce_found` → `notifier.send_official_rule_digest`, 묶음이 나간 뒤에만 저장) | 저장한 뒤에 전송이 실패하면 그 CVE 는 재확인 대상에서 빠져 알림이 끝내 나가지 않는다(2026-11-30 전 동작). 색인을 매일 만들면서 한 회차에 여러 건이 한꺼번에 생긴다 | test_official_rules |
+| **새로 넣은 룰 출처는 처음 본 색인부터 36시간(`rule_refresh.QUIET`) 그 출처의 룰로 알리지 않는다** — 출처 묶음(`rule_license.unit_of` — 엔진, 여러 엔진을 싣는 VulnCheck 는 출처 하나)을 처음 본 색인 시각을 pipeline_state `rule_units_seen` 에 남긴다(`main._quiet_units`). 11차 전부터 있던 8개(`rule_refresh.LEGACY_UNITS`)는 늘 알린다. 공식 룰 발견 · 탐지 룰 갱신 둘 다, 스냅샷은 바꾼다. 기록을 못 읽으면 새 출처 전부 조용히 | 출처를 넣은 날 그 출처의 룰이 수백 CVE 에 한꺼번에 붙는다(VulnCheck 60 · CrowdSec 255 CVE, 그중 처음 탐지 룰이 생기는 CVE 33 · 119 — 실측 기록 2026-12-10) | test_official_rules |
+| **사이트 창 밖이던 행의 첫 룰 비교는 알림 없이 맞춘다**(`rule_refresh.outside_before`) — 기준 시각(11차 뒤 처음 룰을 비교한 때, pipeline_state `rule_window_baseline`, `main._window_cutoff`)에 갱신 시각(`updated_at`)이 창(`SITE_DAYS`) 밖이던 행. 공식 룰 발견 · 탐지 룰 갱신 둘 다. 맞추면 갱신 시각이 바뀌어 그다음부터 알린다. 맞추지 못한 시도(원문을 다 못 받음 · 조회 실패 · 찾은 것 없음)는 갱신 시각을 건드리지 않는다(`refresh_known(touch=False)`). 기존 재확인 대상(룰을 못 찾은 행을 7일마다)은 갱신 시각을 싣지 않아 예전처럼 알린다 — 7일마다 갱신 시각이 바뀌어 늘 창 안이다. 기준을 못 읽으면 지금 창 밖인 행을 조용히. 기준 시각에 창 밖이었고 그 뒤로 한 번도 맞추지 않은 행은 첫 차이를 알리지 않는다(행마다 한 번 — 한 번 채우기가 스냅샷만 남긴 행도 갱신 시각이 그대로라 같다) | 11차 전에는 창 안 행만 비교했다(§6-1 `VISIBLE` 전) — 창 밖에 있던 동안 쌓인 차이(새 판 · 새 룰 · 처음 생긴 탐지 룰)가 반영 직후 묶음 알림이 된다(12-09 기준 창 밖 T0/T1 분석 행만 적어도 2,294). 맞추지 못한 시도가 갱신 시각을 바꾸면 창 안 행으로 읽혀 다음 시도가 쌓인 차이를 알린다 | test_official_rules |
 | 공식 룰 재확인(`get_rule_recheck_candidates`)은 **룰을 하나도 못 찾은 CVE(`has_official_rules = 0`)만** 7일마다 본다 — nuclei 만 있던 CVE 에 탐지 룰이 생기는 것은 색인 비교(§6-2 `rule_refresh`)가 맡는다. nuclei 점검 템플릿만 찾으면 알림 없이 스냅샷만, 아무것도 없으면 확인 시각만, 원문을 다 못 받거나 조회가 실패하면 '곧 다시 확인'. 시간 예산이 끝나면 남은 CVE 에 손대지 않는다. 룰 색인이 없으면 아무것도 적지 않는다 | 색인 없이 돌거나 손대지 않은 CVE 에 시각을 적으면 7일 쿨다운만 태운다 | test_official_rules |
 | Gemini 클라이언트는 **처음 쓸 때 한 번만** 만든다(`main._gemini`, 잠금). `main` 을 들여오기만 해서는 만들지 않는다. 만들다 실패하면 그 묶음은 '기타' 오류로 다음 회차가 다시 보낸다(한도 자리를 쓰지 않는다) | 검사 · 다른 도구가 `main` 을 들여올 때마다 클라이언트가 생긴다 | test_official_rules |
 | **번역이 실패하면**(서버 오류 · 한도 · 시간 초과 · 답 형식 깨짐 · 빈 답 · 답에서 빠짐) **아무 표시도 남기지 않는다.** 모델이 답했는데 쓸 수 없을 때만 `ko_tried`(출처 제목) · `ko_rule`(`translation.TITLE_RULE` 판)을 적는다. `generate_korean_summaries_batch` 는 답한 항목만 돌려준다 | 실패를 원문으로 채워 돌려주면 '모델이 영어로 답했다'와 구별되지 않아, 못 보낸 행에 '시도함'이 붙어 다시는 번역되지 않는다 | test_translation |
@@ -157,7 +162,8 @@ v2 벡터는 `PR` 대신 `Au` 를 써서 `is_remote_unauth` 가 거짓이므로 
 | export 는 쓰기 직전에 **모든 행의 저장된 분석에 지금 정리 규칙**을 건다(`export_dashboard_data.tidy_analyses` → `analysis_check.tidy_stored`, 전량 export 와 증분 export 가 이어받은 행 모두) — 영어 기한 문구 · CISA KEV 아닌 행의 연방 표현 · CVSS 약어 · SSVC 영어 값 · 지난 KEV 기한. 모델을 부르지 않고 글만 고치며 여러 번 걸어도 같다. 시나리오는 줄마다 보고 '**전술** – ' 머리 · '(기법 번호: 이름)' 꼬리 · 원래 있던 문장부호를 지킨다. 침해 점검 항목을 붙이는 것은 새 분석에만 한다(내용 추가라 — 예전 분석 4,329건에 같은 문장이 붙는다) | 다시 만들기 줄 뒤쪽의 예전 분석에 지금 규칙이 몇 달 동안 걸리지 않는다(2026-12-10 운영: 약어 · 연방 · 영어 문구에 걸리는 705건) | test_analysis · test_export_facts |
 | 분석에는 **규칙 판(`rule`, `analysis_check.ANALYSIS_RULE`)과 만들 때 켜져 있던 근거 트리거(`basis`)**를 함께 둔다. 근거 트리거는 KEV · KEV 랜섬웨어 · VulnCheck KEV · SSVC active · Metasploit · nuclei · Exploit-DB 다(EPSS · PoC 는 넣지 않는다). export 는 네 칸만 내보낸다. 지시문 · 검증이 바뀌면 판을 올린다 — 지금 8(10차 2 → 보완 3 → 4 → 5 → 6 → 7 → 8, 결정 기록 2026-12-08 · 12-09 · 12-10 — 판 8 은 보완 6 · 7 을 함께 운영에 반영). 판이 낮은 분석부터 다시 만든다(예전 분석 1 → 2 → 3 → 4 → 5 → 6 → 7) | 어떤 근거로 만든 분석인지 몰라 다시 만들 때를 정할 수 없다 | test_analysis |
 | 저장할 때(`pipeline._save`) 근거 트리거가 `basis` 밖에서 켜져 있으면(예전 분석은 새로 켜진 트리거로 본다) 분석에 **`stale`** 을 단다 — 묶음 알림이든 하나씩 보낸 알림이든 같다. 리포트 보강이 저장하기 직전에 상태를 다시 읽어, 분석하는 사이 근거가 생겼으면 그 분석에도 `stale` 을 단다 | KEV 새 등재 · 무기화가 생겨도 분석은 처음 만든 그대로였다 | test_analysis |
-| 리포트 보강 순서는 **분석 없음(`backfill_reports`) → 근거 바뀜 → 예전 판**(`refresh_reports`, 그 안에서 KEV → T0 → T1). 다시 만들기는 **사이트에 보이는 행만** 한다 — 최근 `store.base.SITE_DAYS`(90)일 안에 다시 저장된 행(`updated_at`, export 와 같은 기준 · 같은 기본값). 다시 만들기는 회차당 `analysis_refresh_per_run`(20)건까지, 두 분석 모델의 하루 한도 남은 회수가 `analysis_refresh_reserve`(300)보다 많을 때 그 차이만큼만 — 새 알림 몫을 먼저 남긴다. bulk-lane 에서만 돈다 | 다시 만들기가 새 알림의 분석 한도를 다 쓴다 · 번역 시간을 뺏는다. T0/T1 행은 보존 규칙이 지우지 않아, 사이트에서 빠진 행(2026-12-09 운영: 적어도 2,294행)도 줄에 남아 다시 만들어도 화면은 그대로다 | test_analysis |
+| 리포트 보강 순서는 **분석 없음(`backfill_reports`) → 근거 바뀜 → 예전 판**(`refresh_reports`, 그 안에서 KEV → T0 → T1). 다시 만들기는 **사이트에 보이는 행만** 한다 — `TursoStore.VISIBLE`(최근 `store.base.SITE_DAYS`(90)일 안에 다시 저장됐거나 공개 룰 · KEV 행, export 와 같은 기준 · 같은 기본값, §6-1). 다시 만들기는 회차당 `analysis_refresh_per_run`(20)건까지, 두 분석 모델의 하루 한도 남은 회수가 `analysis_refresh_reserve`(300)보다 많을 때 그 차이만큼만 — 새 알림 몫을 먼저 남긴다. bulk-lane 에서만 돈다 | 다시 만들기가 새 알림의 분석 한도를 다 쓴다 · 번역 시간을 뺏는다. T0/T1 행은 보존 규칙이 지우지 않아, 사이트에서 빠진 행(2026-12-09 운영: 적어도 2,294행)도 줄에 남아 다시 만들어도 화면은 그대로다 | test_analysis |
+| 리포트 보강(분석 없는 T0 · T1)은 **알림이 한 번도 나가지 않은 T1**(`main._quiet_report` — 시드 · 탐지 룰 채우기로 조용히 들어온 행)을 같은 등급 안에서 뒤에 두고(`get_missing_report_candidates`), 두 분석 모델의 하루 한도 남은 회수가 `analysis_refresh_reserve`(300) 이하이면 그 행에서 멈춘다. T0 은 알림이 없었어도 먼저 만든다 | 옛 nuclei CVE 수천 건이 T1 로 한꺼번에 들어오면 분석 하루 한도를 먼저 써 새 알림의 분석이 밀린다(11차 계획: 사이트에 없는 nuclei CVE 3,612건) | test_detection_tier |
 | 다시 만들지 못한 분석은 실패 횟수(`refresh_failed`)를 적고 **3번이면 줄에서 뺀다**(`turso_schema.REFRESH_TRIES`). 근거 트리거가 새로 켜지면 횟수를 지우고 다시 줄에 선다. 한 회차에 잇달아 3건 실패하면 그 회차는 멈춘다(모델 · 한도 문제로 본다) | 늘 실패하는 행이 줄 맨 앞(근거 바뀜 · KEV)을 막아 다시 만들기가 멈춘다 | test_analysis |
 
 ATT&CK 표는 MITRE ATT&CK Enterprise STIX 에서 `src/update_attack.py` 가 만든다 — 기법(하위 기법 포함)의 공식 영문 이름 · 전술,
@@ -176,12 +182,13 @@ Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 
 |:---|:---|:---|
 | **조회 실패를 '없음'으로 둔갑시키지 않는다** — 실패는 `StoreError` 로 올리고, 빈 결과만 빈 값으로 돌려준다 | 스냅샷이 통째로 덮이거나(알림 폭풍) 재부트스트랩된다(알림 삼킴) — 예전 Supabase 구현이 예외를 삼켜 `set()` · `None` · `0` 을 돌려줬다 | — |
 | 조회 실패로 끊긴 페이징은 **부분 결과를 돌려주지 않고 예외를 올린다** | 백필이 부분 결과를 전량으로 믿고 "손볼 행 없음 → 정상 종료" 하거나 축소된 인덱스를 덮어쓴다 | — |
-| **offset 페이징은 안 바뀌는 `id` 순으로 한다**(`retention_rows` 의 offset 쪽). `updated_at` 순(`oldest_first`)은 offset 없이 한 번만 읽는다. 번역 ②(`get_translation_backfill_candidates`)는 offset 이 아니라 마지막으로 본 CVE 번호 뒤부터(`id > ?`) 꺼낸다 | `updated_at` 순 + offset 은 fast-lane 이 쓰는 동안 행이 페이지 경계를 넘나들어 건너뛰고 중복된다 — 순회가 영영 수렴하지 않는다 | test_store_patch (offset) · test_translation |
+| **offset 페이징은 행이 순서 안에서 자리를 옮기지 않는 정렬로 한다.** `retention_rows` 는 `(updated_at, id)` 순이지만 조건이 `updated_at < before`(지난 기준일)라, 도중에 저장된 행은 자리를 옮기지 않고 대상에서 빠지기만 한다 — `id` 순과 같다(2026-12 11차, `idx_cves_updated_at` 으로 오래된 행만 읽으려고 바꿨다 — `oldest_first` 는 이제 순서를 바꾸지 않는다). 그런 조건 없이 `updated_at` 순 + offset 을 쓰지 않는다. 번역 ②(`get_translation_backfill_candidates`)는 offset 이 아니라 마지막으로 본 CVE 번호 뒤부터(`id > ?`) 꺼낸다 | `updated_at` 순 + offset 은 fast-lane 이 쓰는 동안 행이 페이지 경계를 넘나들어 건너뛰고 중복된다 — 순회가 영영 수렴하지 않는다. `id` 순으로 읽던 보존 조회는 오래된 행이 몇 개 없어도 표 전체를 훑었다(Turso 는 읽은 행 수로 센다) | test_store_patch (offset) · test_translation · test_visibility |
 | 삭제 · 비우기 쿼리에는 **명시적 `LIMIT`** 이 있어야 한다 | SQLite 에는 PostgREST 의 1,000행 캡이 없어 전체 집합이 한 번에 대상이 된다 | — |
 | 보존 정책의 삭제 여부는 SQL 이 아니라 파이썬(`_is_alerting_row`)이 정한다 — 저장 등급과 다시 계산한 등급 중 **더 위험한 쪽**을 쓴다 | `tier` 컬럼만 보면 저장은 T2 인데 다시 계산하면 T0 인 행 — 실제 악용 중인 CVE — 이 지워진다 | test_tier |
 | 보존 정책은 **알림 등급(T0 · T1) 행을 지우지 않는다** | 소급 채운 행은 `last_alert_at` 이 비어 '관찰 만료'로 오인된다. 레코드가 안 바뀌는 옛 KEV 는 90일이면 그대로 사라진다 | test_tier |
+| 보존 정책은 **공개 룰(`has_official_rules`) · KEV 행도 비우거나 지우지 않는다** — `retention_rows` 가 처음부터 빼고 읽고 `_doomed` 가 한 번 더 본다. 상태가 비워진 행도 같다(11차 전에 비워진 룰 행 · 철회된 룰 · KEV 행은 180일 정리에서 지워지지 않고 남는다 — 상태가 없어 화면에는 나가지 않는다) | 룰 · KEV 행은 창 밖이어도 사이트에 나가는데(§6-1) 120일 정리가 상태를 비우면 화면에서 사라진다 | test_visibility |
 | 보존 정책은 기준일보다 오래된 행을 **쪽 단위로 끝까지** 본다(`_retire`, 남기는 행 수만큼 건너뜀) | 남기는 행(악용 중)이 첫 쪽을 다 채우면 뒤의 행이 영영 정리되지 않는다 | test_export_facts |
-| 행수 상한은 **추적 행** 기준이고, 대시보드 구간(90일) 안은 지우지 않는다 | 전체 행 기준이면 상태가 비워진 옛 행이 상한을 먼저 채우고, 오래된 순 삭제가 살아 있는 추적 행(KEV)까지 먹는다 | — |
+| 행수 상한은 **지울 수 있는 추적 행**(추적 행 − 알림 등급 · 공개 룰 · KEV, `row_counts` 의 `protected`) 기준이고, 대시보드 구간(90일) 안은 지우지 않는다. 행 수(전체 · 추적 · 지우지 않는 행)는 한 번에 센다(`row_counts`) | 전체 행 기준이면 상태가 비워진 옛 행이 상한을 먼저 채우고, 오래된 순 삭제가 살아 있는 추적 행(KEV)까지 먹는다. 지우지 않는 행까지 세면 룰 · KEV 행이 늘어난 만큼 다른 관찰 행(T2 · T3)을 더 지운다. 따로 세면 표 전체를 여러 번 읽는다 | test_visibility |
 | 백필(리포트 · 벤더 · CVSS · 레코드 시각 · 번역)은 상태를 통째로 다시 쓰지 않고 **자기가 만든 키만** 바꾼다(`patch_states`, `json_set`) | 읽고 → 오래 걸리는 조회를 하고 → 통째로 쓰면 그 사이 fast-lane 이 저장한 발화 이력 · 등급 · KEV 가 옛 값으로 되돌아가 같은 알림이 다시 나간다 | test_store_patch |
 | 전량 export 요청 표시는 **파일을 다 쓴 뒤에** 지운다(`has_full_export_flag` → `clear_full_export_flag`) | 시작할 때 지우면 export 가 도중에 죽었을 때 백필 결과가 화면에 반영되지 않는다 | test_store_patch · test_export_facts |
 
@@ -196,6 +203,7 @@ Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 
 |:---|:---|:---|
 | **없는 티어를 특정 값으로 단정하지 않는다** — 행의 신호에서 `risk.evaluate` 로 유도한다. 저장값과 유도값이 어긋나면 더 위험한 쪽(저장값은 §2 의 상한을 넘지 않는다) | `or "T2"` 때문에 CISA KEV CVE 가 '관찰'로 표시됐다. 화면이 위험을 낮춰 부른다 | test_tier |
 | export 는 **증분**(`updated_at` 기준, `export_rows`)이다. 전량은 요청 표시(§5)가 있을 때만 | 전량을 매 회차 읽으면 DB 읽기량이 회차마다 전체 행 수만큼 든다(Turso 는 읽은 행 수로 센다, §11) | — |
+| **사이트에 싣는 행은 `TursoStore.VISIBLE`** 이다 — 최근 `SITE_DAYS`(90)일 안에 다시 저장됐거나, 공개 룰이 있거나(`has_official_rules` — nuclei 점검 템플릿 포함), CISA KEV(`is_kev`)인 행(2026-12 11차). 전량 export · `live_ids` · `get_rule_rows`(룰 재확인) · 분석 다시 만들기가 같은 기준을 쓰고, 증분 병합(`merge_exports`)은 창 밖 행 중 `pinned`(공개 룰 · KEV)만 남긴다. 증분 export 는 `updated_at` 기준 그대로다. 기준을 바꾸면 `_EXPORT_SCHEMA` 를 올려 한 번 전량 export 한다(지금 6) | 한 곳만 고치면 증분 병합이 창 밖 룰 행을 지우거나(`live_ids` 에 없다) 다시 넣는다(전량에는 있다). VulnCheck KEV 만 있는 행 · PoC 만 있는 행은 여기 들지 않는다 — 창 밖이면 예전처럼 안 보인다 | test_visibility |
 | **증분 병합은 DB 의 id 집합과 회원 자격을 맞춘다**(`live_ids`). id 목록 조회 실패(`None`)는 '전부 사라짐'이 아니다 | 병합은 `배포본 ∪ 신규`라 DB 에서 사라진 행을 못 지워 '추적 중 CVE'가 오르내린다. 실패를 빈 목록으로 읽으면 대시보드가 통째로 비워진다 | test_export_facts |
 | 저장소에 연결하지 못하면 export 는 **아무 파일도 쓰지 않고 실패로 끝난다** | 빈 `cves.json` · `stats.json` 을 쓰면 배포 단계가 이번 실행 생성분으로 보고 대시보드를 비운다. 쓰지 않으면 직전 배포본을 이어받는다 | — |
 | 증분 export 인데 배포된 `cve-products.json` 을 읽지 못하면 **전량 export 로 바꾼다** | 직전 인덱스 없이 병합하면 이번에 바뀌지 않은 CVE 의 제품이 표에 실린 몇 개로 줄어든 채 굳는다 | — |
@@ -209,13 +217,16 @@ Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 
 
 | 규칙 | 깨지면 | 검사 |
 |:---|:---|:---|
-| **export 는 `rule_manager` 가 내는 룰 종류를 다 싣는다**(`sigma` · `nuclei` · `splunk` · `yara` · `network`) | 일부만 실으면 nuclei 템플릿 · Splunk ESCU 가 대시보드에서만 조용히 사라진다 | — |
-| 탐지 룰은 Sigma · Snort · Suricata · Splunk · YARA 다. nuclei 는 대상에 요청을 보내는 **점검 템플릿**이라 탐지 룰로 세지 않는다(`rule_refresh.DETECTION_KEYS` · 화면 `PUBLIC_DETECTION`) — 함께 싣되 '점검 템플릿'으로 적는다 | 점검 템플릿만 있는 CVE 가 탐지 룰이 있는 것으로 보인다 | test_rule_refresh · context.test |
+| **export 는 `rule_manager` 가 내는 룰 종류를 다 싣는다**(`network` 와 `rule_license.SINGLE_ENGINES` — `sigma` · `nuclei` · `splunk` · `yara` · `crowdsec_appsec` · `crowdsec_scenario`). 화면 · 출처 건수도 같은 목록을 쓴다(`context.js` `SINGLE_RULE_KEYS`) | 일부만 실으면 nuclei 템플릿 · Splunk ESCU 가 대시보드에서만 조용히 사라진다. 화면이 따로 적은 목록은 CrowdSec 룰을 그리지 않았다(11차 작업 중 발견) | test_rule_sources · dashboard.test |
+| 탐지 룰은 Sigma · Snort · Suricata · Splunk · YARA · CrowdSec(AppSec 가상 패치 · 시나리오)다. nuclei 는 대상에 요청을 보내는 **점검 템플릿**이라 탐지 룰로 세지 않는다(`rule_refresh.DETECTION_KEYS` · 화면 `PUBLIC_DETECTION`) — 함께 싣되 '점검 템플릿'으로 적는다 | 점검 템플릿만 있는 CVE 가 탐지 룰이 있는 것으로 보인다 | test_rule_refresh · context.test |
 | **대상에 요청을 보내는 룰은 본문을 싣지 않는다**(`rule_license.LINK_ONLY_ENGINES`) — 저장 단계와 export 단계 양쪽에서 막는다 | nuclei 템플릿은 즉시 실행 가능한 요청 경로를 담는다(Exploit-DB 를 '링크만'으로 정한 것과 같은 선) | test_rule_license |
 | **라이선스를 확인하지 못한 룰도 본문을 싣지 않는다**(`rule_license.terms` 의 `link_only`). 색인 · 스냅샷은 원문을 받지 않고, export 는 이월된 행의 본문까지 뺀다(`normalize_rules`) | 라이선스가 없으면 재배포 허락이 없다. 배포본 `cves.json` 은 누구나 받을 수 있어 화면에서만 숨기면 안 된다 | test_rule_license |
 | **재게시하는 룰에는 원 저자 · 라이선스를 함께 싣는다** — 라이선스(전문 링크) · 저작권 문구 · 작성자 · 룰 원문 링크. 색인에 author 가 없으면 본문에서 뽑는다 | DRL 1.1 · BSD · MIT · Apache-2.0 · GPL 의 표기 의무를 어긴다 | test_rule_license · context.test |
 | **탐지 룰 인덱스를 못 받은 회차는 `has_official_rules` · `rules_snapshot` 을 쓰지 않는다**(`rule_manager.index_ok()`). 룰 재확인도 건너뛴다 | 로더가 실패해도 `{}` 를 돌려주므로 '룰 없음'으로 기록돼 확인해 둔 룰이 지워진다. 재확인은 7일 쿨다운만 태운다 | test_official_rules |
-| **룰 인덱스 생성이 부분 실패하면 실패한 엔진만 직전 배포본에서 이월한다**(`build_rule_index.carry_missing`). 전부 실패하거나 이월할 직전본이 없으면 덮어쓰지 않고 끝낸다 | 엔진 하나만 403 이어도 그 엔진이 빠진 인덱스가 배포돼 해당 CVE 가 '룰 없음'으로 기록된다 | — |
+| **룰 인덱스 생성이 부분 실패하면 실패한 묶음만 직전 배포본에서 이월한다**(`build_rule_index.carry_missing` — 묶음은 `rule_license.unit_of`: 엔진, 여러 엔진을 싣는 VulnCheck 는 출처 하나). 전부 실패하거나 직전 배포본을 받지 못하면 덮어쓰지 않고 끝낸다. 직전본에 없던 출처(새로 넣은 출처의 첫 실패)는 이월할 것이 없어도 나머지로 만든다. 저장소 구성이 바뀌어 하나도 못 읽은 출처는 실패로 본다 | 엔진 하나만 403 이어도 그 엔진이 빠진 인덱스가 배포돼 해당 CVE 가 '룰 없음'으로 기록된다. 엔진으로만 세면 ET Open 은 받고 VulnCheck 만 실패한 날 VulnCheck 의 Snort 룰을 이월하지 못한다. 새 출처의 첫 실패로 색인 전체가 멈추면 다른 출처의 새 룰도 못 들어간다 | test_rule_sources |
+| 룰 색인은 **매일** 다시 만든다(`maintenance.yml` 03:40 UTC — 일요일은 주간 작업 전부, 월~토요일은 룰 색인 · 배포만, 단계마다 `github.event.schedule` 로 가른다). 시험 출처 측정(`rule_trials.py`, §9)은 주간 · 손으로 돌릴 때만 | 주 1회면 새 룰이 최대 일주일 늦게 화면 · 판정에 들어간다 | — |
+| **VulnCheck Initial Access Community** 는 CVE 폴더(`feed/cve-…/`) 바로 아래의 룰 파일만 싣는다(`build_rule_index.collect_vulncheck` — 폴더 안 `logs/` · `target-…/` 의 시험 로그 · 설정은 뺀다). 파일 이름 끝으로 엔진을 정한다 — `.snort.rule(s)` Snort 2.9, `.suricata.rule(s)` **Suricata 7**(VulnCheck 는 Suricata 판을 적지 않는다), `.yara` · `.yar`, `.sigma(.yml · .yaml)`. 네트워크 룰은 줄 끝 '\\' 로 이어 쓴 것까지 룰 하나로, 룰마다 SID 와 그 룰의 줄 범위 링크(`#L1-L12`)로 싣는다(본문은 받은 모양 그대로). CVE 는 폴더 이름과 룰이 스스로 적은 것(`reference:cve` · msg · YARA meta `cve=` · 룰 이름 · Sigma `cve.` 태그)에서만 찾는다. CVE · 엔진마다 20개까지(`_GROUP_CAP`, 다른 출처는 3개)이고 ET Open · Snort Community 와 따로 센다 | 본문 전체에서 찾으면 참고 링크의 저장소 이름 'php-cve-2026-10961x-lab-poc' 를 CVE-2026-10961 로 읽는다. VulnCheck 는 CVE 하나에 시도 · 성공 룰 묶음(flowbits)을 낸다 — 3개로 자르면 6개 CVE 에서 룰이 잘리고(최대 13개, CVE-2026-109618), 같이 세면 먼저 받는 ET Open 이 자리를 채운다. Suricata 7.0.3 으로 읽으면 116개 중 115개가 읽힌다(SID 12900118 하나는 방향이 섞인 키워드로 거부, 실측 기록 2026-12-10) | test_rule_sources |
+| **CrowdSec** 은 허브 색인(`.index.json`, 약 4MB) 하나만 받는다(저장소는 약 330MB). `crowdsecurity/` 이름의 AppSec 룰(`crowdsec_appsec`, 웹 요청을 막는 가상 패치)과 시나리오(`crowdsec_scenario`, 로그에서 공격 행위를 찾아 IP 를 막는다)만 싣는다 — 다른 작성자의 항목은 저작권자가 달라 싣지 않는다. CVE 는 라벨 `classification` 의 `cve.CVE-…` 와 항목 이름에서만, 폐기(deprecated)된 판은 뺀다. 본문은 색인의 base64 를 풀어 싣고(`rule_manager.clip` 상한), 판(`ver`)은 색인이 적은 것을 스냅샷에도 남긴다(`rule_manager._VER_KEPT` — 본문에 판이 없다). 갱신 비교는 설명 · 라벨 · 참고를 뺀 본문으로 한다(`rule_refresh._CROWDSEC_META`) | 본문의 참고 링크에는 다른 CVE 가 적히기도 한다(vpatch-CVE-2023-35078 의 rapid7 글 링크는 CVE-2023-35082). 판을 스냅샷에 남기지 않으면 새 판을 알아보지 못한다 | test_rule_sources |
 | **룰 본문에서 CVE 는 출처가 적는 방식으로 찾는다** — `CVE-YYYY-N` 에 더해 Snort · Suricata `reference:cve,YYYY-N`, Sigma 태그 `cve.YYYY-N`, YARA 룰 이름 `CVE_YYYY_N`(`build_rule_index.cves_in`). 주석 처리된(기본으로 꺼진) 룰은 싣지 않는다 | `CVE-` 문자열만 찾으면 메시지에 CVE 번호가 없는 룰을 통째로 놓친다. 꺼진 룰을 넣으면 제조사가 끈 룰이 실린다 | test_rule_license |
 | **매시 재확인은 대시보드 CVE 의 룰 스냅샷을 지금 색인과 직접 견준다**(`rule_refresh`, `rule_manager.missing`) — 지금 색인으로 다시 찾으면 들어올 룰이 스냅샷에 없거나, **같은 룰의 판이 바뀌었으면**(Snort · Suricata 본문의 rev, Sigma modified · Splunk version 은 색인이 적은 `ver`) 이미 룰이 있어도 다시 본다. 같은 색인으로는 CVE 마다 한 번만(마지막으로 본 시각과 색인의 `generated_at`, 만든 뒤 1시간 안에 본 것은 한 번 더) | 룰이 하나라도 있으면 새 룰이 색인에 들어와도 화면에 나오지 않는다. 목록으로 넘기는 방식은 다 보기 전에 색인을 다시 만들면 남은 CVE 를 잃는다. 판을 보지 않으면 화면에 옛 판이 남는다(2026-12-01 운영 42건) | test_rule_refresh |
 | 재확인 대상은 저장된 스냅샷의 **탐지 룰**로 가른다(`rule_refresh.has_detection` · `found_kind`) — 탐지 룰이 없던 CVE 는 알림 예산(`max_rule_recheck`) 안에서 KEV · CVSS · EPSS 순으로 먼저 보고 '공식 룰 발견'을 보낸다(§4). 이미 있던 CVE 는 `max_rule_refresh` 씩 스냅샷을 바꾸고, 룰이 새 판이 됐거나 새 룰이 붙었으면 **'탐지 룰 갱신'**을 보낸다(아래). DB 의 `has_official_rules` 는 무엇이든(nuclei 포함) 찾았다는 뜻 그대로다 | `has_official_rules` 로 가르면 nuclei 만 있던 CVE 에 Snort 룰이 생겨도 '발견' 알림 없이 바뀐다 | test_rule_refresh |
@@ -250,7 +261,7 @@ Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 
 
 | 규칙 | 깨지면 | 검사 |
 |:---|:---|:---|
-| 번역은 **알림 등급(T0 · T1)이거나 최근 공개(`translation_priority_days`)인 행 중 한국어 제목이 없는 것을 먼저** 하고(`get_translation_priority_candidates`), 그다음 CVE 번호 순서로 돈다. 먼저 한 행은 같은 회차에 다시 보내지 않는다 | 번호 순서로만 돌면 번호가 큰 새 알림이 한 바퀴를 기다린다 | test_translation |
+| 번역은 **알림 등급(T0 · T1)이거나 최근 공개(`translation_priority_days`)인 행 중 한국어 제목이 없는 것을 먼저** 하고(`get_translation_priority_candidates` — 그 안에서도 알림이 나갔거나 최근 공개된 행 먼저, 알림 없이 조용히 들어온 옛 T1(`_QUIET_LAST`, T0 은 앞)은 뒤), 그다음 CVE 번호 순서로 돈다. 먼저 한 행은 같은 회차에 다시 보내지 않는다 | 번호 순서로만 돌면 번호가 큰 새 알림이 한 바퀴를 기다린다. 조용히 들어온 옛 T1 이 앞이면 한 번 채우기 뒤 최근 CVE 번역이 밀린다 | test_translation |
 | 번호 순서 순회는 **저장소가 번역할 행만 꺼낸다**(`get_translation_backfill_candidates` — 보이는 제목에 한글이 없거나 보이는 설명에 한글이 없고 로마자가 있는 행, 지금 규칙으로 쓸 수 없던 제목은 뺌). 정확한 판정(`translation.wants`)은 Python 이 하고, SQL 은 그 판정이 고를 행을 빠짐없이 담는다 | 표 전체(2026-12 약 2만 2천 행)를 200행씩 상태째 읽으면 보낼 행이 없어도 회차마다 시간이 든다 — maintenance 는 한 번에 6번 돈다. SQL 이 판정보다 좁으면 그 행은 영영 번역되지 않는다 | test_translation (2026-12-01 운영 22,661행: 36행 · 빠짐 0) |
 | 번호 순서 순회는 **마지막으로 본 CVE 번호**(pipeline_state `translation_scan_after`) 뒤부터 잇고, 실제로 본 행까지만 전진한다. 그 뒤로 번역할 행이 없으면(빈 응답) 처음으로 되감는다 — 조회 실패는 `StoreError` 라 빈 응답과 섞이지 않는다(§5) | 한도에서 멈춰 놓고 창 크기만큼 밀면 나머지 행은 영영 도달할 수 없다 | test_translation |
 | 처리량은 '회차당 N건' 고정값이 아니라 **남은 API 한도와 시간**으로 정한다(§2-1) | 회차 수를 전제한 고정값은 실제 처리량을 예측하지 못한다 | — |
@@ -281,7 +292,7 @@ Defense Evasion 이 없다 — Stealth(TA0005) · Defense Impairment(TA0112)로 
 
 | 칸 | 검색어 | 세는 것 | 숫자 아래 줄 |
 |:---|:---|:---|:---|
-| 추적 중 CVE | (전체) | `stats.cve.total` — Argus 가 최근 90일 안에 평가 · 갱신한 CVE(`updated_at`, 알림 상태가 있는 행). CVE 공개일 기준이 아니다 | `+N 최근 7일 공개` (`published:7d`) |
+| 추적 중 CVE | (전체) | `stats.cve.total` — Argus 가 최근 90일 안에 평가 · 갱신한 CVE 와, 그보다 오래됐어도 공개 룰(nuclei 점검 템플릿 포함) · CISA KEV 가 있는 CVE(`VISIBLE` §6-1, 알림 상태가 있는 행). CVE 공개일 기준이 아니다 | `+N 최근 7일 공개` (`published:7d`) |
 | 24시간 알림·갱신 | `recent:24h` | export 시각 기준 24시간 안에 Argus 시각(`date` = 알림을 보낸 시각과 CVE 레코드 갱신 시각 중 늦은 것, 둘 다 없으면 공개일)이 든 CVE — export 의 `recent_24h` 와 같은 규칙. Argus 가 행을 다시 저장한 시각(`updated`)은 넣지 않는다 | 그중 `Critical N · KEV N` |
 | CISA KEV | `has:cisa-kev` | CISA KEV 카탈로그 등재(`is_kev`)만 | `+N 최근 7일 등재` (`kev:7d`). 등재일 파일 전이면 '악용 근거 전체 N건' |
 | 무기화 | `has:weaponized` | 무기화된 exploit 코드 = Metasploit 모듈 ∪ Exploit-DB 항목 | 출처별 건수 `MSF N · EDB N` (약칭은 설명에 풀어 쓴다) |
@@ -429,6 +440,8 @@ AI 모델은 Google AI Studio 하나이고 역할마다 2단이다 — 분석 `c
 | SigmaHQ sigma | DRL 1.1 | 룰마다 author · 룰 링크 · 라이선스 이름과 링크 |
 | Emerging Threats Open | **BSD** — 배포 LICENSE 기준 SID 2000000–2799999 (`Copyright (c) 2003-2026, Emerging Threats`). 같은 파일의 SID 1–3464 · 100000000–100000908 은 GPLv2, 2800000–2900000 은 ET Pro | 저작권 표기 · 조건 · 면책 문구 보존 — 전문을 데이터 출처 화면 '약관 원문'에 싣는다. **색인은 BSD 범위 SID 만 싣는다**(`rule_license.et_open_sid_ok`). 2026-09 실측: snort-2.9.0 · suricata-5.0 · suricata-7.0 의 활성 룰은 모두 BSD 범위 |
 | Snort Community Rules | **GPLv2** (`community.rules` 머리말 · 묶음의 LICENSE. © 2001-2026 Sourcefire, Inc. 및 각 작성자. VRT 라이선스 §2.3 은 Community Rules 가 대상이 아니라고 적는다) | 저작권 표기 · GPLv2 링크 |
+| VulnCheck Initial Access Community | **Apache-2.0** (저장소 LICENSE, `Copyright 2026 VulnCheck Inc.`, NOTICE 파일 없음 — 2026-12-10 확인) | 라이선스 링크 · 저작권 줄 · 룰 링크. VulnCheck 블로그 글에 실린 룰은 사이트 이용 조건이 허락 없는 재게시를 막아 싣지 않는다 — 이 저장소에 올라온 룰만 |
+| CrowdSec Hub | **MIT** (저장소 LICENSE, `Copyright (c) 2025 CrowdSecurity` — 2026-12-10 확인) | 저작권 · 허가 고지 — 라이선스 전문 링크 · 저작권 줄 · 룰 링크. `crowdsecurity/` 이 만든 항목만 싣는다(다른 작성자의 항목은 저작권자가 다르다) |
 | nomi-sec/PoC-in-GitHub | **CC0 1.0** (LICENSE 확인) | 없음 — 다만 **URL 만 인용하고 PoC 원문은 게시하지 않는다** |
 | Exploit-DB | 링크만 사용 | 원문 미게시 |
 | NVD (NIST) | U.S. Government Work · NVD API Terms of Use | **"This product uses the NVD API but is not endorsed or certified by the NVD." 필수** (API 약관 Attribution 문구 그대로) |
@@ -436,7 +449,13 @@ AI 모델은 Google AI Studio 하나이고 역할마다 2단이다 — 분석 `c
 | VulnCheck KEV | 무료 · 커뮤니티 이용 조건 | **눈에 띄는 출처 표기 필수** — 데이터를 'VulnCheck KEV'로 표시하고(상세 근거 행), 하단에 "This product uses VulnCheck KEV." |
 | Anthropic CVD 레저 | 명시 없음 | 사실만 인용, 데이터셋 재배포 금지 |
 | endoflife.date (API v1) | MIT (`Copyright 2020 endoflife.date contributors`) | 저작권·허가 고지 보존 — `data/lifecycle.json` · `data/lifecycle_catalog.json` 의 `license.notice`+`license.text` 가 upstream LICENSE 원문 그대로. **제품 설명(Wikipedia CC BY-SA 3.0 유래)·아이콘(CC-BY-SA-4.0)은 싣지 않는다** |
-| ~~Elastic detection-rules~~ | Elastic License 2.0 | **거부** — source-available, 서비스 제한 |
+| ~~Elastic detection-rules~~ | Elastic License 2.0 | **거부** — source-available, 서비스 제한. 11차부터 건수만 잰다(아래 시험 출처) — 켜더라도 본문 없이 링크만 |
+
+**시험 출처(측정만, 2026-12 11차)** — Microsoft Sentinel(MIT) · Google SecOps(`chronicle/detection-rules`, Apache-2.0) · Elastic(Elastic
+License 2.0)은 색인에 넣지 않는다. `src/rule_trials.py` 가 주간 · 손으로 돌릴 때 필요한 폴더만 받아(부분 clone) 건수만 잰다 —
+`docs/data/rule-trials.json` 에 출처마다 파일 수 · CVE 가 적힌 파일 수 · CVE 수 · 색인에 없는 CVE 수 · 탐지 룰이 없던 CVE 수와 그 번호(1,000개까지) ·
+표본 20개(CVE · 파일 경로 · 원 저장소 링크)를 싣는다. 룰 본문은 싣지 않는다. 한 출처가 실패해도 나머지는 잰다. 켜기 전에 CVE 가 잘못 붙은
+경우를 사람이 확인하고(이 세 곳은 CVE 가 파일 이름이 아니라 룰의 이름 · 설명 · 태그에만 있다), 켜는 것은 따로 반영한다.
 
 탐지 룰의 라이선스 표기는 `src/rule_license.py` 한 곳에서 정한다 — 색인(`build_rule_index`) ·
 스냅샷(`rule_manager`) · export(`_credited` · `normalize_rules`)가 모두 이것을 쓴다. 화면은
@@ -488,8 +507,9 @@ KEV · SSVC · EPSS · 무기화 여부 · 찾은 공개 탐지 룰 이름, §4-
 
 | 호스트 | 무엇 | 비용 |
 |:---|:---|:---|
-| `raw.githubusercontent.com` | cvelistV5 · Metasploit · nuclei · PoC-in-GitHub · 룰 원문 | 무료 |
-| `api.github.com` | SigmaHQ·Splunk tarball, 주간 리포트 | **인증 시 5,000회/시 · 무토큰 60회/시** |
+| `raw.githubusercontent.com` | cvelistV5 · Metasploit · nuclei · PoC-in-GitHub · 룰 원문 · CrowdSec 허브 색인 | 무료 |
+| `api.github.com` | SigmaHQ · Splunk · VulnCheck Initial Access Community tarball, 주간 리포트 | **인증 시 5,000회/시 · 무토큰 60회/시** |
+| `github.com` | 시험 출처 측정의 부분 clone(`git clone --filter=blob:none --sparse`, 주 1회 · 손으로 돌릴 때) | 무료 |
 | `services.nvd.nist.gov` | CVSS·CPE 백필 | 무료 (**키 없으면 8.0초/요청**, 키 0.7초) |
 | `www.cisa.gov` | KEV 피드 | 무료 |
 | `epss.empiricalsecurity.com` | EPSS 전량 CSV.gz (FIRST.org 배포 호스트) | 무료 |
@@ -524,7 +544,8 @@ VulnCheck 커뮤니티 티어는 `/v3/backup/`이다. `/v3/index/`는 상위 티
 
 - `[WARNING] CVE-…: 레코드 없음 (404)` — Exploit-DB 등이 참조하는 CVE ID 가 아직 cvelistV5 에 공개되지 않은 경우다(예약만 된 상태).
   저장하지 않으므로 다음 회차에 다시 잡고, 공개되면 그때 처리된다. 다만 이 건수가 수백으로 늘면 `snapshot_cap` 을 잠식하므로 그때는
-  재시도 상한을 둬야 한다.
+  재시도 상한을 둬야 한다. '공개 탐지 룰' 출처는 404 를 '본 것'으로 두지 않으므로(§3) 공개되지 않은 번호마다 bulk-lane 회차마다 이 줄이
+  다시 뜬다(2026-12-10 색인 기준 탐지 룰 CVE 의 0.5%).
 - `[WARNING] 일괄 번역 transient 오류(gemma-4-31b-it 1/3): 503 UNAVAILABLE` — Google 쪽 과부하다. `transient` 는 `_TR_STAGE_ADVANCE` 에
   있어 몇 번 다시 시도한 뒤 폴백 모델로 넘어가고, 그것도 실패하면 그 묶음은 표시 없이 다음 회차가 다시 보낸다(§4). 파이프라인은 계속 돈다.
 
@@ -571,7 +592,7 @@ TZ=UTC node --test tests/*.test.js
 | 파일 | 확인하는 것 |
 |:---|:---|
 | `tests/lifecycle.test.js` | `lifecycle.js` — 상태 계산(Python 과 같은 표) · 버전 → 사이클 · CPE/PURL/이름/규칙 매칭 · 검색어 값 |
-| `tests/context.test.js` | `context.js` — 신호 10종의 yes/no/unknown 경계 · 상관의 `!` · 근거 행렬 · 탐지 룰 라이선스 표기(출처 기준 · 옛 표기 바로잡기 · 라이선스 없는 YARA 는 링크만) · 같은 엔진의 룰도 온 곳이 다르면 근거 행을 나눔 · 룰 원문 링크(색인 url · ET Open 분류 파일 + SID 위치 · Snort Community 룰 문서 · 모르는 분류와 http(s) 가 아닌 주소는 링크 없음 · 근거 행도 같은 링크) · 집계 · 품질 점검 · CI 사전 계산이 브라우저 계산과 같은지(지문 · 직렬화 왕복) · 탐지 룰은 Sigma · Snort · Suricata · Splunk · YARA 만(nuclei 점검 템플릿 제외, 어떤 룰인지 없으면 미확인 · 사유) · 엔진 계열(`RULE_FAMILIES` 순서 · 판은 하나로) · 예전 키 `patched` · `rules` 없음 |
+| `tests/context.test.js` | `context.js` — 신호 10종의 yes/no/unknown 경계 · 상관의 `!` · 근거 행렬 · 탐지 룰 라이선스 표기(출처 기준 · 옛 표기 바로잡기 · 라이선스 없는 YARA 는 링크만) · 같은 엔진의 룰도 온 곳이 다르면 근거 행을 나눔 · 룰 원문 링크(색인 url · ET Open 분류 파일 + SID 위치 · Snort Community 룰 문서 · 모르는 분류와 http(s) 가 아닌 주소는 링크 없음 · 근거 행도 같은 링크) · 집계 · 품질 점검 · CI 사전 계산이 브라우저 계산과 같은지(지문 · 직렬화 왕복) · 탐지 룰은 Sigma · Snort · Suricata · Splunk · YARA · CrowdSec 만(nuclei 점검 템플릿 제외, 어떤 룰인지 없으면 미확인 · 사유) · 엔진 계열(`RULE_FAMILIES` 순서 · 판은 하나로 · CrowdSec AppSec · 시나리오는 한 계열) · 예전 키 `patched` · `rules` 없음 |
 | `tests/evidence.test.js` | `build_context.js` 의 원 출처 날짜 — CSV 파싱 · 파이프라인과 같은 CVE 매칭 · 캐시 없음/일부 · 출처 불일치 · 출처별 집계 · 동시 발생 · 일별 심각도 · 최근 공개가 직접 센 값과 같은지 |
 | `tests/entities.test.js` | `entities.js` · `viewmodel.js` — 있음이면 근거가 이어지고(근거 id 가 엔티티에 있음) 있음이 아니면 근거가 없으며 모름은 사유가 있다 · 증거마다 출처 엔티티 · 유형 · 연결 방법 · 원 출처 날짜는 `cve-evidence.json` 에서만 · 제목/설명의 출처 · AI 글이 사실 엔티티에 없음 · 버전 범위 · KPI/행렬/상관 = 집계 · 출처 표는 외부 출처만 한 번씩(건수는 모르면 null) · 이용 조건 설명(CVE · CWE · ATT&CK 저작권 표기 · 약관 문구 …) · 예약 주기(CWE · ATT&CK 수동) |
 | `tests/pages.test.js` | 화면용 파일(5차) — 목록 파일(상세 전용 필드 없음 · 룰은 온 곳만) · 목록용 패키지(이름 · 지문이 전체와 같음 · 고친 버전 CVE) · 상세 조각(CVE 마다 조각 하나 · 전체 행 · 패키지 · 원문 · 출처 날짜) · 쓰는 순서와 실패 때 목록 파일 지우기 · 받는 방식 셋(목록 · 전체 · 알림 링크)이 전체 파일로 그린 것과 같음(신호 · 검색 · 조건 칩 · 출처 건수 · 상세 본문) · 받는 파일(목록은 cves.json · 원문 파일을 받지 않음, 알림 링크는 조각 하나와 작은 파일만) · 조각을 기다리는 동안 · 못 받았을 때 · 알림 링크에서 다른 화면 · 검색 · 다른 CVE 로 갈 때 목록을 받음 · 조각이 없으면 예전처럼 · 지문이 안 맞으면 전체 패키지 · JSON 내보내기는 목록 칸만 |
@@ -596,7 +617,11 @@ TZ=UTC node --test tests/*.test.js
 | `tests/test_store_patch.py` | `TursoStore.patch_states`(메모리 SQLite 로 같은 SQL) — 고친 키만 바뀌고 그 사이의 변경이 남음 · `affected` 를 고치면 벤더 표시 갱신 · 상태 없는 행 · 없는 ID 는 만들지 않음 · 키 이름 검증 · 전량 export 표시 읽기/지우기 · 보존 조회의 offset |
 | `tests/test_translation.py` | 번역 — 실제 `main.translate_tracked` · 메모리 SQLite 의 실제 쿼리 · 가짜 모델로: 서버 오류 · 시간 초과 · 답에서 빠진 항목은 표시 없이 다음 회차에 다시 보냄 · 영어 답은 '시도함'을 적고 같은 규칙이면 다시 안 보냄 · 판 없는 옛 '시도함'은 다시 봄 · CVE 번호뿐인 제목은 설명 · CWE 로(지시문에 '(none)' · 제품 · CWE 이름) · CVE 번호 답은 제목이 아님 · 알림 등급 → 최근 공개 → 번호 순서, 먼저 한 행은 다시 안 보냄 · 유형 없는 제목만 다시 만들고 답에도 유형이 없으면 안 씀 · 유형 있는 '…취약점'은 표시만 · 다시 만들기는 남은 한도 안에서 회차 상한까지 등급 순. 쿼리(우선 대상 · 제외 · 순서 · 꺼내는 키) · 판정(제목 필요 · 유형 없는 제목 · 영어 유형 표현과 제품 이름 가르기 · CWE 이름 · 표가 없으면 번호 · 영향 제품 · 답 → 저장 키) · 지시문 · 번역은 분석 모델을 쓰지 않음 · 깨진 묶음 답(잘림 · 한 항목 깨짐 · 객체만 · 쉼표 빠짐 · 0부터 센 번호 · 감싼 객체 · 번호 없이 하나 빠지면 버림 · 읽을 것이 없으면 (None, 'parse')) · 깨진 답이면 읽은 항목만 쓰고 한 건씩 다시 보내지 않으며 못 읽은 항목은 표시 없이 다음 회차에 한 묶음으로 · 9차: 번호 순서 순회는 번역할 행만 꺼내고(제목 원문 · 설명 원문, 지금 규칙으로 쓸 수 없던 제목은 뺌) 마지막 CVE 번호 뒤부터 이으며 끝에 닿으면 처음으로 · 유형 없는 제목은 유형만 물어 지금 제품 이름 뒤에 붙임(영향 제품 칸의 다른 이름 · 부품 이름을 붙인 답도 다듬음 · 'SQL' 같은 낱말 하나로는 안 뗌 · '보안' 같은 답은 안 씀) · 유형 질문과 번역은 다른 요청 · 설명이 영어면 유형과 함께 설명도 · 제품 이름 떼기(끝의 '의' · '보안' · '다수') · 유형 답 읽기(type_ko · title_ko 로 답해도) · maintenance 번역은 진척이 없으면 멈춤 · 빈 답은 '빈 답'으로 따로 세고 끝난 이유 · 입력 차단 · 안전 차단 · 조각 · 토큰 수를 경고에 남김(실제 SDK 응답으로도) · 표시 없이 다음 회차에 다시 · 다음 모델로 안 넘김 · 글자가 있는데 못 읽으면 그대로 '답 형식 깨짐' · 번역 요청은 생각 끄기(minimal) · 모델이 거절하면(400 · thinking) 설정 없이 다시, 다음 요청부터는 처음부터 없이 · 상관없는 400 은 설정을 끄지 않음 · AI 분석 요청에는 생각 설정이 없음 |
 | `tests/test_restore_titles.py` | 제목 되돌리기(`restore_titles.py`) — 예전 제목 다시 만들기가 제품 이름까지 바꾼 제목만 되돌림(소문자 이름 · 'and' · 다른 제품 · 벤더를 붙인 것도) · 제품 이름 그대로 유형만 붙은 제목 · 아직 예전 제목 · 없는 행은 둠 · dry-run 은 쓰지 않음 · 되돌릴 때 제목 키만 바꾸고 ko_rule 0 · ko_tried '' · 전량 export 요청 · 되돌린 행은 제목 다시 만들기가 다시 꺼냄 · 두 번 돌려도 같음 · `data/title_restore.json` 2,894건이 모두 유형 없는 제목 |
-| `tests/test_official_rules.py` | 실제 `main.check_for_official_rules` · 가짜 DB · Slack · 룰 색인 — 색인이 없으면 아무것도 적지 않음 · 탐지 룰이 새로 생기면 알림 1건(제목 · 대시보드 링크)과 스냅샷 · 다음 회차는 다시 알리지 않음 · 제목이 없으면 CVE 번호 · nuclei 만이면 알림 없이 스냅샷 · nuclei 만 있던 CVE 에 탐지 룰이 생기면 알림 · 아무것도 없으면 확인 시각만 · 원문을 다 못 받거나 조회 오류면 '곧 다시 확인'(6일 전)이고 다음 CVE 계속 · 시간 예산이 끝나면 남은 CVE 에 손대지 않음 · 이미 탐지 룰이 있던 CVE 는 갱신 알림을 처음 켠 색인이면 알림 없이 스냅샷만, 그 뒤 색인이면 '탐지 룰 갱신'(제목 · 상세 링크) 뒤 저장 · 다음 회차는 다시 알리지 않음 · 갱신 알림이 실패하면 옛 스냅샷을 지키고 다음 확인 때 다시 · `_rule_updates_on`(처음엔 색인 시각을 기록하고 조용히 · 그 뒤 색인부터 켬 · 시각 없는 옛 색인은 기록하지 않음) · **Slack 전송이 실패하면 룰을 저장하지 않고 다음 회차가 다시 알림**(만든 지 6일이 넘은 색인이면 다음 색인 때). Gemini 클라이언트 — `main` 을 들여와도 만들지 않음(다른 프로세스로 확인) · 여러 스레드가 처음 써도 하나 · 만들다 실패하면 '기타' 오류이고 한도 자리를 쓰지 않음 |
+| `tests/test_official_rules.py` | 실제 `main.check_for_official_rules` · 가짜 DB · Slack · 룰 색인 — 색인이 없으면 아무것도 적지 않음 · 탐지 룰이 새로 생기면 알림 1건(제목 · 대시보드 링크)과 스냅샷 · 다음 회차는 다시 알리지 않음 · 제목이 없으면 CVE 번호 · nuclei 만이면 알림 없이 스냅샷 · nuclei 만 있던 CVE 에 탐지 룰이 생기면 알림 · 아무것도 없으면 확인 시각만 · 원문을 다 못 받거나 조회 오류면 '곧 다시 확인'(6일 전)이고 다음 CVE 계속 · 시간 예산이 끝나면 남은 CVE 에 손대지 않음 · 이미 탐지 룰이 있던 CVE 는 갱신 알림을 처음 켠 색인이면 알림 없이 스냅샷만, 그 뒤 색인이면 '탐지 룰 갱신'(제목 · 상세 링크) 뒤 저장 · 다음 회차는 다시 알리지 않음 · 갱신 알림이 실패하면 옛 스냅샷을 지키고 다음 확인 때 다시 · `_rule_updates_on`(처음엔 색인 시각을 기록하고 조용히 · 그 뒤 색인부터 켬 · 시각 없는 옛 색인은 기록하지 않음) · **Slack 전송이 실패하면 룰을 저장하지 않고 다음 회차가 다시 알림**(만든 지 6일이 넘은 색인이면 다음 색인 때) · 새로 넣은 출처(VulnCheck · CrowdSec)의 룰만 찾으면 36시간 알림 없이 스냅샷(처음 본 색인 시각을 남김 · 옛 출처 룰과 함께면 알림 · 지나면 알림 · 갱신 알림도 새 출처 룰은 건너뛰고 스냅샷은 바꿈) · 한 회차 10건 넘는 '공식 룰 발견'은 한 통(10건까지는 하나씩 · 묶음이 실패하면 저장하지 않고 '곧 다시 확인') · 사이트 창 밖이던 행(기준 시각 − 90일보다 오래된 갱신 시각)의 첫 비교는 알림 없이 맞추고 그 뒤로는 알림 · 맞추지 못한 시도는 갱신 시각을 그대로 둬 다음 시도도 조용히 · 기준 뒤에 창 밖으로 나간 행 · 기존 재확인 대상은 예전처럼 알림 · 기준을 못 읽으면 지금 창 밖인 행을 조용히 · 시간대를 따져 견줌. Gemini 클라이언트 — `main` 을 들여와도 만들지 않음(다른 프로세스로 확인) · 여러 스레드가 처음 써도 하나 · 만들다 실패하면 '기타' 오류이고 한도 자리를 쓰지 않음 |
+| `tests/test_rule_sources.py` | 11차 룰 출처 — 라이선스(VulnCheck 는 Snort Community · YARA Forge 로 읽지 않음 · CrowdSec MIT · 묶음 `unit_of`) · 이어 쓴 네트워크 룰 나누기(룰마다 줄 범위 · 주석 · 한 줄 룰) · CVE 는 폴더와 룰이 적은 칸에서만(참고 링크의 저장소 이름은 아님) · VulnCheck 수집(CVE 폴더 바로 아래 파일만 · 엔진별 · 묶음 전체를 싣고 ET Open 에 밀리지 않음 · 받지 못하거나 구성이 바뀌면 이월) · CrowdSec 수집(AppSec · 시나리오 · crowdsecurity 만 · 폐기 판 · 실패 · 긴 본문 자르기) · 색인 만들기(VulnCheck 만 실패하면 ET Open 은 새로 · VulnCheck 는 이월 · 새 출처의 첫 실패는 막지 않음 · 직전 색인이 없으면 쓰지 않음) · 스냅샷(CrowdSec 은 판과 함께 하나씩 · 새 판은 다시 봄 · VulnCheck 네트워크 룰은 ET Open 옆에) · 갱신 알림(VulnCheck 두 판은 한 줄 · CrowdSec 판 갱신 · 탐지 룰 키) · 분석 지시문 룰 요약(출처 · 순서) · 시험 출처(색인과 견준 건수 · 한 출처 실패 · 부분 clone 이 룰 파일만 받음) |
+| `tests/test_detection_tier.py` | T2 `detection_rule`(알림 없는 T2 · export 는 룰 스냅샷으로도 · 상태 키 저장) · '공개 탐지 룰' 대조(추적하지 않던 CVE 는 룰 스냅샷과 함께 조용히 저장 · 추적 중인 CVE 는 '본 것'만 · 404 · 원문 부족은 다음 회차 · bulk-lane 전용 · 색인이 없으면 대조 안 함) · `process` 가 받은 룰을 저장 · 리포트 보강 순서(같은 등급 안에서 알림 나간 행 먼저) · 새 알림 몫만 남으면 조용히 들어온 행에서 멈춤 |
+| `tests/test_backfill_rules.py` | 한 번 채우기(`backfill_rules.py`) — 나누기(추적하지 않던 CVE · 창 밖에 탐지 룰 스냅샷이 없는 추적 행 · KEV 는 뺌) · 최신 번호부터 · 스냅샷만 바꿀 때 갱신 시각은 그대로 · dry-run · 원문 부족 · 추적하지 않던 CVE 는 알림 없이 룰과 함께 저장 · dry-run 은 등급만 셈 · 색인이 없으면 멈춤 · 저장했으면 전량 export 요청 |
+| `tests/test_visibility.py` | 사이트 노출 · 보존(메모리 SQLite 의 실제 쿼리) — 전량 export · `live_ids` · 룰 행 조회에 창 밖 룰 · KEV 행이 듦 · 증분은 갱신 시각 그대로 · 분석 다시 만들기 대상 · 보존 조회가 룰 · KEV 행을 읽지 않음 · 행 수를 한 번에 셈 · 보존 정책이 룰 · KEV 행을 지키고 상한은 지울 수 있는 행만 셈 · 병합이 창 밖 룰 · KEV 행을 남김 · 스키마를 올리면 한 번 전량 export |
 | `tests/browser.test.js` | 실제 브라우저로 393 · 360 · 320px — 화면 넷(대시보드 · 목록 · 수명주기 · 출처)과 상세가 가로로 넘치지 않음(문서 폭 · 보이는 요소 · 블록 안의 글, 접힌 칸 · 메뉴 · 팝업 · 설명 버튼을 하나씩 열어서도) · 상세가 열림(알림 링크 = 조각 하나 · 목록에서 누르기 · 화면용 파일이 없을 때 전체 파일) · 받는 방식(`dataMode`) · 스크립트 오류 · 콘솔 오류 · 예상 밖 요청 실패 없음. 누르면 하는 일(`data-action`)은 1280px 에서 실제로 눌러 그 자리에서 바뀌는지 본다 — 쪽 넘김 · 내보내기 4종(파일 이름까지) · 조건 칩 · 목록 행 · 탐지 룰 '자세히' · 룰 본문 · 복사 · 데이터 출처 링크 2곳 · 상세 닫기 · 영향 제품 순위 · 수명주기 '더 보기'(쪽 넘김을 보려고 이 검사에서만 행 60개를 더 넣는다). 모든 화면이 CSP 아래에서 돈다 — 위반이 콘솔에 하나라도 남으면 실패, 페이지 안 스크립트를 넣으면 막히는지(CSP 가 실제로 걸렸는지), index.html 이 대시보드로 넘어가는지도 본다. 화면 준비 판정은 함수로 넘긴다(문자열 판정은 CSP 의 eval 금지에 걸린다). 데이터는 fixture 에 운영 데이터의 가장 긴 값(제목 57자 · 설명 81자 경로 · 50자 패키지 이름 · 패키지 40개 · 영향 제품 30개 · 알림 근거 7개)을 가진 CVE 한 건을 더한 것(`tests/helpers/site_files.js`, 다른 검사의 기준값은 그대로) |
 
 이 저장소의 `update-lifecycle.yml` 이 갱신 전에 같은 명령을 돌리고, 실패하면 데이터를 쓰지 않는다. 운영 워크플로에는 이 단계가
@@ -660,7 +685,7 @@ node src/build_context.js --today 2026-09-27   # 기준일 고정 (--data-dir ·
 `analysis_rule`(10차, §4-1)은 AI 분석의 규칙 판이다 — 분석 없음 NULL · 근거가 바뀐 분석 0 · 판을 적지 않은 예전 분석 1 ·
 그 밖은 적힌 판, 다시 만들기에 3번 실패한 분석은 NULL(`turso_schema.ANALYSIS_RULE_EXPR`). 인덱스
 `idx_cves_analysis_rule (analysis_rule, is_kev DESC, tier)` 순서대로 읽고 멈춘다(`+tier` 로 tier 인덱스를 고르지 않게 한다).
-사이트에 보이는 행만 고르는 `+updated_at >= …` 도 '+' 로 `idx_cves_updated_at` 을 고르지 않게 한다(90일 치를 다 읽고 정렬하지 않게).
+사이트에 보이는 행만 고르는 `VISIBLE`(`+updated_at >= … OR +has_official_rules = 1 OR +is_kev = 1`, §6-1)도 '+' 로 다른 인덱스를 고르지 않게 한다(90일 치를 다 읽고 정렬하지 않게).
 그 전에 만든 표에는 이 컬럼이 없어 **연결할 때 `ALTER TABLE … ADD COLUMN … VIRTUAL` 로 한 번 붙인다**(`PRAGMA table_xinfo` 로
 있는지 본다). 붙이지 못하면 경고만 남기고 파이프라인은 돈다 — 다시 만들기만 쉰다. 식을 바꾸면 운영 DB 의 컬럼 · 인덱스를
 지우고 다시 붙여야 한다(생성 컬럼의 식은 ALTER 로 고칠 수 없다).
@@ -678,6 +703,14 @@ Argus Maintenance 에서 `package-index`·`rule-index`를 한 번씩 수동 실�
 돌리면 이어서 처리한다 — 다 채우면 대상이 0 이 되어 더 돌릴 일이 없다.
 NVD 조회가 붙어 있으므로 **`NVD_API_KEY` 를 먼저 넣는 게 좋다**(무료, NIST 발급).
 키가 없으면 건당 수 초라 한 회차에 다 못 끝낼 수 있다(실측 기록 2026-09-01).
+
+**탐지 룰 한 번 채우기(11차)**: `rule-index` 를 한 번 돌려 새 색인이 배포된 뒤, `backfill-rules` 를 `dry_run` 체크한 채 돌려
+대상 수(추적하지 않던 CVE · 창 밖에 스냅샷이 없는 추적 행)와 등급을 로그로 보고, 체크를 풀고 다시 돌린다. 추적하지 않던 CVE 는
+레코드를 받아 알림 없이 저장하고(발화 이력은 남긴다), 추적 행은 룰 스냅샷만 바꾼다(갱신 시각은 그대로). Slack 알림 · AI 분석은
+만들지 않는다(리포트 보강이 새 알림 몫을 남기고 만든다, §4-1). 한 회차 `BACKFILL_RULES_BUDGET_S`(2,700초) 안에서 하고, 남으면 다시 돌리면
+이어서 한다 — 채운 행은 다시 걸리지 않는다. 저장했으면 다음 bulk-lane 이 전량 export 한다. bulk-lane 과 같은 동시 실행 묶음
+(`argus-pipeline`)이라 bulk-lane 과는 겹쳐 돌지 않는다(fast-lane 은 묶음이 `argus-fast` 로 따로라 함께 돈다 — 같은 CVE 를 함께 저장해도
+발화 이력이 누적이라 다시 알리지 않는다, §2).
 
 ---
 
@@ -812,13 +845,13 @@ exploit 이 있나 · 자동화되나 · 랜섬웨어에 쓰였나 · 영향 릴
 | `RANSOMWARE` | `ransom` | KEV knownRansomwareCampaignUse=Known | **없다** — 출처가 '아니다'를 주지 않는다 | KEV 의 Unknown · KEV 미등재 |
 | `EOL_AFFECTED` | `eol` | 영향 릴리스 중 하나라도 오늘 기준 EOL | **모든** 영향 항목이 사이클까지 연결되고 상태가 알려졌는데 EOL 없음 | 그 밖 전부(사유 표기) |
 | `PATCH_AVAILABLE` | `patch` · `patched` | OSV 에 수정 버전 1개 이상 | OSV 기록은 있는데 수정 버전 없음 | OSV 기록 없음 |
-| `PUBLIC_DETECTION` | `detection` | Sigma · Snort · Suricata · Splunk · YARA 룰 중 하나 (nuclei 점검 템플릿은 넣지 않는다) | 없음 (nuclei 만 있는 것 포함) | 룰이 있다고만 기록되고 어떤 룰인지 없음 (`rules_unlisted`) |
+| `PUBLIC_DETECTION` | `detection` | Sigma · Snort · Suricata · Splunk · YARA · CrowdSec 룰 중 하나 (nuclei 점검 템플릿은 넣지 않는다) | 없음 (nuclei 만 있는 것 포함) | 룰이 있다고만 기록되고 어떤 룰인지 없음 (`rules_unlisted`) |
 | `HIGH_EPSS` | `high-epss` | 백분위 ≥ 0.95 (백분위가 없으면 확률 ≥ 9.3% — `risk.py` 와 같은 기준) | 그 미만 | 미채점(확률·백분위 모두 0) |
 | `CRITICAL_CVSS` | `critical` | CVSS ≥ 9.0 | 9.0 미만 | 점수 없음(0) |
 
 nuclei 는 대상에 요청을 보내는 **점검 템플릿**이라 공개 exploit 이 아니고 탐지 룰도 아니다 — 탐지 룰 칸(룰 목록 · 근거)에
 함께 싣되 탐지 룰로 세지 않고 '점검 템플릿'으로 적는다(결정 기록 2026-11-23 '필터 정리', 검색은 `has:nuclei`). 엔진별 검색어
-`has:snort` · `has:suricata` · `has:sigma` · `has:yara` · `has:splunk` 은 `CTX.RULE_FAMILIES` 를 쓴다.
+`has:snort` · `has:suricata` · `has:sigma` · `has:yara` · `has:splunk` · `has:crowdsec`(AppSec · 시나리오) 은 `CTX.RULE_FAMILIES` 를 쓴다.
 EXPLOITATION_CONFIRMED 는 VulnCheck KEV 를 포함하므로 CISA KEV 보다 넓다(실측 기록 2026-09-27).
 
 EOL 의 no 는 **항목 단위**로 확인한다. `reduceMatch` 는 사이클이 하나라도 이어진 제품을 '사이클 특정 불가' 목록에서 빼지만
@@ -899,7 +932,8 @@ Signal(context.js 판정) ─derived_from─▶ Evidence · Score · Cycle    Co
   `kev`(= 악용 근거, CISA KEV · VulnCheck · SSVC active) · `cisa-kev` · `vulncheck-kev` · `ssvc-active` · `metasploit` · `edb` ·
   `poc` · `nuclei`(점검 템플릿 — 룰 색인에만 있는 것 포함) · `auto` · `ai`(AI 발견) · `ransom` ·
   `weaponized`(Metasploit ∪ Exploit-DB — KPI '무기화') · `conflict`(출처 간 불일치가 하나라도 있음) ·
-  `snort` · `suricata` · `sigma` · `yara` · `splunk`(탐지 룰 엔진 계열, 판은 나누지 않는다)
+  `snort` · `suricata` · `sigma` · `yara` · `splunk` · `crowdsec`(탐지 룰 엔진 계열, 판은 나누지 않는다 — CrowdSec 은 AppSec 가상 패치 ·
+  시나리오를 한 계열로)
 - **파생 신호**: 신호 표의 나머지 키(`exploit` · `eol` · `patch` · `detection` · `high-epss` · `critical` · `exploited` · `automatable`)
 
 예전 값 `msf`(Metasploit · Exploit-DB · nuclei — 옛 '무기화' 칩) · `rules`(룰 색인 — 실제로는 nuclei 도 담아 `detection` 과 같았다) ·

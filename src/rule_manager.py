@@ -46,6 +46,17 @@ def indexed_ids() -> List[str]:
     return list(_index())
 
 
+def detection_ids() -> List[str]:
+    """탐지 룰(nuclei 점검 템플릿 말고 하나라도)이 색인에 있는 CVE — risk 의 detection_rule(T2) 근거와 같은 기준."""
+    return [cve for cve, entries in _index().items()
+            if any(isinstance(e, dict) and e.get("engine") not in LINK_ONLY_ENGINES for e in entries or [])]
+
+
+def index_units() -> set:
+    """색인에 든 묶음(rule_license.unit_of — 엔진, VulnCheck 는 출처) — 새로 넣은 출처를 알아본다(main._quiet_units)."""
+    return {rule_license.unit_of(e) for entries in _index().values() for e in entries or [] if isinstance(e, dict)}
+
+
 def _keep_meta(payload: Dict) -> None:
     _META["generated_at"] = str(payload.get("generated_at") or "")
 
@@ -102,6 +113,11 @@ def _overrun(rule: Dict) -> bool:
     return span > 0 and len(body.splitlines()) > span
 
 
+def clip(text: str) -> str:
+    """스냅샷에 싣는 본문 길이 상한 — 넘으면 앞부분만 싣고 생략 표시를 붙인다(색인에 본문을 싣는 출처도 같은 상한)."""
+    return text if len(text) <= _MAX_RULE_CHARS else text[:_MAX_RULE_CHARS] + _CUT_MARK
+
+
 def _cut(text: str, url: str) -> str:
     """URL 끝의 #L2-L31 범위만 남긴다 — 여러 룰이 든 파일에서 이 CVE 의 룰만 싣기 위해서다.
 
@@ -130,24 +146,28 @@ def _fetch_text(entry: Dict) -> Optional[str]:
     try:
         resp = requests.get(raw, timeout=30, headers={"User-Agent": "argus-rules"})
         resp.raise_for_status()
-        text = _cut(resp.text, url)
-        if len(text) > _MAX_RULE_CHARS:
-            text = text[:_MAX_RULE_CHARS] + _CUT_MARK
-        return text
+        return clip(_cut(resp.text, url))
     except requests.exceptions.RequestException as e:
         logger.debug(f"룰 원문 수신 실패({raw}): {e}")
         return None
 
 
+# 본문에 판 표시가 없는 룰 — 색인이 적은 판(ver)을 스냅샷에도 남겨 새 판인지 견준다(CrowdSec 은 판을 허브 색인에만 적는다).
+_VER_KEPT = rule_license.CROWDSEC_ENGINES
+
+
 def _pack(entry: Dict) -> Dict:
     # 라이선스 표기는 색인 시점이 아니라 지금 표로 다시 정한다(옛 색인의 표기도 바로잡힌다).
-    return rule_license.apply({
+    packed = {
         "source": entry.get("source", ""),
         "engine": entry.get("engine", ""),
         "url": entry.get("url", ""),
         "author": entry.get("author", ""),
         "license_url": entry.get("license_url", ""),
-    })
+    }
+    if packed["engine"] in _VER_KEPT and entry.get("ver"):
+        packed["ver"] = str(entry["ver"])
+    return rule_license.apply(packed)
 
 
 Pick = Tuple[Dict, Dict]  # (색인 항목, 라이선스 표기를 바로잡은 사본)
@@ -156,9 +176,9 @@ Pick = Tuple[Dict, Dict]  # (색인 항목, 라이선스 표기를 바로잡은 
 def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, Pick]]:
     """스냅샷에 실을 색인 항목 — (네트워크 룰, 엔진마다 하나씩 싣는 룰).
 
-    네트워크 룰은 색인에 있는 것을 다 싣고 엔진별로 묶는다(색인이 엔진마다 3건까지 담아 CVE 당 최대 12건).
+    네트워크 룰은 색인에 있는 것을 다 싣고 엔진별로 묶는다(색인이 엔진마다 3건까지 담는다 — VulnCheck 는 따로, 묶음 전체).
     CVE 당 3건으로 자르면 같은 CVE 의 다른 룰이 화면에 나오지 않았다(INVARIANTS §6-2).
-    sigma · yara · splunk 는 본문을 실을 수 있는 룰이 링크만 둔 룰보다 앞선다.
+    sigma · yara · splunk · CrowdSec 은 본문을 실을 수 있는 룰이 링크만 둔 룰보다 앞선다.
     """
     queues: Dict[str, List[Pick]] = {}
     single: Dict[str, Pick] = {}
@@ -169,7 +189,7 @@ def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, Pick]]:
             single.setdefault(engine, (entry, packed))
         elif engine in rule_license.NETWORK_ENGINES:
             queues.setdefault(engine, []).append((entry, packed))
-        elif engine in ("sigma", "yara", "splunk"):
+        elif engine in rule_license.SINGLE_DETECTION_ENGINES:
             if engine not in single or single[engine][1].get("link_only"):
                 single[engine] = (entry, packed)
     return [pick for queue in queues.values() for pick in queue], single
@@ -222,8 +242,8 @@ class RuleManager:
 
     def search_public_only(self, cve_id: str) -> Tuple[Dict, bool]:
         entries = self.lookup(cve_id)
-        rules: Dict = {"sigma": None, "network": [], "yara": None,
-                       "nuclei": None, "splunk": None}
+        rules: Dict = {k: None for k in rule_license.SINGLE_ENGINES}
+        rules["network"] = []
         if not entries:
             return rules, True
 
@@ -252,7 +272,7 @@ class RuleManager:
                            f"— '룰 없음'으로 기록하지 않는다")
             return rules, False
 
-        found = [k for k in ("sigma", "yara", "nuclei", "splunk") if rules.get(k)]
+        found = [k for k in rule_license.SINGLE_ENGINES if rules.get(k)]
         if rules["network"]:
             found.append(f"network({len(rules['network'])})")
         if found:
