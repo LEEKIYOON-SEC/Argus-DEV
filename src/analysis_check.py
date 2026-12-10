@@ -162,9 +162,29 @@ _SSVC_GLOSS = re.compile(r"(?:(?<=[가-힣])|(?<=SSVC)|(?<=Exploitation))\s?\((?
 _DUE_SET_BY = re.compile(r"\s*까지\s*(?:미\s*연방기관\s*)?(?:대응\s*)?기한\s*(?:내에|안에|에\s*맞춰)\s*(?:즉시\s*)?")
 # 이미 지난 CISA KEV 기한을 '기한인 2022-05-03까지 조치' 처럼 앞으로 할 일로 적은 꼴 — KEV 는 대부분 예전 등재라 기한이 지났다
 # (2026-12-10 운영: KEV 분석 1,473 중 1,469, 그 꼴 233곳). 날짜에 따라 달라지므로 export 때마다 오늘과 견준다.
-_DUE_UNTIL = r"(?:까지|이전까지|전까지|이전에|전에|내에|안에|이전|전)(?![로가는도의후])"
+# '이내에' 도 '까지' 와 같은 할 일 꼴. '…이전부터 권고된 조치' 의 '이전' 은 기한이 아니다 — 뒤가 '부터' 면 두지 않는다
+# (2026-12-10 운영: '기한(2022-04-21) 이전부터' 를 바꿔 '…지났으므로 즉시 부터' 로 깨뜨린 것 1).
+_DUE_UNTIL = r"(?:까지|이전까지|전까지|이전에|전에|내에|안에|이내에|이내|이전|전)(?![로가는도의후부])"
 _DUE_TAIL = (r"(?:\s*(?:및|또는(?:\s*(?:즉시|가능한\s*(?:한\s*)?(?:가장\s*)?빠른\s*시일\s*(?:내에|안에)|가능한\s*(?:한\s*)?빨리|"
              r"가급적\s*(?:빠르게|빨리|신속히)|최대한\s*(?:빠르게|빨리)))?))?")
+# 지난 기한을 지킬 대상 · 서두를 까닭으로 적은 꼴 — '기한(2022-06-22)을 준수하십시오' · '기한인 2022-03-24에 따라 긴급히 대응' ·
+# '…에 맞춰' · '…에 유의하여' · '…을 참고하여 신속히 조치' · '기한은 2022-04-18이므로 긴급한 조치가 필요' (2026-12-10 운영 08:07:
+# 지난 기한이 나오는 882곳 중 45 — 준수 24 · 참고 6 · 이므로 6 · 따라 3 · 맞춰 3 · 유의 1 · 이내 1 · '즉시 부터' 1. 'A 및 기한을
+# 참고하여' 1 은 둔다).
+# 사실로 적은 꼴은 둔다 — '기한은 …이다' · '(기한: …)' · '…까지 기한이 지정' · '기한이 …인' · '기한은 …(까지)로 긴급한 대응이 요구된다'.
+_DUE_NAME = r"기한(?:인|은|이)?\s*\(?{d}\)?"
+_DUE_OBEY = r"\s*(?:[을를]\s*)?준수(?:(?P<so>하여(?!야)\s*,?\s*)|(?P<verb>(?=[하해함할한합했]))|(?P<obj>\s*[를을]\s*))?"
+_DUE_FOLLOW = r"\s*에\s*(?:따라|맞춰|맞추어|맞게|유의하여|유의해)\s*"
+_DUE_REFER = r"\s*[을를]\s*참고(?:하여|해)\s*"
+_DUE_AMONG = re.compile(r"(?:^|\s)및\s+(?:\S+\s+){0,4}$")
+# '…지났으므로 즉시 긴급히 …' 처럼 '즉시' 와 서두르는 말이 겹치면 '즉시' 를 뺀다
+_DUE_URGENT = re.compile(r"(이미 지났(?:으므로|고)) 즉시 (?=(?:매우\s*)?(?:긴급|신속|즉각|시급|빠르|빠른|조속|서둘러|최대한|가능한\s*(?:한\s*)?빨리))")
+
+
+def _since(s: str, i: int) -> str:
+    """'확인되었으므로, 기한(…)이 이미 지났으므로' 처럼 한 문장에 '므로' 가 겹치면 '지났고' 로 잇는다."""
+    start = max(s.rfind(". ", 0, i), s.rfind("\n", 0, i)) + 1
+    return "고" if "므로" in s[start:i] else "으므로"
 # 악용 근거가 있으면 침해 점검 항목을 둔다 — 모델이 대응 방안 3개를 업데이트 · 우회책으로 채우고 빼는 일이 있다(2026-12-10 운영:
 # VulnCheck KEV 새 알림 9건 중 2건). 판별: 침해를 뜻하는 말과 점검을 뜻하는 말이 함께 있는 항목.
 _COMPROMISE_WORD = re.compile(r"침해|징후|흔적|IoC|손상\s*여부|이상\s*(?:행위|활동|징후)|"
@@ -410,26 +430,55 @@ def no_ssvc_english(text: str) -> str:
 
 
 def past_due(text: str, due, today) -> str:
-    """이미 지난 CISA KEV 기한을 앞으로 할 일로 적은 꼴 — '기한인 2022-05-03까지 조치' → '기한(2022-05-03)이 이미 지났으므로
-    즉시 조치'. '…까지 미 연방기관 대응 기한이 지정되었다' · '기한은 …까지로' 처럼 기한을 사실로 적은 문장은 그대로 둔다."""
+    """이미 지난 CISA KEV 기한을 앞으로 할 일 · 지킬 대상으로 적은 꼴 — '기한인 2022-05-03까지 조치' → '기한(2022-05-03)이 이미
+    지났으므로 즉시 조치', '기한(2022-06-22)을 준수하십시오' → '…이 이미 지났으므로 즉시 조치하십시오', '…에 따라 긴급히 대응' →
+    '…이 이미 지났으므로 긴급히 대응'. '…까지 미 연방기관 대응 기한이 지정되었다' · '기한은 …까지로' 처럼 기한을 사실로 적은
+    문장은 그대로 둔다."""
     due = str(due or "").strip()
     if not due or not today or due >= str(today) or due not in text:
         return text
     d = re.escape(due)
+    name = _DUE_NAME.format(d=d)
 
-    def as_past(name):
+    def as_past(label):
         def sub(m):
             nxt = m.string[m.end():m.end() + 1]
             if not nxt or nxt in ".,)]·;":
-                return f"{name}({due})이 이미 지났다"
-            return f"{name}({due})이 이미 지났으므로 즉시 "
+                return f"{label}({due})이 이미 지났다"
+            return f"{label}({due})이 이미 지났{_since(m.string, m.start())} 즉시 "
         return sub
 
-    text = re.sub(r"기한(?:인|은|이)?\s*\(?" + d + r"\)?\s*" + _DUE_UNTIL + _DUE_TAIL + r"\s*(?:즉시\s*)?", as_past("기한"), text)
+    def obey(m):
+        since = f"기한({due})이 이미 지났{_since(m.string, m.start())} 즉시 "
+        if m.group("so") is not None:
+            return since
+        if m.group("verb") is not None:
+            return since + "조치"
+        if m.group("obj") is not None:
+            return since + "조치를 "
+        nxt = m.string[m.end():m.end() + 1]
+        return f"기한({due})이 이미 지났다" if not nxt or nxt in ".,)]·;" else m.group(0)
+
+    def refer(m):
+        # '제조사 권고문 및 CISA KEV 대응 기한(…)을 참고하여' — 기한이 여럿 가운데 하나면 둔다
+        if _DUE_AMONG.search(m.string[max(0, m.start() - 40):m.start()]):
+            return m.group(0)
+        return as_past("기한")(m)
+
+    text = re.sub(name + r"\s*" + _DUE_UNTIL + _DUE_TAIL + r"\s*(?:즉시\s*)?", as_past("기한"), text)
     # '2026-03-26까지 미 연방기관 대응 기한 내에 조치' · '…기한에 맞춰 조치' — 날짜 뒤에 '기한' 이 오지만 할 일로 적은 꼴
     text = re.sub(r"(?<![(\d-])" + d + _DUE_SET_BY.pattern, as_past("미 연방기관 대응 기한"), text)
-    return re.sub(r"(?<![(\d-])" + d + r"\s*" + _DUE_UNTIL + r"(?![^.\n]{0,15}기한)" + _DUE_TAIL + r"\s*(?:즉시\s*)?",
+    text = re.sub(r"(?<![(\d-])" + d + r"\s*" + _DUE_UNTIL + r"(?![^.\n]{0,15}기한)" + _DUE_TAIL + r"\s*(?:즉시\s*)?",
                   as_past("미 연방기관 대응 기한"), text)
+    text = re.sub(name + _DUE_OBEY, obey, text)
+    text = re.sub(name + _DUE_FOLLOW, as_past("기한"), text)
+    text = re.sub(name + _DUE_REFER, refer, text)
+    text = re.sub(r"(?<![(\d-])" + d + r"의\s*(?:미\s*연방기관\s*)?(?:대응\s*)?기한\s*[을를]\s*참고(?:하여|해)\s*",
+                  as_past("미 연방기관 대응 기한"), text)
+    text = re.sub(r"기한(?:은|이)\s*\(?" + d + r"\)?\s*이므로\s*", as_past("기한"), text)
+    # 앞 판이 '…이전부터' 를 바꿔 저장한 '…지났으므로 즉시 부터' 를 되돌린다
+    text = text.replace("이미 지났으므로 즉시 부터 ", "이미 지났으므로 즉시 ")
+    return _DUE_URGENT.sub(r"\1 ", text)
 
 
 def is_compromise_check(item: str) -> bool:
