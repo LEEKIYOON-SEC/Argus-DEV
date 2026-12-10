@@ -181,6 +181,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(out["facts"]["CVE-2026-0102"]["t"], "Old one (carried)", "갱신 안 된 행은 배포본 값을 잇는다")
         self.assertEqual(out["facts"]["CVE-2026-0101"]["t"], "Acme Widget RCE")
 
+    def test_carried_rows_get_the_analysis_cleanup_too(self):
+        """증분 export 가 이어받은 행(이번에 바뀌지 않은 행)의 분석 글도 쓰기 전에 지금 규칙으로 정리한다(2026-12-10 보완 7)."""
+        self.previous[0]["analysis"] = {"mitigation": ["네트워크(AV:N) 접근을 제한한다"]}
+        self._main(({"CVE-2026-0102": {"o": ["ai", "ai"], "t": "Old one (carried)"}}, "ok"))
+        with open(os.path.join(self.tmp, "cves.json"), encoding="utf-8") as f:
+            data = {r["id"]: r for r in json.load(f)}
+        self.assertEqual(data["CVE-2026-0102"]["analysis"]["mitigation"], ["네트워크 접근을 제한한다"])
+
     def test_missing_live_file_bootstraps_full_export(self):
         out = self._main((None, "missing"))
         self.assertEqual(out["facts"]["CVE-2026-0102"]["t"], "Old one", "전량 export 로 모든 행을 채운다")

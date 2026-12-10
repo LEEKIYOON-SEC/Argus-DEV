@@ -220,7 +220,8 @@ class KoreanTermsTests(unittest.TestCase):
         self.assertNotRegex(blob, r"(?i)remediation due date")
         self.assertIn("**실제 악용** – KEV에 등재, 미 연방기관 대응 기한은 2022-06-22.", a["scenario"])
         self.assertEqual(a["impact"], "미 연방기관 대응 기한이 지났다")
-        self.assertEqual(a["mitigation"], ["미 연방기관 대응 기한(2022-06-22)을 지켜 패치"])
+        self.assertEqual(a["mitigation"], ["미 연방기관 대응 기한(2022-06-22)을 지켜 패치", ac.COMPROMISE_CHECK],
+                         "악용 근거가 있으니 침해 점검 항목이 붙는다")
         self.assertGreaterEqual(stats["영어 문구 바꿈"], 4)
 
 
@@ -257,7 +258,7 @@ class FederalWordingTests(unittest.TestCase):
                "attack_steps": [step("Initial Access", "T1190", "노출된 서비스를 공격한다")]}
         a, stats = ac.finalize(raw, {"is_kev": True, "kev_due_date": "2026-01-01"}, "", T)
         self.assertIn("**실제 악용** – 미 연방기관 대응 기한은 2026-01-01입니다.", a["scenario"])
-        self.assertEqual((a["impact"], a["mitigation"]), (text, [text]))
+        self.assertEqual((a["impact"], a["mitigation"]), (text, [text, ac.COMPROMISE_CHECK]))
         self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 0)
 
     def test_every_field_and_the_fallback(self):
@@ -268,11 +269,11 @@ class FederalWordingTests(unittest.TestCase):
                                 step("Execution", "T1059", "미 연방기관이 경고한 명령을 실행한다")]}
         a, stats = ac.finalize(raw, {"ssvc_exploitation": "active"}, "", T)
         self.assertEqual(a["root_cause"], "입력값 검증이 없다.", "영어 기한 문구도 한국어로 바꾼 뒤 같이 본다")
-        self.assertIn("**실제 악용** – CISA SSVC 악용 진행(active).", a["scenario"], "남은 글이 없으면 근거로 채운다")
+        self.assertIn("**실제 악용** – CISA SSVC 악용 진행 중 판정.", a["scenario"], "남은 글이 없으면 근거로 채운다")
         self.assertIn("노출된 서비스를 공격한다 (T1190", a["scenario"])
         self.assertNotIn("연방", a["scenario"] + a["root_cause"] + " ".join(a["mitigation"]))
         self.assertNotIn("T1059", a["scenario"], "글이 다 빠진 단계는 뺀다")
-        self.assertEqual(a["mitigation"], ["접근 제한"])
+        self.assertEqual(a["mitigation"], ["접근 제한", ac.COMPROMISE_CHECK])
         self.assertEqual(stats["악용 현황 채움"], 1)
 
 
@@ -383,6 +384,216 @@ class CvssCodeTests(unittest.TestCase):
             self.assertNotIn(example, p)
 
 
+class PastDueTests(unittest.TestCase):
+    """2026-12-10 운영 — KEV 분석 1,473 중 1,469 의 기한이 이미 지났는데 '기한인 2022-05-03까지 조치를 완료하십시오' 처럼
+    앞으로 할 일로 적은 곳이 233. 운영 문장 그대로 — 지난 기한만, 오늘과 견줘서 바꾼다."""
+    TODAY = "2026-12-10"
+
+    def fix(self, text, due):
+        return ac.past_due(text, due, self.TODAY)
+
+    def test_production_forms_become_past(self):
+        cases = [
+            ("버전으로 업데이트를 적용하며 미 연방기관 대응 기한인 2022-03-24까지 조치를 완료합니다.", "2022-03-24",
+             "버전으로 업데이트를 적용하며 미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 조치를 완료합니다."),
+            ("CISA KEV 대응 기한인 2022-03-24 전까지 제조사 권고문을 참고한다.", "2022-03-24",
+             "CISA KEV 대응 기한(2022-03-24)이 이미 지났으므로 즉시 제조사 권고문을 참고한다."),
+            ("CISA KEV 미 연방기관 대응 기한인 2026-06-03 이전에 조치를 완료한다.", "2026-06-03",
+             "CISA KEV 미 연방기관 대응 기한(2026-06-03)이 이미 지났으므로 즉시 조치를 완료한다."),
+            ("CISA KEV 대응 기한인 2022-04-18 이전 및 제조사 권고문에 따라", "2022-04-18",
+             "CISA KEV 대응 기한(2022-04-18)이 이미 지났으므로 즉시 제조사 권고문에 따라"),
+            ("미 연방기관 대응 기한인 2023-06-02 이전 또는 가급적 빠르게 조치합니다.", "2023-06-02",
+             "미 연방기관 대응 기한(2023-06-02)이 이미 지났으므로 즉시 조치합니다."),
+            ("미 연방기관 대응 기한인 2022-06-15 이전 또는 가능한 가장 빠른 시일 내에 조치한다.", "2022-06-15",
+             "미 연방기관 대응 기한(2022-06-15)이 이미 지났으므로 즉시 조치한다."),
+            ("CISA KEV 권고에 따라 2025-09-02까지 조치를 완료해야 합니다.", "2025-09-02",
+             "CISA KEV 권고에 따라 미 연방기관 대응 기한(2025-09-02)이 이미 지났으므로 즉시 조치를 완료해야 합니다."),
+            ("CISA KEV에 따른 조치 기한(2026-03-10) 전까지 보안 조치를 완료하십시오.", "2026-03-10",
+             "CISA KEV에 따른 조치 기한(2026-03-10)이 이미 지났으므로 즉시 보안 조치를 완료하십시오."),
+            ("업데이트하거나 2026-03-26까지 미 연방기관 대응 기한 내에 조치", "2026-03-26",
+             "업데이트하거나 미 연방기관 대응 기한(2026-03-26)이 이미 지났으므로 즉시 조치"),
+            ("조치를 완료한다(미 연방기관 대응 기한인 2022-03-24까지).", "2022-03-24",
+             "조치를 완료한다(미 연방기관 대응 기한(2022-03-24)이 이미 지났다)."),
+        ]
+        for before, due, after in cases:
+            self.assertEqual(self.fix(before, due), after, before)
+
+    def test_facts_and_future_dates_are_left_alone(self):
+        for text, due in (("CISA KEV에 따른 미 연방기관 대응 기한은 2022-09-07이다.", "2022-09-07"),
+                          ("(CISA KEV 대응 기한: 2022-04-15)", "2022-04-15"),
+                          ("실제 악용이 확인되었으며 2022-06-15까지 미 연방기관 대응 기한이 지정되었고", "2022-06-15"),
+                          ("미국 연방기관의 치료 기한은 2026-03-10까지로 긴급한 대응이 요구된다.", "2026-03-10"),
+                          ("미 연방기관 대응 기한인 2026-12-31까지 조치를 완료한다.", "2026-12-31"),
+                          ("미 연방기관 대응 기한인 2026-12-10까지 조치를 완료한다.", "2026-12-10"),
+                          ("기한인 2022-01-01까지 조치", "")):
+            self.assertEqual(self.fix(text, due), text, text)
+
+    def test_english_due_phrase_is_translated_first(self):
+        stats = Counter()
+        text = "CISA KEV에 명시된 U.S. federal remediation due date인 2022-04-15까지 제조사 권고문의 수정 버전으로 업데이트를 적용하세요."
+        self.assertEqual(ac.tidy_text(text, {"is_kev": True, "kev_due_date": "2022-04-15"}, self.TODAY, stats),
+                         "CISA KEV에 명시된 미 연방기관 대응 기한(2022-04-15)이 이미 지났으므로 즉시 제조사 권고문의 수정 버전으로 "
+                         "업데이트를 적용하세요.")
+        self.assertEqual((stats["영어 문구 바꿈"], stats["지난 KEV 기한 고침"]), (1, 1))
+
+
+class SsvcEnglishTests(unittest.TestCase):
+    """2026-12-10 운영 — 근거 줄의 SSVC 영어 값을 옮긴 꼴: '…진행 중(active)' 79 · 'Exploitation: active' 88 ·
+    'Exploitation=active' 8 · '판정 … active 상태' 41곳. 근거 줄은 한국어로 바꾸고, 저장된 글은 이 꼴만 한국어로."""
+
+    def test_production_forms(self):
+        cases = {
+            "VulnCheck KEV 등재 및 CISA SSVC Exploitation: active 판정으로 악용이 진행 중입니다.":
+                "VulnCheck KEV 등재 및 CISA SSVC 악용 진행 중 판정으로 악용이 진행 중입니다.",
+            "CISA SSVC 판정 Exploitation=active로 악용 진행 중이며": "CISA SSVC 판정 악용 진행 중으로 악용 진행 중이며",
+            "CISA SSVC 판정은 Exploitation=active, Automatable=no, Technical Impact=total 이다":
+                "CISA SSVC 판정은 악용 진행 중, 자동화 어려움, 기술적 영향 전면 이다",
+            "CISA SSVC 판정에서 active 상태로 평가된 바와 같이": "CISA SSVC 판정에서 악용 진행 중 상태로 평가된 바와 같이",
+            "CISA SSVC Exploitation 판정 active 상태로 실제 악용이 확인": "CISA SSVC 판정 악용 진행 중 상태로 실제 악용이 확인",
+            "CISA SSVC 판정 결과 악용이 진행 중(active)입니다.": "CISA SSVC 판정 결과 악용이 진행 중입니다.",
+            "CISA SSVC 악용 상태는 active(악용 진행 중)로 긴급 대응이 요구됩니다.": "CISA SSVC 악용 상태는 악용 진행 중으로 긴급 대응이 요구됩니다.",
+            "VulnCheck KEV 및 CISA SSVC(active)에서도 악용 중으로 판정되었습니다.": "VulnCheck KEV 및 CISA SSVC에서도 악용 중으로 판정되었습니다.",
+            "KEV, VulnCheck KEV, CISA SSVC Exploitation(active)에 등재되어": "KEV, VulnCheck KEV, CISA SSVC에 등재되어",
+            "CISA SSVC 판정 결과 Exploitation이 active 상태이다.": "CISA SSVC 판정 결과 악용 진행 중 상태이다.",
+            "기밀성, 무결성, 가용성에 심각한 영향(total)을 줄 수 있다": "기밀성, 무결성, 가용성에 심각한 영향을 줄 수 있다",
+        }
+        for before, after in cases.items():
+            self.assertEqual(ac.no_ssvc_english(before), after, before)
+
+    def test_other_english_is_left_alone(self):
+        for text in ("(T1203: Exploitation for Client Execution)", "Exploitation for Privilege Escalation 기법",
+                     "Active Directory 계정을 점검한다", "allowAllAccess(true)로 설정", "CVSS 9.8 (Total) 기준", "개념증명(PoC) 실행"):
+            self.assertEqual(ac.no_ssvc_english(text), text)
+
+    def test_facts_give_ssvc_values_in_korean(self):
+        facts = analyzer.facts_of({"id": "C", "ssvc_exploitation": "active", "ssvc_automatable": "no",
+                                   "ssvc_technical_impact": "partial"})
+        self.assertIn("- CISA SSVC 판정: 악용 진행 중\n", facts)
+        self.assertIn("CISA SSVC 판정: 악용 진행 중 · 자동화 어려움 · 기술적 영향 부분", facts)
+        self.assertNotRegex(facts, r"Exploitation[:=]|Automatable|Technical Impact|\bactive\b")
+        self.assertIn("CISA SSVC 판정: 악용 확인 안 됨 · Automatable maybe",
+                      analyzer.facts_of({"id": "C", "ssvc_exploitation": "none", "ssvc_automatable": "maybe"}),
+                      "모르는 값은 이름과 함께 그대로")
+        self.assertEqual(ac.exploitation_fallback({"ssvc_exploitation": "active"}), "CISA SSVC 악용 진행 중 판정")
+
+
+class CompromiseCheckTests(unittest.TestCase):
+    """2026-12-10 운영 — VulnCheck KEV 새 알림 9건 중 2건이 대응 방안 3개를 업데이트 · 우회책으로 채우고 침해 점검을 뺐다.
+    판별식은 반영 뒤 새 분석 89건에서 그 2건만 '없음' 으로 잡았다."""
+
+    def test_detects_production_phrasings(self):
+        for item in ("시스템 로그, 예기치 않은 계정, 파일 또는 프로세스를 점검하여 침해 흔적이 있는지 확인한다.",
+                     "취약점 악용 징후가 있는지 노출된 시스템의 로그 및 시스템 상태를 점검한다.",
+                     "로그 및 시스템을 점검하여 손상 징후가 있는지 확인한다.",
+                     "로그, 비정상적인 프로세스, 파일 생성 등 시스템 내 침해 지표(IoC)가 있는지 확인합니다.", ac.COMPROMISE_CHECK):
+            self.assertTrue(ac.is_compromise_check(item), item)
+        for item in ("Widget 2.4.1 이상으로 업데이트", "관리 인터페이스에 대한 네트워크 접근을 신뢰할 수 있는 소스로만 제한한다.",
+                     "Snort sid 41698 탐지 규칙을 배포하여 공격 시도를 탐지한다.", "파일 업로드 기능의 파일 형식 허용 목록 설정을 검토한다."):
+            self.assertFalse(ac.is_compromise_check(item), item)
+
+    def test_finalize_adds_it_only_when_evidence_and_missing(self):
+        raw = {"root_cause": "r", "exploitation": "실제 악용 중", "impact": "i",
+               "attack_steps": [step("Initial Access", "T1190", "공격한다")],
+               "mitigation": ["Widget 2.4.1 이상으로 업데이트", "관리 인터페이스 접근을 신뢰된 소스로 제한", "업로드 형식 허용 목록 설정"]}
+        a, stats = ac.finalize(raw, {"is_vulncheck_kev": True}, "Fixed versions: 2.4.1", T)
+        self.assertEqual(a["mitigation"][-1], ac.COMPROMISE_CHECK)
+        self.assertEqual(stats["침해 점검 항목 채움"], 1)
+        a, _ = ac.finalize(raw, {}, "Fixed versions: 2.4.1", T)
+        self.assertNotIn(ac.COMPROMISE_CHECK, a["mitigation"], "악용 근거가 없으면 붙이지 않는다")
+        has = {**raw, "mitigation": raw["mitigation"] + ["로그를 점검해 침해 흔적을 확인한다"]}
+        a, _ = ac.finalize(has, {"is_kev": True}, "Fixed versions: 2.4.1", T)
+        self.assertNotIn(ac.COMPROMISE_CHECK, a["mitigation"], "이미 있으면 붙이지 않는다")
+        full = {**raw, "mitigation": raw["mitigation"] + ["항목 넷", "항목 다섯"]}
+        a, _ = ac.finalize(full, {"is_kev": True}, "Fixed versions: 2.4.1", T)
+        self.assertEqual(len(a["mitigation"]), ac.MAX_MITIGATION, "다섯 개가 다 찼으면 붙이지 않는다")
+
+    def test_prompt_makes_the_item_required(self):
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        self.assertIn("This item is required whenever there is exploitation evidence — do not drop it to make room for "
+                      "more workarounds", p)
+        self.assertIn("If CISA KEV gives a due date, put it in this item as a fact — the deadline U.S. federal agencies were "
+                      "given — not as a deadline for the reader; most due dates have already passed", p)
+        self.assertIn("The CISA SSVC line is CISA's assessment that exploitation is ongoing", p)
+        self.assertNotIn("Exploitation: active", p)
+
+
+class StoredTidyTests(unittest.TestCase):
+    """저장된 분석(export 네 칸)에 지금 정리 규칙을 건다 — 2026-12-10 운영 분석 11,059 중 958건이 바뀌고, 바뀐 2,292곳이 모두
+    대상 꼴 곁이었다(줄 수 · 링크 그대로, 두 번 걸면 그대로)."""
+    TODAY = "2026-12-10"
+    STATE = {"is_kev": True, "kev_due_date": "2022-03-24", "ssvc_exploitation": "active"}
+
+    def test_every_field_and_scenario_lines(self):
+        analysis = {
+            "root_cause": "네트워크(AV:N)를 통해 공격한다.",
+            "scenario": "MITRE ATT&CK 기반 공격 흐름:\n"
+                        "**실제 악용** – CISA SSVC Exploitation: active 판정, 미 연방기관 대응 기한인 2022-03-24까지 조치가 요구된다.\n"
+                        "**초기 접근(Initial Access)** – 공격자는 네트워크(AV:N)를 통해 요청을 보낸다. (T1190: Exploit Public-Facing "
+                        "Application). [추정]\n"
+                        "**실행(Execution)** – 명령을 실행한다 (T1059: Command and Scripting Interpreter).",
+            "impact": "심각한 영향(total)을 준다.",
+            "mitigation": ["미 연방기관 대응 기한인 2022-03-24까지 업데이트한다.", "https://first.org/cvss/calculator/3.1#CVSS:3.1/AV:N"],
+        }
+        out, stats = ac.tidy_stored(analysis, self.STATE, self.TODAY)
+        self.assertEqual(out["root_cause"], "네트워크를 통해 공격한다.")
+        self.assertEqual(out["scenario"].split("\n"), [
+            "MITRE ATT&CK 기반 공격 흐름:",
+            "**실제 악용** – CISA SSVC 악용 진행 중 판정, 미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 조치가 요구된다.",
+            "**초기 접근(Initial Access)** – 공격자는 네트워크를 통해 요청을 보낸다. (T1190: Exploit Public-Facing Application). [추정]",
+            "**실행(Execution)** – 명령을 실행한다 (T1059: Command and Scripting Interpreter)."])
+        self.assertEqual(out["impact"], "심각한 영향을 준다.")
+        self.assertEqual(out["mitigation"], ["미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 업데이트한다.",
+                                             "https://first.org/cvss/calculator/3.1#CVSS:3.1/AV:N"], "링크는 그대로")
+        self.assertEqual(dict(stats), {"CVSS 약어 지움": 2, "SSVC 영어 값 바꿈": 2, "지난 KEV 기한 고침": 2})
+        again, more = ac.tidy_stored(out, self.STATE, self.TODAY)
+        self.assertEqual((again, dict(more)), (out, {}), "두 번 걸어도 같다")
+
+    def test_federal_wording_on_a_non_kev_row_and_the_fallback(self):
+        state = {"is_vulncheck_kev": True}
+        analysis = {"scenario": "MITRE ATT&CK 기반 공격 흐름:\n**실제 악용** – 미 연방기관 대응 기한 2026-01-01까지 조치.\n"
+                                "**실행(Execution)** – 미 연방기관이 경고한 명령을 실행한다 (T1059: Command and Scripting Interpreter).\n"
+                                "**초기 접근(Initial Access)** – 서비스를 공격한다.",
+                    "mitigation": ["미 연방기관 대응 기한(2026-01-01)까지 패치", "접근 제한"]}
+        out, stats = ac.tidy_stored(analysis, state, self.TODAY)
+        self.assertEqual(out["scenario"].split("\n"), ["MITRE ATT&CK 기반 공격 흐름:", "**실제 악용** – VulnCheck KEV 등재.",
+                                                       "**초기 접근(Initial Access)** – 서비스를 공격한다."],
+                         "글이 다 빠진 단계 줄은 빼고, 악용 줄은 근거로 채운다")
+        self.assertEqual(out["mitigation"], ["접근 제한"])
+        self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 3)
+
+    def test_untouched_analysis_is_returned_as_is(self):
+        analysis = {"root_cause": "입력 검증이 없다.", "mitigation": ["업데이트"]}
+        out, stats = ac.tidy_stored(analysis, self.STATE, self.TODAY)
+        self.assertIs(out, analysis)
+        self.assertEqual(stats, Counter())
+
+    def test_export_tidies_every_row_it_writes(self):
+        import export_dashboard_data as ex
+        rows = [{"id": "CVE-1", **self.STATE, "analysis": {"mitigation": ["네트워크(AV:N) 접근을 제한한다"]}},
+                {"id": "CVE-2", "analysis": {"root_cause": "입력 검증이 없다."}}, {"id": "CVE-3"}]
+        counts = ex.tidy_analyses(rows, self.TODAY)
+        self.assertEqual(rows[0]["analysis"]["mitigation"], ["네트워크 접근을 제한한다"])
+        self.assertEqual(counts, {"분석": 1, "CVSS 약어 지움": 1})
+        self.assertEqual(ex.tidy_analyses(rows, self.TODAY), {}, "두 번째는 바꿀 것이 없다")
+
+    def test_export_keeps_going_when_one_row_fails(self):
+        import export_dashboard_data as ex
+        rows = [{"id": "CVE-1", "analysis": {"root_cause": "x"}},
+                {"id": "CVE-2", **self.STATE, "analysis": {"mitigation": ["네트워크(AV:N) 접근을 제한한다"]}}]
+        real = ac.tidy_stored
+
+        def flaky(analysis, state, today):
+            if state["id"] == "CVE-1":
+                raise ValueError("깨진 행")
+            return real(analysis, state, today)
+
+        with mock.patch.object(ex.analysis_check, "tidy_stored", side_effect=flaky):
+            counts = ex.tidy_analyses(rows, self.TODAY)
+        self.assertEqual(counts, {"정리 실패(글 그대로)": 1, "분석": 1, "CVSS 약어 지움": 1})
+        self.assertEqual((rows[0]["analysis"], rows[1]["analysis"]["mitigation"]),
+                         ({"root_cause": "x"}, ["네트워크 접근을 제한한다"]))
+
+
 class MitigationTests(unittest.TestCase):
     FACTS = ("Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전\nFixed versions: - widget: Debian:12 2.4.1-1+deb12u1\n"
              "References:\n- https://acme.example/advisory/3.9.9/fix\nCVSS: 9.8")
@@ -468,7 +679,7 @@ class FinalizeTests(unittest.TestCase):
                                      "is_vulncheck_kev": True, "ssvc_exploitation": "active"}, "", T)
         self.assertEqual(a["scenario"].split("\n")[1],
                          "**실제 악용** – CISA KEV 등재(미 연방기관 대응 기한 2026-12-20) · 랜섬웨어 캠페인 사용 확인 · "
-                         "VulnCheck KEV 등재 · CISA SSVC 악용 진행(active).")
+                         "VulnCheck KEV 등재 · CISA SSVC 악용 진행 중 판정.")
         self.assertEqual(stats["악용 현황 채움"], 1)
 
     def test_no_usable_step_means_no_analysis(self):
@@ -508,7 +719,7 @@ class PromptTests(unittest.TestCase):
         for part in ("ID: CVE-2026-0001", "CWE-78 (Improper Neutralization of Special Elements used in an OS Command",
                      "CVSS: 9.8 (CVSS:3.1/AV:N", "- Acme Widget: 2.0 부터 2.4.1 이전", "- widget: 2.4.1-1 (Debian)",
                      "- https://acme.example/advisory", "- CISA KEV: 등재 (실제 악용 확인); 미 연방기관 대응 기한 2026-12-20",
-                     "CISA SSVC Exploitation: active (악용 진행 중)", "CISA SSVC 판정: Exploitation=active, Automatable=yes",
+                     "- CISA SSVC 판정: 악용 진행 중\n", "CISA SSVC 판정: 악용 진행 중 · 자동화 가능\n",
                      "EPSS (30일 안에 악용될 확률): 0.93000 (백분위 0.9980)",
                      "Metasploit 모듈: exploit/linux/http/acme_rce", "Exploit-DB 등재: https://www.exploit-db.com/exploits/1",
                      "nuclei 점검 템플릿: 있음 (심각도 critical)", "공개 PoC 저장소: 1개 (예: https://github.com/x/poc)",
@@ -678,7 +889,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(analysis["basis"], ["kev", "metasploit"])
         self.assertIn("**실제 악용** – CISA KEV 등재.", analysis["scenario"])
         self.assertIn("**영향(Impact)** – 장악.", analysis["scenario"], "전술이 어긋난 T1068 은 번호만 지웠다")
-        self.assertEqual(analysis["mitigation"], ["Widget 2.4.1 이상으로"])
+        self.assertEqual(analysis["mitigation"], ["Widget 2.4.1 이상으로", ac.COMPROMISE_CHECK])
 
     def test_no_table_or_no_answer_makes_nothing(self):
         with mock.patch.object(report.analysis_check, "table", return_value=None):

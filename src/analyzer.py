@@ -9,6 +9,7 @@ from fields import meaningful
 from logger import logger
 from config import config
 from rate_limiter import rate_limit_manager, gemini_error_kind, gemini_backoff
+import analysis_check
 import translation
 
 
@@ -132,17 +133,19 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
     if cve.get("is_vulncheck_kev"):
         exploited.append("- VulnCheck KEV: 등재 (악용 근거)")
     if cve.get("ssvc_exploitation") == "active":
-        exploited.append("- CISA SSVC Exploitation: active (악용 진행 중)")
+        exploited.append("- CISA SSVC 판정: 악용 진행 중")
     lines.append("")
     lines.append("[Exploitation evidence]" if exploited else "[Exploitation evidence]: none reported")
     lines += exploited
 
-    ssvc = [f"{label}={cve.get(key)}" for key, label in (("ssvc_exploitation", "Exploitation"),
-                                                          ("ssvc_automatable", "Automatable"),
-                                                          ("ssvc_technical_impact", "Technical Impact"))
-            if cve.get(key)]
+    # SSVC 값은 한국어로 준다 — 영어 값(active · total …)을 주면 모델이 '진행 중(active)' 처럼 옮겨 쓴다(2026-12-10 운영).
+    ssvc = []
+    for key, (label, words) in analysis_check.SSVC_KO.items():
+        value = str(cve.get(key) or "").strip()
+        if value:
+            ssvc.append(words.get(value.lower()) or f"{label} {value}")
     if ssvc:
-        lines.append(f"CISA SSVC 판정: {', '.join(ssvc)}")
+        lines.append(f"CISA SSVC 판정: {' · '.join(ssvc)}")
     epss = float(cve.get("epss") or 0.0)
     if epss > 0:
         pct = float(cve.get("epss_percentile") or 0.0)
@@ -300,7 +303,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 3. Real-world exploitation may be stated ONLY when [Exploitation evidence] lists it. Weaponization (Metasploit, Exploit-DB, nuclei, PoC) means attack code is public — it does not mean exploitation was observed.
 4. Every version number you write must appear in the facts (Affected products or Fixed versions). Otherwise write "제조사 권고문의 수정 버전" without a number.
 5. Write Korean sentences and do not copy English phrases from the facts into your answer. Keep dates exactly as written in the facts (YYYY-MM-DD).
-6. Name each exploitation source exactly as [Exploitation evidence] lists it. CISA KEV is the U.S. government (CISA) catalog and the only source that gives a remediation due date. VulnCheck KEV is a separate catalog run by the company VulnCheck — it is not a U.S. government list and has no due date. "CISA SSVC Exploitation: active" is CISA's assessment that exploitation is ongoing, not a catalog listing. Mention a due date or the U.S. government only when the CISA KEV line is present.
+6. Name each exploitation source exactly as [Exploitation evidence] lists it. CISA KEV is the U.S. government (CISA) catalog and the only source that gives a remediation due date. VulnCheck KEV is a separate catalog run by the company VulnCheck — it is not a U.S. government list and has no due date. The CISA SSVC line is CISA's assessment that exploitation is ongoing, not a catalog listing. Mention a due date or the U.S. government only when the CISA KEV line is present.
 7. Never write CVSS metric codes or vector strings (for example AV:N, PR:L, UI:R, C:H/I:H/A:H or CVSS:3.1/...) in any field. They are only for you to read; describe the condition in plain Korean words of your own.
 ===
 
@@ -324,7 +327,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). If [Exploitation evidence] lists anything, begin with the exploitation status and urgency. Do not restate CVSS metric names or values.
 
 5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action, and no two items say the same thing:
-   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item. Cite the advisory only in this item.
+   - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item as a fact — the deadline U.S. federal agencies were given — not as a deadline for the reader; most due dates have already passed. Cite the advisory only in this item.
    - Then at least one workaround that reduces exposure until the update is applied — a different action from the update. Repeating the update or the advisory is not a workaround, and neither is a detection rule. Pointing to the advisory's workaround section is not one either — write the action itself. Choose it by this vulnerability's component and the CVSS vector in the facts (the codes below are only for choosing — do not write them); when the facts name no specific mitigation, use the matching line below rather than leaving the workaround out:
      · AV:N — restrict network access to the vulnerable service, port or management interface to trusted sources; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
      · AV:A — restrict access from the adjacent network (the same LAN segment, Wi-Fi or Bluetooth) or turn the affected interface off when it is not needed.
@@ -333,7 +336,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
      · UI:R — block or restrict opening the untrusted file, link or content that triggers it (e.g. documents from unknown senders, Flash, ActiveX, macros).
      · If the description in the facts names a mitigation or configuration change, use it.
    - If [Public detection rules found] lists rules, one item to deploy or check them (name the engine and rule).
-   - If [Exploitation evidence] lists anything, one item to check exposed systems for signs of compromise (logs, unexpected accounts, files or processes).
+   - If [Exploitation evidence] lists anything, one item to check exposed systems for signs of compromise (logs, unexpected accounts, files or processes). This item is required whenever there is exploitation evidence — do not drop it to make room for more workarounds.
    - No generic filler such as security training, regular audits or "keep systems up to date".
 
 [Language]

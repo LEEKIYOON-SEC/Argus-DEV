@@ -10,6 +10,7 @@ _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 
+import analysis_check
 import enrichment_sources
 import pages
 import risk
@@ -93,6 +94,29 @@ def _analysis_of(state: dict, tier: str) -> dict:
     if steps:
         out["mitigation"] = steps[:6]
     return out
+
+
+def tidy_analyses(cve_data: list, today: Optional[str] = None) -> dict:
+    """저장된 분석 글에 지금 정리 규칙을 건다 — 모델 호출 없이(analysis_check.tidy_stored). 전량 · 증분 export 모두, 이어받은 행까지
+    쓰기 직전에 건다. 여러 번 걸어도 결과가 같다. 지난 KEV 기한은 오늘 날짜와 견주므로 날이 바뀌면 새로 걸리는 글이 있다."""
+    today = today or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    counts = defaultdict(int)
+    for entry in cve_data:
+        analysis = entry.get("analysis")
+        if not isinstance(analysis, dict) or not analysis:
+            continue
+        try:
+            fixed, kinds = analysis_check.tidy_stored(analysis, entry, today)
+        except Exception:
+            # 정리는 덧붙이는 단계다 — 한 행이 실패해도 export 는 그 행의 글을 그대로 두고 이어 간다
+            counts["정리 실패(글 그대로)"] += 1
+            continue
+        if kinds:
+            entry["analysis"] = fixed
+            counts["분석"] += 1
+            for name, n in kinds.items():
+                counts[name] += n
+    return dict(counts)
 
 
 def _credited(rule, drop_code: bool = False):
@@ -898,6 +922,11 @@ def main(data_dir: str = None):
     else:
         print(f"  별칭 {attention[0]:,}건(숫자 없는 이름 {attention[2]:,}건) · PoC 저장소 수 {attention[1]:,}건 "
               f"(지금 PoC 색인 기준)", flush=True)
+
+    tidied = tidy_analyses(cve_data)
+    if tidied:
+        kinds = " · ".join(f"{k} {v:,}" for k, v in sorted(tidied.items()) if k != "분석")
+        print(f"  분석 글 정리(지금 규칙 · 모델 호출 없이): {tidied.get('분석', 0):,}건 — {kinds}", flush=True)
 
     cve_path = os.path.join(data_dir, "cves.json")
     pages.write_json(cve_path, cve_data)
