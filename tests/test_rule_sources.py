@@ -356,19 +356,23 @@ def gz_member(member, text):
     return buf.getvalue()
 
 
-# 2026-12-11 실제 원본과 같은 꼴(본문은 줄임) — ET Open 4개(M1~M4)와 Snort Community(Talos) 3개가 같은 CVE 를 적는다.
+# 2026-12-11 실제 원본과 같은 꼴(본문은 줄임) — ET Open 8개(EXPLOIT M1~M4 · HUNTING 4개, HUNTING 은 msg 에 CVE 가 없고
+# reference 로만 적는다)와 Snort Community(Talos) 3개가 같은 CVE 를 적는다.
 NEMESIIS_ET = "\n".join(
-    f'alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"ET EXPLOIT Microsoft IIS ASP.NET NemesIIS (CVE-2026-142748) M{i}"; '
-    f'reference:cve,2026-142748; sid:{2072930 + i}; rev:1; metadata:created_at 2026_12_08, updated_at 2026_12_09;)'
-    for i in range(1, 5))
+    [f'alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"ET EXPLOIT Microsoft IIS ASP.NET NemesIIS (CVE-2026-142748) M{i}"; '
+     f'reference:cve,2026-142748; sid:{2072930 + i}; rev:1; metadata:created_at 2026_12_09, updated_at 2026_12_09;)'
+     for i in range(1, 5)]
+    + [f'alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"ET HUNTING Microsoft IIS ASP.NET Cookieless Token {i}"; '
+       f'reference:cve,2026-142748; sid:{2072934 + i}; rev:1; metadata:created_at 2026_12_09, updated_at 2026_12_09;)'
+       for i in range(1, 5)])
 NEMESIIS_TALOS = "\n".join(
     f'alert tcp $EXTERNAL_NET any -> $HOME_NET $HTTP_PORTS (msg:"SERVER-IIS Microsoft ASP.NET NemesIIS attempt {i}"; '
     f'reference:cve,2026-142748; sid:{67592 + i}; rev:1;)' for i in range(1, 4))
 
 
 class SourceCapTests(unittest.TestCase):
-    """색인 상한은 엔진 · 출처마다 따로 센다(2026-12-11) — 먼저 넣는 Snort Community 가 Snort 2.9 칸을 채워도 ET Open 의
-    Snort 2.9 룰이 빠지지 않는다(CVE-2026-142748). 한 출처 안에서는 여전히 3개까지, VulnCheck 는 20개까지."""
+    """색인 상한 — 네트워크 룰(Snort · Suricata)은 출처와 상관없이 다 싣는다(11차 보완 2, 2026-12-11). 그 전에는 엔진 · 출처마다
+    3개라 CVE-2026-142748 의 ET Open 룰 8개 중 3개만 실렸다. 다른 엔진은 엔진 · 출처마다 3개(VulnCheck 20개) 그대로."""
 
     def collect(self):
         get = fake_net({"/community-rules.tar.gz": gz_member("community-rules/community.rules", NEMESIIS_TALOS),
@@ -379,25 +383,37 @@ class SourceCapTests(unittest.TestCase):
             done = bri.collect_network(index)
         return done, index
 
-    def test_et_open_keeps_its_own_three_beside_snort_community(self):
+    def test_network_rules_are_all_kept_per_source(self):
         done, index = self.collect()
         self.assertEqual(done, {"snort2", "suricata7"}, "받지 못한 Snort 3 · Suricata 5 는 이월 대상")
         by = collections.Counter((e["engine"], e["source"]) for e in index["CVE-2026-142748"])
-        self.assertEqual(by, {("snort2", "Snort 2.9 Community"): 3, ("snort2", "Snort 2.9 ET Open"): 3,
-                              ("suricata7", "Suricata 7 ET Open"): 3})
+        self.assertEqual(by, {("snort2", "Snort 2.9 Community"): 3, ("snort2", "Snort 2.9 ET Open"): 8,
+                              ("suricata7", "Suricata 7 ET Open"): 8})
 
-    def test_one_source_is_still_cut_at_three_in_file_order(self):
+    def test_file_order_is_kept(self):
         _done, index = self.collect()
         et = [e["path"] for e in index["CVE-2026-142748"] if e["source"] == "Snort 2.9 ET Open"]
-        self.assertEqual(et, [f"Snort 2.9 ET Open:sid{s}" for s in (2072931, 2072932, 2072933)], "M4(2072934)는 상한에 걸린다")
+        self.assertEqual(et, [f"Snort 2.9 ET Open:sid{s}" for s in range(2072931, 2072939)])
+
+    def test_other_engines_are_still_capped(self):
+        index = {}
+        for i in range(5):
+            bri._add(index, "CVE-2026-1", {"engine": "sigma", "source": "SigmaHQ", "path": f"s{i}"})
+            bri._add(index, "CVE-2026-1", {"engine": "sigma", "source": "VulnCheck Community", "path": f"v{i}"})
+        for i in range(30):
+            bri._add(index, "CVE-2026-1", {"engine": "snort2", "source": "VulnCheck Community", "path": f"n{i}"})
+        by = collections.Counter((e["engine"], e["source"]) for e in index["CVE-2026-1"])
+        self.assertEqual(by, {("sigma", "SigmaHQ"): bri.MAX_PER_ENGINE, ("sigma", "VulnCheck Community"): 5,
+                              ("snort2", "VulnCheck Community"): 30})
 
     def test_groups(self):
         talos = {"engine": "snort2", "source": "Snort 2.9 Community"}
         et = {"engine": "snort2", "source": "Snort 2.9 ET Open"}
         vc = {"engine": "snort2", "source": "VulnCheck Community"}
         self.assertEqual(len({bri._cap_group(e) for e in (talos, et, vc)}), 3)
-        self.assertEqual(bri._GROUP_CAP.get(bri._cap_group(vc)[1]), 20)
-        self.assertIsNone(bri._GROUP_CAP.get(bri._cap_group(et)[1]))
+        self.assertEqual({bri._limit(bri._cap_group(e)) for e in (talos, et, vc)}, {None}, "네트워크 룰은 상한이 없다")
+        self.assertEqual(bri._limit(bri._cap_group({"engine": "yara", "source": "VulnCheck Community"})), 20)
+        self.assertEqual(bri._limit(("sigma", "sigma")), bri.MAX_PER_ENGINE)
         self.assertEqual(bri._cap_group({"engine": "sigma", "path": "x"}), ("sigma", "sigma"))
 
 

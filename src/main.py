@@ -1013,10 +1013,12 @@ def _main() -> None:
 
     translate_tracked(db, deadline)
 
-    pstate.write_rpd_state(rate_limit_manager.export_rpd_state())
+    pstate.merge_rpd_state(rate_limit_manager.take_rpd_delta())
 
     if time.time() < deadline:
         check_for_official_rules(db, notifier, deadline)
+    else:
+        logger.warning("⏰ 시간 예산 소진 — 이번 회차는 공식 룰 재확인 · 탐지 룰 갱신을 건너뛴다(다음 회차가 이어서 한다)")
 
     logger.info("=" * 60)
     logger.info(f"bulk-lane 완료 · {time.time() - started:.1f}초")

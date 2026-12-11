@@ -199,8 +199,10 @@ def _advance_watermark(horizon: datetime.datetime,
     if new_mark < horizon:
         logger.info(f"실패 · 미처리 {len(failed_at) + len(deferred_at or {})}건 때문에 "
                     f"워터마크를 {new_mark:%m-%d %H:%M:%S}에서 멈춘다")
-    pstate.write_watermark(new_mark, failures=fails, quarantined=quarantined,
-                           rpd=rate_limit_manager.export_rpd_state())
+    pstate.write_watermark(new_mark, failures=fails, quarantined=quarantined)
+    # 한도 사용량은 늘어난 만큼만 더한다 — Gemini 를 쓰지 않는 이 레인이 시작할 때 읽은 값을 다시 쓰면 그 사이 벌크 레인이
+    # 저장한 사용량이 지워진다(state.merge_rpd_state).
+    pstate.merge_rpd_state(rate_limit_manager.take_rpd_delta())
 
 
 def run() -> None:

@@ -131,6 +131,23 @@ test('탐지 근거 행 — 같은 엔진이라도 룰이 온 곳이 다르면 �
   assert.deepEqual(rows.map(r => [r.sid, r.license, r.count]), [['et-open', 'BSD', 2], ['snort-community', 'GPLv2', 1]]);
 });
 
+test('탐지 근거 행 — 본문이 같아 Suricata 7 룰 하나에 실린 Suricata 5 룰(also)도 Suricata 5 행에서 센다(11차 보완 2)', () => {
+  const et = i => `alert http any any -> $HOME_NET any (msg:"ET EXPLOIT Acme RCE ${i}"; sid:${2069040 + i}; rev:1;)`;
+  const cve = row({ id: 'CVE-2026-142748', rule_engines: ['suricata7', 'suricata5'], rules: { network: [
+    { engine: 'suricata7', source: 'Suricata 7 ET Open', also: ['suricata5'], code: et(1) },
+    { engine: 'suricata7', source: 'Suricata 7 ET Open', also: ['suricata5'], code: et(2) },
+    { engine: 'suricata7', source: 'VulnCheck Community', license: 'Apache-2.0', code: et(3) }] } });
+  const rows = CTX.derive(cve, { today: TODAY }).detection.rows;
+  assert.deepEqual(rows.map(r => [r.source, r.sid, r.count, r.source_name]),
+    [['Suricata 7', 'et-open', 2, 'Suricata 7 ET Open'], ['Suricata 7', 'vulncheck-community', 1, 'VulnCheck Community'],
+     ['Suricata 5', 'et-open', 2, 'Suricata 5 ET Open']]);
+  assert.match(rows[2].url, /^https:\/\/rules\.emergingthreats\.net\/open\/suricata-5\.0\/rules\/emerging-exploit\.rules#:~:text=sid:2069041;$/,
+               'Suricata 5 행의 링크는 Suricata 5 파일');
+  assert.equal(CTX.ruleLabel({ engine: 'suricata7', also: ['suricata5'] }), 'Suricata 5 · 7');
+  assert.equal(CTX.ruleLabel({ engine: 'suricata7' }), 'Suricata 7');
+  assert.equal(CTX.ruleLabel({ engine: 'snort2' }), 'Snort 2');
+});
+
 test('룰 원문 링크 — 색인 url, ET Open 은 분류 파일 + SID 위치, Snort Community 는 snort.org 룰 문서, 모르는 분류는 링크 없음', () => {
   const et = 'alert http any any -> $HOME_NET any (msg:"ET EXPLOIT Acme RCE (CVE-2026-0001)"; sid:2069042; rev:2;)';
   const link = r => CTX.ruleLink(r, { _nuclei_url: 'https://github.com/pd/t.yaml' });

@@ -135,6 +135,38 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(again, rows)
 
 
+ET5 = 'alert http any any -> any any (msg:"ET EXPLOIT X"; sid:2072931; rev:1;)'
+
+
+class FlavorTests(unittest.TestCase):
+    """본문이 같은 ET Open Suricata 5 · 7 룰은 사이트 데이터에 하나만 싣는다(11차 보완 2) — 남은 Suricata 7 룰의 also"""
+
+    def net(self, *rules):
+        return [dict(engine=e, source=s, code=c) for e, s, c in rules]
+
+    def test_same_body_becomes_one_rule(self):
+        net = self.net(("suricata7", "Suricata 7 ET Open", ET5), ("suricata5", "Suricata 5 ET Open", ET5),
+                       ("snort2", "Snort 2.9 ET Open", ET5))
+        out = ex.merge_flavors(net)
+        self.assertEqual([(r["engine"], r.get("also")) for r in out], [("suricata7", ["suricata5"]), ("snort2", None)])
+        self.assertEqual(ex.merge_flavors(out), out, "두 번째 적용은 바꾸는 것이 없다")
+        self.assertNotIn("also", net[0], "넘겨받은 룰은 고치지 않는다")
+
+    def test_different_body_or_source_stays_apart(self):
+        other = ET5.replace("rev:1", "rev:2")
+        net = self.net(("suricata7", "Suricata 7 ET Open", ET5), ("suricata5", "Suricata 5 ET Open", other),
+                       ("suricata7", "VulnCheck Community", other))
+        self.assertEqual(ex.merge_flavors(net), net, "본문이 다르면(같은 본문이 다른 출처에만 있어도) 따로 둔다")
+
+    def test_normalize_merges_carried_rows_once(self):
+        rows = [{"id": "CVE-2026-142748", "rules": {"network": self.net(
+            ("suricata7", "Suricata 7 ET Open", ET5), ("suricata5", "Suricata 5 ET Open", ET5))}}]
+        self.assertEqual(ex.normalize_rules(rows), 1)
+        net = rows[0]["rules"]["network"]
+        self.assertEqual([(r["engine"], r["also"], r["license"]) for r in net], [("suricata7", ["suricata5"], "BSD")])
+        self.assertEqual(ex.normalize_rules(rows), 0, "이월된 행에 다시 적용해도 also 가 남는다")
+
+
 class RuleManagerTests(unittest.TestCase):
     """스냅샷 — 본문을 실을 수 없는 룰은 원문을 받지 않고, 실을 수 있는 룰이 앞선다"""
 

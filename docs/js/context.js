@@ -509,10 +509,33 @@
                 { kind: 'listing', url: URL.kev, basis: 'CVE ID' })];
   }
 
+  // 네트워크 룰 하나가 여러 판을 대신하기도 한다 — export 가 본문이 같은 ET Open Suricata 5 룰을 Suricata 7 룰 하나에 싣고
+  // also 에 'suricata5' 를 적는다(src/export_dashboard_data.merge_flavors). 그 룰은 두 엔진 모두의 룰이다.
   function ruleInfo(cve, engine) {
     const rules = cve.rules || {};
-    if (NETWORK.has(engine)) return (rules.network || []).filter(r => (r.engine || 'network') === engine);
+    if (NETWORK.has(engine)) {
+      return (rules.network || []).filter(r => (r.engine || 'network') === engine || (r.also || []).includes(engine));
+    }
     return rules[engine] ? [rules[engine]] : [];
+  }
+
+  // 이 엔진에서 본 출처 이름 — 다른 판의 룰이 대신하면(also) 판 이름만 바꾼다('Suricata 7 ET Open' → 'Suricata 5 ET Open').
+  function sourceFor(rule, engine) {
+    const r = rule || {};
+    const s = String(r.source || '');
+    if (!r.engine || r.engine === engine) return s;
+    const from = engineInfo(r.engine).label;
+    return s.startsWith(from) ? engineInfo(engine).label + s.slice(from.length) : s;
+  }
+
+  // 룰 목록에 적는 엔진 이름 — 여러 판을 대신하는 룰(also)은 판을 함께 적는다('Suricata 5 · 7').
+  function ruleLabel(rule) {
+    const r = rule || {};
+    const labels = [r.engine, ...(Array.isArray(r.also) ? r.also : [])].filter(Boolean).map(e => engineInfo(e).label);
+    if (labels.length > 1 && labels.every(l => l.startsWith('Suricata '))) {
+      return 'Suricata ' + labels.map(l => l.slice('Suricata '.length)).sort().join(' · ');
+    }
+    return [...new Set(labels)].join(' · ') || engineInfo(r.engine).label;
   }
 
   function detectionRows(cve) {
@@ -523,21 +546,22 @@
     for (const engine of ordered) {
       const info = engineInfo(engine);
       // 같은 엔진이라도 룰이 온 곳이 다르면(ET Open · Snort Community) 라이선스가 달라 행을 나눈다.
+      // 엔진은 이 행의 엔진으로 둔다 — Suricata 7 룰이 Suricata 5 도 대신하면(also) Suricata 5 행의 링크는 Suricata 5 파일로 간다.
       const bySource = new Map();
       for (const r of ruleInfo(cve, engine)) {
-        const sid = ruleSource(Object.assign({ engine }, r));
+        const sid = ruleSource(Object.assign({}, r, { engine }));
         if (!bySource.has(sid)) bySource.set(sid, []);
         bySource.get(sid).push(r);
       }
       if (!bySource.size) bySource.set(ENGINE_SID[engine] || null, []);
       for (const [sid, found] of bySource) {
         const first = found[0] || {};
-        const terms = ruleTerms(Object.assign({ engine }, first));
+        const terms = ruleTerms(Object.assign({}, first, { engine }));
         // 링크는 첫 룰의 원문 — ET Open · Snort Community 는 색인에 주소가 없어 룰 본문으로 만든다(ruleLink).
-        const link = ruleLink(Object.assign({ engine }, first), cve);
+        const link = ruleLink(Object.assign({}, first, { engine }), cve);
         const url = link ? link.url : '';
         rows.push(row(info.label, 'hit', info.kind === 'check' ? '점검 템플릿' : found.length > 1 ? `룰 ${found.length}개` : '룰',
-                      { kind: info.kind, engine, url, basis: 'CVE ID', sid: sid || undefined, source_name: first.source || info.source,
+                      { kind: info.kind, engine, url, basis: 'CVE ID', sid: sid || undefined, source_name: sourceFor(first, engine) || info.source,
                         license: terms.license, author: first.author || '', count: found.length || 1,
                         detail: info.kind === 'check'
                           ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 공격 탐지 룰이 아니며 공격에도 쓰일 수 있습니다'
@@ -952,7 +976,7 @@
 
   return {
     EPSS_P_HIGH, EPSS_SCORE_HIGH, CVSS_CRITICAL, URL, ENGINES, ENGINE_ORDER, RULE_FAMILIES, SINGLE_RULE_KEYS, engineInfo, RULE_LICENSE,
-    ruleSource, ruleTerms,
+    ruleSource, ruleTerms, ruleLabel,
     ET_FILES, ruleSid, ruleLink,
     SIGNALS, SIGNAL, SIGNAL_BY_KEY, CORRELATIONS, CORRELATION, REASON, SID, ENGINE_SID,
     scoreFacts, epssHigh, patchState, hasFix, fixedVersions, detectionEngines, ruleEngines, ruleFamilies, hasCheckTemplate,

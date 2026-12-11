@@ -35,6 +35,10 @@ def _read_state() -> Dict:
             return state
         logger.info("DB에 파이프라인 상태 없음 → 파일에서 이어받기 시도")
 
+    return _read_file()
+
+
+def _read_file() -> Dict:
     try:
         with open(_STATE_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -43,14 +47,24 @@ def _read_state() -> Dict:
         return {}
 
 
-def _write_state(payload: Dict) -> None:
+def _write_state(changes: Dict) -> None:
+    """바꾼 키만 저장한다 — 값이 None 이면 그 키를 지운다. 다른 키는 건드리지 않는다.
+
+    빠른 레인(5분마다)과 벌크 레인(매시)은 동시에 돈다. 예전에는 저장할 때마다 직전에 읽은 키를 모두 다시 써서, 그 사이 다른
+    레인이 쓴 값을 옛 값으로 되돌릴 수 있었다(워터마크 · 번역 위치 · 룰 기준 시각 · 한도 사용량). DB 는 키마다 한 행이다."""
     db = _db()
-    if db is not None and db.set_pipeline_state(payload):
+    if db is not None and db.set_pipeline_state(changes):
         return
+    data = _read_file()
+    for key, value in changes.items():
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
     try:
         os.makedirs(os.path.dirname(_STATE_PATH), exist_ok=True)
         with open(_STATE_PATH, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=1, sort_keys=True)
+            json.dump(data, f, indent=1, sort_keys=True)
     except OSError as e:
         logger.warning(f"상태 파일 저장 실패: {e}")
 
@@ -102,16 +116,10 @@ def active_quarantine(quarantined: Dict[str, str], retry_after_hours: int) -> Se
 
 def write_watermark(dt_utc: datetime.datetime,
                     failures: Optional[Dict[str, int]] = None,
-                    quarantined: Optional[Dict[str, str]] = None,
-                    rpd: Optional[Dict[str, Dict[str, int]]] = None) -> None:
-    payload = _read_state()
-    payload["last_processed_until"] = dt_utc.astimezone(pytz.UTC).isoformat()
-    for key, value in (("failures", failures), ("quarantined", quarantined)):
-        payload[key] = value or None
-    if rpd is not None:
-        payload["rpd"] = rpd or None
-    _write_state(payload)
-    logger.info(f"워터마크 저장: {payload['last_processed_until']}")
+                    quarantined: Optional[Dict[str, str]] = None) -> None:
+    mark = dt_utc.astimezone(pytz.UTC).isoformat()
+    _write_state({"last_processed_until": mark, "failures": failures or None, "quarantined": quarantined or None})
+    logger.info(f"워터마크 저장: {mark}")
 
 
 def read_backfill_cursor() -> str:
@@ -121,16 +129,39 @@ def read_backfill_cursor() -> str:
 
 
 def write_backfill_cursor(after: str) -> None:
-    data = _read_state()
-    data["translation_scan_after"] = str(after or "")
-    data.pop("translation_scan_offset", None)  # 2026-12 까지 쓰던 행 번호 위치
-    _write_state(data)
+    # translation_scan_offset 은 2026-12 까지 쓰던 행 번호 위치 — 지운다.
+    _write_state({"translation_scan_after": str(after or ""), "translation_scan_offset": None})
 
 
-def write_rpd_state(rpd: Dict[str, Dict[str, int]]) -> None:
-    data = _read_state()
-    data["rpd"] = rpd or None
-    _write_state(data)
+# 한도 사용량(RPD)은 시간 칸('YYYY-MM-DDTHH', UTC)마다 센다. 하루(24시간)보다 조금 길게 두고 지난 칸은 저장할 때 버린다.
+_RPD_KEEP_HOURS = 25
+
+
+def merge_rpd_state(delta: Dict[str, Dict[str, int]],
+                    now: Optional[datetime.datetime] = None) -> None:
+    """이번 실행에서 늘어난 한도 사용량(delta, RateLimitManager.take_rpd_delta)만 저장된 값에 더한다.
+
+    예전에는 레인마다 시작할 때 읽은 사용량에 제 사용량을 더해 통째로 덮어썼다. Gemini 를 쓰지 않는 빠른 레인(5분마다)이
+    벌크 레인보다 먼저 읽고 나중에 쓰면, 그 사이 벌크 레인이 저장한 한 회차 사용량이 지워져 하루 한도를 실제보다 적게 셌다.
+    지금은 저장 직전에 다시 읽고 늘어난 만큼만 더한다 — 두 레인이 같은 순간에 저장할 때만 한쪽이 빠질 수 있다."""
+    grown = {api: {k: int(v) for k, v in (b or {}).items() if isinstance(v, (int, float)) and int(v) > 0}
+             for api, b in (delta or {}).items() if isinstance(b, dict)}
+    grown = {api: b for api, b in grown.items() if b}
+    if not grown:
+        return
+    cutoff = ((now or datetime.datetime.now(pytz.UTC)).astimezone(pytz.UTC)
+              - datetime.timedelta(hours=_RPD_KEEP_HOURS)).strftime("%Y-%m-%dT%H")
+    stored = read_rpd_state()
+    merged: Dict[str, Dict[str, int]] = {}
+    for api in set(stored) | set(grown):
+        buckets = {str(k): int(v) for k, v in (stored.get(api) or {}).items()
+                   if isinstance(v, (int, float)) and int(v) > 0} if isinstance(stored.get(api), dict) else {}
+        for key, count in grown.get(api, {}).items():
+            buckets[key] = buckets.get(key, 0) + count
+        buckets = {k: v for k, v in buckets.items() if k >= cutoff}
+        if buckets:
+            merged[api] = buckets
+    _write_state({"rpd": merged or None})
 
 
 def read_rule_update_baseline() -> str:
@@ -140,9 +171,7 @@ def read_rule_update_baseline() -> str:
 
 
 def write_rule_update_baseline(built_at: str) -> None:
-    data = _read_state()
-    data["rule_update_baseline"] = built_at
-    _write_state(data)
+    _write_state({"rule_update_baseline": built_at})
 
 
 def read_rule_window_baseline() -> str:
@@ -152,9 +181,7 @@ def read_rule_window_baseline() -> str:
 
 
 def write_rule_window_baseline(at: str) -> None:
-    data = _read_state()
-    data["rule_window_baseline"] = at
-    _write_state(data)
+    _write_state({"rule_window_baseline": at})
 
 
 def read_rule_units_seen() -> Dict[str, str]:
@@ -164,6 +191,4 @@ def read_rule_units_seen() -> Dict[str, str]:
 
 
 def write_rule_units_seen(seen: Dict[str, str]) -> None:
-    data = _read_state()
-    data["rule_units_seen"] = dict(seen)
-    _write_state(data)
+    _write_state({"rule_units_seen": dict(seen)})

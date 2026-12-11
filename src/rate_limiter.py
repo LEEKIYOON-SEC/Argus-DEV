@@ -161,6 +161,8 @@ class RateLimitManager:
         }
         self._rpd_used: Dict[str, int] = {api: 0 for api in self._rpd_limits}
         self._rpd_buckets: Dict[str, Dict[str, int]] = {api: {} for api in self._rpd_limits}
+        # 마지막으로 이월받거나 넘긴(take_rpd_delta) 때의 사용량 — 저장할 때 이 실행에서 늘어난 만큼만 더한다(state.merge_rpd_state).
+        self._rpd_base: Dict[str, Dict[str, int]] = {api: {} for api in self._rpd_limits}
         self._rpd_skip_warned: Dict[str, bool] = {}
 
         logger.info("Rate Limit Manager 초기화 완료 (Thread-Safe · RPM/TPM/RPD 모델별 추적)")
@@ -315,6 +317,7 @@ class RateLimitManager:
                     continue
                 self._rpd_buckets[api] = {str(k): int(v) for k, v in buckets.items()
                                           if isinstance(v, (int, float)) and int(v) > 0}
+                self._rpd_base[api] = dict(self._rpd_buckets[api])
                 used = self._rolling_sum(self._rpd_buckets, api)
                 self._rpd_used[api] = used
                 if used:
@@ -322,13 +325,16 @@ class RateLimitManager:
                                 f"/{self._rpd_limits[api]:,}")
 
 
-    def export_rpd_state(self) -> Dict[str, Dict[str, int]]:
+    def take_rpd_delta(self) -> Dict[str, Dict[str, int]]:
+        """마지막으로 이월받거나 넘긴 뒤 이 실행에서 늘어난 사용량(시간 칸마다). 넘긴 만큼은 다음에 다시 넘기지 않는다."""
         with self._lock:
             out: Dict[str, Dict[str, int]] = {}
-            for api in self._rpd_buckets:
-                self._rolling_sum(self._rpd_buckets, api)
-                if self._rpd_buckets[api]:
-                    out[api] = dict(self._rpd_buckets[api])
+            for api, buckets in self._rpd_buckets.items():
+                base = self._rpd_base.get(api) or {}
+                grown = {k: v - base.get(k, 0) for k, v in buckets.items() if v - base.get(k, 0) > 0}
+                if grown:
+                    out[api] = grown
+                self._rpd_base[api] = dict(buckets)
             return out
 
 

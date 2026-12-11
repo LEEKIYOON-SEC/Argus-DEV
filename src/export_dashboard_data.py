@@ -224,15 +224,44 @@ def refresh_attention(entries: list, originals=None) -> Optional[tuple]:
     return named, counted, worded
 
 
+def merge_flavors(network):
+    """본문이 같은 Suricata 5 룰을 같은 출처의 Suricata 7 룰 하나에 싣는다 — 남은 룰의 also 에 'suricata5' 를 적는다.
+
+    ET Open 은 같은 룰을 Suricata 5 · 7 판으로 따로 내는데, 지금은 두 판이 바이트까지 같다(2026-12-11 — 사이트 CVE 의
+    Suricata 5 룰 3,957개 전부). 그대로 두면 상세의 룰 목록에 같은 룰이 두 번 나온다. 본문이 다르면 따로 둔다.
+    화면만의 일이라 DB 의 스냅샷은 두 판을 그대로 둔다(알림 · 재확인은 판마다 견준다). 여러 번 적용해도 결과가 같다."""
+    if not isinstance(network, list):
+        return network
+    twins = {}
+    for r in network:
+        if isinstance(r, dict) and r.get("engine") == "suricata7" and r.get("code"):
+            twins.setdefault((rule_license.source_of(r), r["code"]), r)
+    hits = set()
+    kept = []
+    for r in network:
+        twin = None
+        if isinstance(r, dict) and r.get("engine") == "suricata5" and r.get("code"):
+            twin = twins.get((rule_license.source_of(r), r["code"]))
+        if twin is not None:
+            hits.add(id(twin))
+            continue
+        kept.append(r)
+    if not hits:
+        return network
+    return [dict(r, also=sorted(set(r.get("also") or []) | {"suricata5"})) if id(r) in hits else r for r in kept]
+
+
 def normalize_rules(entries: list) -> int:
     """이월된 행까지 모든 행의 룰 표기를 맞춘다 — 증분 export 는 바뀐 행만 DB 에서 다시 읽기 때문이다.
-    여러 번 적용해도 결과가 같다. 바뀐 행 수를 돌려준다."""
+    본문이 같은 Suricata 5 · 7 룰도 여기서 하나로 싣는다(merge_flavors). 여러 번 적용해도 결과가 같다. 바뀐 행 수를 돌려준다."""
     changed = 0
     for e in entries:
         rules = e.get("rules")
         if not isinstance(rules, dict) or not rules:
             continue
         fixed = {k: _credited(v, drop_code=k in LINK_ONLY_ENGINES) for k, v in rules.items() if v}
+        if "network" in fixed:
+            fixed["network"] = merge_flavors(fixed["network"])
         if fixed != rules:
             e["rules"] = fixed
             changed += 1

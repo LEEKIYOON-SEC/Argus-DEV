@@ -877,6 +877,9 @@ table.ev-table { min-width: 0; }
 .rule-preview { max-height: 260px; margin: 0 12px 10px; padding: 10px 12px; overflow: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
   font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rule-preview[hidden] { display: none; }
+/* 엔진 · 출처마다 처음 몇 개만 펼치고 나머지는 '나머지 N개 보기'로(renderRuleList) */
+.rule-item[hidden] { display: none; }
+.rule-more { display: block; margin: 0 12px 8px; padding: 2px 0; background: none; border: none; color: var(--accent); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 @container (max-width: 640px) {
   .ev-panel { margin-left: 0; }
   .rule-row { grid-template-columns: minmax(0, 1fr); }

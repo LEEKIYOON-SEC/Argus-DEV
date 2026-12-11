@@ -427,6 +427,32 @@ test('탐지 룰 목록 — VulnCheck 는 Apache-2.0(Snort Community 아님) · 
   assert.match(items[2], /rule-body-btn/);
 });
 
+test('탐지 룰 목록 — 엔진 · 출처마다 5개만 펼치고 나머지는 접는다, 본문이 같은 Suricata 5 · 7 은 한 줄(11차 보완 2)', () => {
+  const d = dashboard();
+  const net = [];
+  for (let i = 1; i <= 8; i++) {
+    net.push({ engine: 'suricata7', source: 'Suricata 7 ET Open', also: ['suricata5'],
+               code: `alert http any any -> any any (msg:"ET EXPLOIT NemesIIS M${i}"; sid:${2072930 + i}; rev:1;)` });
+  }
+  for (let i = 1; i <= 3; i++) {
+    net.push({ engine: 'snort2', source: 'Snort 2.9 Community', code: `alert tcp any any -> any any (msg:"SERVER-IIS ${i}"; sid:${67592 + i}; rev:1;)` });
+  }
+  const html = d.run(`renderRuleList({ id: 'CVE-2026-142748', rule_engines: ['suricata7', 'suricata5', 'snort2'],
+    rules: { network: ${JSON.stringify(net)} } })`);
+  const shown = html.split('<div class="rule-item">').slice(1);
+  assert.doesNotMatch(html, /class="rule-eng">Suricata 5</, 'Suricata 5 는 합친 줄에 적혀 있어 본문 없는 줄을 따로 만들지 않는다');
+  assert.equal(shown.length, 5 + 3, '묶음마다 처음 5개는 펼쳐 둔다');
+  assert.equal((html.match(/<div class="rule-item rule-extra" data-group="g0" hidden>/g) || []).length, 3, 'ET Open 의 나머지 3개는 접어 둔다');
+  assert.match(html, /<button type="button" class="rule-more" data-action="rule-more" data-group="g0" data-more="3" aria-expanded="false">나머지 3개 보기<\/button>/);
+  assert.doesNotMatch(html, /data-group="g1"/, '5개 이하인 묶음(Snort Community 3개)은 접지 않는다');
+  assert.match(shown[0], /class="rule-eng">Suricata 5 · 7</, '본문이 같아 하나로 실린 룰은 두 판을 함께 적는다');
+  assert.match(shown[5], /class="rule-eng">Snort 2</);
+  const ids = [...html.matchAll(/id="(d-rule-\d+)"/g)].map(m => m[1]);
+  assert.equal(ids.length, 11, '접힌 룰도 본문 칸이 있다');
+  assert.equal(new Set(ids).size, ids.length, '본문 칸 id 는 겹치지 않는다');
+  assert.ok(html.indexOf('data-more="3"') > html.lastIndexOf('data-group="g0" hidden'), '버튼은 묶음 끝에 — 펼치면 접기 버튼이 마지막 룰 아래');
+});
+
 test('대시보드 — 전체 데이터 전에 CI 사전 계산으로 먼저 그리고, 숫자는 같다', () => {
   const live = dashboard();
   live.run('renderDashboard();');
