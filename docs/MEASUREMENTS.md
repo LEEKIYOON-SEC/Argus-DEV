@@ -8,7 +8,7 @@
 
 ---
 
-## 2026-12-11 · 12차 — Sigma · Splunk · YARA · CrowdSec 를 다 싣으면 (SigmaHQ 97a340d · Splunk security_content f1665b3 · YARA Forge core 12-11 · 운영 export 01:48 UTC)
+## 2026-12-11 · 12차 — Sigma · Splunk · YARA · CrowdSec 을 다 실으면 (SigmaHQ 97a340d · Splunk security_content f1665b3 · YARA Forge core 12-11 · 운영 export 01:48 UTC)
 
 ```
 원본             SigmaHQ 저장소 전체(.yml 4,560개), Splunk security_content 의 detections · removed/detections(.yml 2,244 · 317개),
