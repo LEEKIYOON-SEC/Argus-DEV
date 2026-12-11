@@ -176,7 +176,7 @@ Pick = Tuple[Dict, Dict]  # (색인 항목, 라이선스 표기를 바로잡은 
 def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, Pick]]:
     """스냅샷에 실을 색인 항목 — (네트워크 룰, 엔진마다 하나씩 싣는 룰).
 
-    네트워크 룰은 색인에 있는 것을 다 싣고 엔진별로 묶는다(색인이 엔진마다 3건까지 담는다 — VulnCheck 는 따로, 묶음 전체).
+    네트워크 룰은 색인에 있는 것을 다 싣고 엔진별로 묶는다(색인이 엔진 · 출처마다 3건까지 담는다 — VulnCheck 는 20건).
     CVE 당 3건으로 자르면 같은 CVE 의 다른 룰이 화면에 나오지 않았다(INVARIANTS §6-2).
     sigma · yara · splunk · CrowdSec 은 본문을 실을 수 있는 룰이 링크만 둔 룰보다 앞선다.
     """
