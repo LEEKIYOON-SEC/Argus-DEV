@@ -173,25 +173,28 @@ def _pack(entry: Dict) -> Dict:
 Pick = Tuple[Dict, Dict]  # (색인 항목, 라이선스 표기를 바로잡은 사본)
 
 
-def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, Pick]]:
-    """스냅샷에 실을 색인 항목 — (네트워크 룰, 엔진마다 하나씩 싣는 룰).
+def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, List[Pick]]]:
+    """스냅샷에 실을 색인 항목 — (네트워크 룰, 엔진 칸마다의 룰 목록).
 
-    네트워크 룰은 색인에 있는 것을 다 싣고 엔진별로 묶는다(색인도 네트워크 룰은 상한 없이 담는다 — build_rule_index._limit).
-    CVE 당 3건으로 자르면 같은 CVE 의 다른 룰이 화면에 나오지 않았다(INVARIANTS §6-2).
-    sigma · yara · splunk · CrowdSec 은 본문을 실을 수 있는 룰이 링크만 둔 룰보다 앞선다.
+    탐지 룰은 색인에 있는 것을 다 싣는다(색인도 상한 없이 담는다 — build_rule_index._limit). 네트워크 룰은 엔진별로 묶어 network
+    목록에, Sigma · Splunk · YARA · CrowdSec 은 엔진 칸마다 목록으로 — 본문을 실을 수 있는 룰이 링크만 둔 룰보다, Splunk 가 지금
+    배포하는 룰이 ESCU 에서 뺀 룰보다 앞서고, 그 안에서는 색인 순서다. 엔진마다 하나만 싣던 때(12차 전)에는 같은 CVE 의 다른 룰이 화면에 나오지 않았다(INVARIANTS §6-2).
+    nuclei 점검 템플릿은 하나만 싣는다.
     """
     queues: Dict[str, List[Pick]] = {}
-    single: Dict[str, Pick] = {}
+    single: Dict[str, List[Pick]] = {}
     for entry in entries:
         engine = entry.get("engine", "")
         packed = _pack(entry)
-        if packed.get("link_only"):
-            single.setdefault(engine, (entry, packed))
+        if engine in rule_license.SINGLE_DETECTION_ENGINES:
+            single.setdefault(engine, []).append((entry, packed))
+        elif packed.get("link_only"):
+            single.setdefault(engine, [(entry, packed)])
         elif engine in rule_license.NETWORK_ENGINES:
             queues.setdefault(engine, []).append((entry, packed))
-        elif engine in rule_license.SINGLE_DETECTION_ENGINES:
-            if engine not in single or single[engine][1].get("link_only"):
-                single[engine] = (entry, packed)
+    for picks in single.values():
+        # 링크만 둔 룰과 Splunk 가 ESCU 에서 뺀 룰(참고용)은 뒤로 — 같은 쪽 안에서는 색인 순서(정렬은 안정적이다).
+        picks.sort(key=lambda pick: (bool(pick[1].get("link_only")), rule_license.removed(pick[0])))
     return [pick for queue in queues.values() for pick in queue], single
 
 
@@ -255,17 +258,21 @@ class RuleManager:
                 rules["network"].append({**packed, "code": code})
             else:
                 missed += 1
-        for engine, (entry, packed) in single.items():
-            if packed.get("link_only"):
-                # 본문을 싣지 않는 룰(점검 템플릿 · 라이선스를 확인하지 못한 YARA) — 원문을 받지 않는다.
-                rules[engine] = packed
-                continue
-            code = _fetch_text(entry)
-            if code:
-                rules[engine] = {**packed, "code": code,
-                                 "author": packed["author"] or author_of(code)}
-            else:
-                missed += 1
+        for engine, picks in single.items():
+            found_here: List[Dict] = []
+            for entry, packed in picks:
+                if packed.get("link_only"):
+                    # 본문을 싣지 않는 룰(점검 템플릿 · 라이선스를 확인하지 못한 YARA) — 원문을 받지 않는다.
+                    found_here.append(packed)
+                    continue
+                code = _fetch_text(entry)
+                if code:
+                    found_here.append({**packed, "code": code, "author": packed["author"] or author_of(code)})
+                else:
+                    missed += 1
+            if found_here:
+                # 탐지 룰 칸은 목록, nuclei 점검 템플릿은 하나(rule_license.SINGLE_DETECTION_ENGINES).
+                rules[engine] = found_here if engine in rule_license.SINGLE_DETECTION_ENGINES else found_here[0]
 
         if missed:
             logger.warning(f"  {cve_id}: 색인에 있는 룰 {missed}건의 원문을 받지 못했다 "
@@ -287,9 +294,10 @@ def missing(cve_id: str, snapshot) -> bool:
     남았다), 본문이 링크의 줄 범위보다 길면(다른 룰까지 실린 옛 스냅샷) 다시 본다.
     """
     network, single = _choose(RuleManager.lookup(cve_id))
-    picks = [entry for entry, _ in network + list(single.values())]
+    picks = [entry for entry, _ in network + [pick for group in single.values() for pick in group]]
     snap = snapshot if isinstance(snapshot, dict) else {}
-    singles = [r for k, r in snap.items() if k != "network" and isinstance(r, dict)]
+    # 엔진 칸은 목록(12차부터) 또는 dict(그 전 스냅샷) — 엔진마다 하나만 실은 옛 스냅샷은 나머지 룰이 빠진 것으로 보여 다시 만든다.
+    singles = [r for k, v in snap.items() if k != "network" for r in rule_license.as_list(v)]
     have = {rule_key(r): r for r in [r for r in (snap.get("network") or []) if isinstance(r, dict)] + singles}
     for entry in picks:
         old = have.get(rule_key(entry))

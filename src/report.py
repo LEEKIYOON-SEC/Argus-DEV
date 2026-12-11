@@ -50,31 +50,32 @@ _NET_SOURCE = rule_license.SOURCE_NAMES
 _CROWDSEC_BRIEF = (("crowdsec_appsec", "CrowdSec AppSec (WAF virtual patch)"), ("crowdsec_scenario", "CrowdSec scenario"))
 
 
+_SINGLE_NAME = {"sigma": (r"^title:\s*(.+)$",), "yara": (r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)",),
+                "splunk": (r"^name:\s*(.+)$",)}
+_SINGLE_LABEL = {"sigma": "Sigma", "yara": "YARA", "splunk": "Splunk ESCU", **dict(_CROWDSEC_BRIEF)}
+
+
+def _single_line(key: str, rule: Dict) -> str:
+    code = rule.get("code")
+    patterns = _SINGLE_NAME.get(key, (r"^description:\s*(.+)$", r"^name:\s*(.+)$"))
+    name = next((found for found in (_first(p, code) for p in patterns) if found), "") or _tail(rule.get("url"))
+    removed = " (removed from Splunk ESCU)" if rule_license.removed(rule) else ""
+    return f"{_SINGLE_LABEL.get(key, key)}: {name}{removed}"
+
+
 def rules_brief(rules: Optional[Dict]) -> List[str]:
     """찾은 공개 탐지 룰 → 지시문 한 줄씩(엔진 · 이름 · SID). 룰 본문은 넘기지 않는다.
-    엔진마다 하나씩 싣는 룰을 네트워크 룰보다 먼저 적는다 — VulnCheck 처럼 한 CVE 에 네트워크 룰이 많으면(최대 13개)
-    상한(_MAX_RULE_LINES) 안에 Sigma · YARA · CrowdSec 줄이 들어가지 못했다."""
+    엔진 칸(Sigma · YARA · Splunk · CrowdSec)마다 첫 룰을 네트워크 룰보다 먼저 적고, 엔진 칸의 나머지 룰은 그 뒤에 적는다 —
+    VulnCheck 처럼 한 CVE 에 네트워크 룰이 많으면(최대 13개) 상한(_MAX_RULE_LINES) 안에 Sigma · YARA · CrowdSec 줄이 들어가지
+    못했고, 엔진 칸도 목록이 되자(12차 — Sigma 최대 14개) 한 엔진이 상한을 다 채울 수 있다."""
     if not isinstance(rules, dict):
         return []
     out: List[str] = []
-    sigma = rules.get("sigma")
-    if isinstance(sigma, dict):
-        title = _first(r"^title:\s*(.+)$", sigma.get("code")) or _tail(sigma.get("url"))
-        out.append(f"Sigma: {title}")
-    yara = rules.get("yara")
-    if isinstance(yara, dict):
-        name = _first(r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)", yara.get("code")) or _tail(yara.get("url"))
-        out.append(f"YARA: {name}")
-    splunk = rules.get("splunk")
-    if isinstance(splunk, dict):
-        name = _first(r"^name:\s*(.+)$", splunk.get("code")) or _tail(splunk.get("url"))
-        out.append(f"Splunk ESCU: {name}")
-    for key, label in _CROWDSEC_BRIEF:
-        rule = rules.get(key)
-        if isinstance(rule, dict):
-            code = rule.get("code")
-            name = _first(r"^description:\s*(.+)$", code) or _first(r"^name:\s*(.+)$", code) or _tail(rule.get("url"))
-            out.append(f"{label}: {name}")
+    rest: List[str] = []
+    for key in ("sigma", "yara", "splunk") + tuple(k for k, _ in _CROWDSEC_BRIEF):
+        lines = [_single_line(key, r) for r in rule_license.as_list(rules.get(key))]
+        out += lines[:1]
+        rest += lines[1:]
     seen = {}
     for net in rules.get("network") or []:
         if not isinstance(net, dict):
@@ -92,6 +93,7 @@ def rules_brief(rules: Optional[Dict]) -> List[str]:
     for v in seen.values():
         name = f"sid {v['sid']}" if v["sid"] else "rule"
         out.append(f"{' · '.join(v['families'])} ({v['source']}) {name}" + (f": {v['msg']}" if v["msg"] else ""))
+    out += rest
     nuclei = rules.get("nuclei")
     if isinstance(nuclei, dict):
         out.append(f"nuclei template: {_tail(nuclei.get('url')) or 'available'}")

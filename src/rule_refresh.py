@@ -157,6 +157,9 @@ def without(rules, units) -> Dict:
     for key, value in rules.items():
         if key == "network":
             out[key] = [r for r in value or [] if isinstance(r, dict) and rule_license.unit_of(r) not in units]
+        elif isinstance(value, list):
+            kept = [r for r in rule_license.as_list(value) if rule_license.unit_of(r) not in units]
+            out[key] = kept or None
         elif isinstance(value, dict) and rule_license.unit_of(value) in units:
             out[key] = None
         else:
@@ -180,8 +183,7 @@ def found_labels(rules) -> List[str]:
         if label not in out:
             out.append(label)
     for key in rule_license.SINGLE_DETECTION_ENGINES:
-        rule = snap.get(key)
-        if isinstance(rule, dict):
+        for rule in rule_license.as_list(snap.get(key)):
             label = _title({**rule, "engine": rule.get("engine") or key})
             if label not in out:
                 out.append(label)
@@ -239,16 +241,21 @@ def detection_rules(snapshot) -> List[Dict]:
     """스냅샷의 탐지 룰(네트워크 · Sigma · YARA · Splunk · CrowdSec) — nuclei 점검 템플릿은 뺀다."""
     snap = snapshot if isinstance(snapshot, dict) else {}
     out = [r for r in (snap.get("network") or []) if isinstance(r, dict)]
-    out += [snap[k] for k in rule_license.SINGLE_DETECTION_ENGINES if isinstance(snap.get(k), dict)]
+    for key in rule_license.SINGLE_DETECTION_ENGINES:
+        # 엔진 칸은 목록(12차부터) 또는 dict(그 전 스냅샷). 칸 이름이 곧 엔진이라 옛 룰에 engine 이 없어도 채운다.
+        out += [r if r.get("engine") else {**r, "engine": key} for r in rule_license.as_list(snap.get(key))]
     return out
 
 
 def ident(rule: Dict) -> Tuple[str, str]:
     """판이 바뀌어도 같은 룰이면 같은 값 — 네트워크는 출처 · SID, Sigma · Splunk 는 링크(브랜치 경로라 그대로다),
-    YARA 는 커밋 · 줄 범위를 뺀 파일 경로(YARA Forge 는 원 저장소에 새 커밋이 생기면 내용이 같아도 링크를 옮긴다)."""
+    YARA 는 커밋 · 줄 범위를 뺀 파일 경로(YARA Forge 는 원 저장소에 새 커밋이 생기면 내용이 같아도 링크를 옮긴다)와 룰 이름 —
+    한 파일에 룰이 여럿이라 엔진 칸이 목록이 되자(12차) 경로만으로는 다른 룰이 같은 룰로 읽힌다. 본문이 없으면 경로만."""
     if (rule.get("engine") or "") == "yara":
         url = (rule.get("url") or "").split("#", 1)[0]
-        return "yara", re.sub(r"/blob/[^/]+/", "/", url)
+        path = re.sub(r"/blob/[^/]+/", "/", url)
+        m = _YARA_NAME.search(rule.get("code") or "")
+        return "yara", f"{path}#{m.group(1)}" if m else path
     return rule_key(rule)
 
 
@@ -366,7 +373,7 @@ def _describe(kind: str, pairs: List[Tuple[Optional[Dict], Dict]]) -> Dict:
             text = label + " (" + " / ".join(" ".join(x for x in (names, rev) if x) for rev, names in parts) + ")"
         shown = next((new for _old, new in pairs if "Suricata 7" in (new.get("source") or "")), first_new)
     else:
-        label = f"{_title(first_new)} {_name(first_new)}"
+        label = f"{_title(first_new)} {_name(first_new)}" + (" (Splunk 가 제거한 룰)" if rule_license.removed(first_new) else "")
         old = pairs[0][0]
         word = _VER_WORD.get(engine, "")
         old_v, new_v = (version(old) if old else ""), version(first_new)
@@ -400,7 +407,9 @@ def changes(old_snapshot, new_rules, built_at: str = "", quiet=frozenset()) -> L
             continue
         prev = old.get(ident(rule))
         if prev is None:
-            if not _new_enough(rule, built_at):
+            # 본문이 없는 룰(링크만 싣는 YARA)은 새로 붙어도 알리지 않는다(INVARIANTS §6-2) — 엔진 칸이 목록이 되자(12차) 이런 룰이
+            # 본문을 실은 룰 옆에 함께 실린다.
+            if not rule.get("code") or not _new_enough(rule, built_at):
                 continue
             kind = "added"
         else:

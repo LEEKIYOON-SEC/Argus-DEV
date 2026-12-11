@@ -148,6 +148,26 @@ test('탐지 근거 행 — 본문이 같아 Suricata 7 룰 하나에 실린 Sur
   assert.equal(CTX.ruleLabel({ engine: 'snort2' }), 'Snort 2');
 });
 
+test('탐지 근거 행 — 엔진 칸은 목록(12차): Sigma 여러 개 · 출처가 다르면 행을 나눔 · Splunk 가 뺀 룰은 그렇게 적음 · 옛 dict 도 읽음', () => {
+  const splunk = p => `https://github.com/splunk/security_content/blob/develop/${p}.yml`;
+  const cve = row({ id: 'CVE-2025-59287', rule_engines: ['sigma', 'splunk'], rules: {
+    sigma: [{ source: 'SigmaHQ', url: 'https://github.com/SigmaHQ/sigma/blob/master/a.yml', code: 'title: a' },
+            { source: 'SigmaHQ', url: 'https://github.com/SigmaHQ/sigma/blob/master/b.yml', code: 'title: b' },
+            { source: 'VulnCheck Community', url: 'https://github.com/vulncheck-oss/x/blob/main/c.yml', code: 'title: c' }],
+    splunk: [{ engine: 'splunk', source: 'Splunk ESCU', url: splunk('detections/endpoint/one'), code: 'name: one' },
+             { engine: 'splunk', source: 'Splunk ESCU', url: splunk('removed/detections/endpoint/old'), code: 'name: old' }] } });
+  const rows = CTX.derive(cve, { today: TODAY }).detection.rows;
+  assert.deepEqual(rows.map(r => [r.source, r.sid, r.count, r.removed]),
+    [['Sigma', 'sigma', 2, undefined], ['Sigma', 'vulncheck-community', 1, undefined], ['Splunk ESCU', 'splunk', 2, 1]]);
+  assert.equal(rows[2].detail, '2개 중 1개는 Splunk 가 ESCU 에서 뺀 룰입니다(참고용)');
+  assert.deepEqual(CTX.ruleSourcesOf(cve).sort(), ['sigma', 'splunk', 'vulncheck-community']);
+  const old = row({ id: 'CVE-2021-1', rule_engines: ['yara'], rules: { yara: { source: 'YARA Forge', url: 'https://x/y.yar', code: 'rule y {}' } } });
+  assert.deepEqual(CTX.derive(old, { today: TODAY }).detection.rows.map(r => [r.source, r.count]), [['YARA', 1]], '엔진마다 하나 싣던 때의 행');
+  assert.deepEqual(CTX.asList(null), []);
+  assert.equal(CTX.ruleRemoved({ engine: 'splunk', url: splunk('removed/detections/x/y') }), true);
+  assert.equal(CTX.ruleRemoved({ engine: 'sigma', url: 'https://x/removed/detections/y.yml' }), false);
+});
+
 test('룰 원문 링크 — 색인 url, ET Open 은 분류 파일 + SID 위치, Snort Community 는 snort.org 룰 문서, 모르는 분류는 링크 없음', () => {
   const et = 'alert http any any -> $HOME_NET any (msg:"ET EXPLOIT Acme RCE (CVE-2026-0001)"; sid:2069042; rev:2;)';
   const link = r => CTX.ruleLink(r, { _nuclei_url: 'https://github.com/pd/t.yaml' });

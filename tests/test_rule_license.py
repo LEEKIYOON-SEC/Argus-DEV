@@ -122,7 +122,8 @@ class ExportTests(unittest.TestCase):
     def test_normalize_rules_fixes_carried_rows(self):
         rows = self.rows()
         self.assertEqual(ex.normalize_rules(rows), 2)
-        yara = rows[0]["rules"]["yara"]
+        self.assertEqual(len(rows[0]["rules"]["yara"]), 1, "엔진 칸은 목록(12차) — 옛 행의 dict 도 목록으로")
+        yara = rows[0]["rules"]["yara"][0]
         self.assertNotIn("code", yara)
         self.assertTrue(yara["link_only"])
         net = rows[1]["rules"]["network"]
@@ -170,7 +171,7 @@ class FlavorTests(unittest.TestCase):
 class RuleManagerTests(unittest.TestCase):
     """스냅샷 — 본문을 실을 수 없는 룰은 원문을 받지 않고, 실을 수 있는 룰이 앞선다"""
 
-    def test_link_only_yara_is_not_fetched_and_licensed_one_wins(self):
+    def test_link_only_yara_is_not_fetched_and_licensed_one_comes_first(self):
         index = {"CVE-2026-0002": [
             {"engine": "yara", "source": "YARA Forge", "license_url": "N/A",
              "url": "https://github.com/sbousseaden/YaraHunts//blob/71b2/a.yar", "author": "S"},
@@ -187,7 +188,9 @@ class RuleManagerTests(unittest.TestCase):
             rules, complete = rm.RuleManager().search_public_only("CVE-2026-0002")
         self.assertTrue(complete)
         self.assertEqual(fetched, ["https://github.com/Neo23x0/signature-base/blob/94a1/b.yar"])
-        self.assertEqual((rules["yara"]["license"], rules["yara"]["code"]), ("DRL 1.1", "rule ok {}"))
+        # 엔진 칸은 목록(12차) — 본문을 실을 수 있는 룰이 앞서고, 링크만 둔 룰은 본문 없이 뒤에
+        self.assertEqual([(r["license"], r.get("code"), bool(r.get("link_only"))) for r in rules["yara"]],
+                         [("DRL 1.1", "rule ok {}", False), (rules["yara"][1]["license"], None, True)])
 
     def test_only_link_only_yara_is_kept_as_link(self):
         index = {"CVE-2026-0003": [{"engine": "yara", "source": "YARA Forge", "license_url": "N/A",
@@ -196,8 +199,9 @@ class RuleManagerTests(unittest.TestCase):
                 mock.patch.object(rm, "_fetch_text", side_effect=AssertionError("받지 않는다")):
             rules, complete = rm.RuleManager().search_public_only("CVE-2026-0003")
         self.assertTrue(complete)
-        self.assertTrue(rules["yara"]["link_only"])
-        self.assertNotIn("code", rules["yara"])
+        self.assertEqual(len(rules["yara"]), 1)
+        self.assertTrue(rules["yara"][0]["link_only"])
+        self.assertNotIn("code", rules["yara"][0])
 
     def test_snapshot_keeps_every_indexed_network_rule(self):
         # 2026-10-22 운영: CVE 당 3건으로 자르던 때는 CVE-2026-109619 의 Snort 2.9 sid 67375 · Snort 3 sid 67360 · 67375 가

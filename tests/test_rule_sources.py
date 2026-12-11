@@ -395,16 +395,19 @@ class SourceCapTests(unittest.TestCase):
         et = [e["path"] for e in index["CVE-2026-142748"] if e["source"] == "Snort 2.9 ET Open"]
         self.assertEqual(et, [f"Snort 2.9 ET Open:sid{s}" for s in range(2072931, 2072939)])
 
-    def test_other_engines_are_still_capped(self):
+    def test_detection_rules_are_not_capped_but_check_templates_are(self):
         index = {}
-        for i in range(5):
-            bri._add(index, "CVE-2026-1", {"engine": "sigma", "source": "SigmaHQ", "path": f"s{i}"})
-            bri._add(index, "CVE-2026-1", {"engine": "sigma", "source": "VulnCheck Community", "path": f"v{i}"})
+        for i in range(15):
+            for engine, source in (("sigma", "SigmaHQ"), ("splunk", "Splunk ESCU"), ("yara", "YARA Forge"),
+                                   ("crowdsec_appsec", "CrowdSec"), ("sigma", "VulnCheck Community")):
+                bri._add(index, "CVE-2026-1", {"engine": engine, "source": source, "path": f"{engine}-{source}-{i}"})
+            bri._add(index, "CVE-2026-1", {"engine": "nuclei", "source": "nuclei-templates", "path": f"n{i}"})
         for i in range(30):
-            bri._add(index, "CVE-2026-1", {"engine": "snort2", "source": "VulnCheck Community", "path": f"n{i}"})
+            bri._add(index, "CVE-2026-1", {"engine": "snort2", "source": "VulnCheck Community", "path": f"v{i}"})
         by = collections.Counter((e["engine"], e["source"]) for e in index["CVE-2026-1"])
-        self.assertEqual(by, {("sigma", "SigmaHQ"): bri.MAX_PER_ENGINE, ("sigma", "VulnCheck Community"): 5,
-                              ("snort2", "VulnCheck Community"): 30})
+        self.assertEqual(by, {("sigma", "SigmaHQ"): 15, ("splunk", "Splunk ESCU"): 15, ("yara", "YARA Forge"): 15,
+                              ("crowdsec_appsec", "CrowdSec"): 15, ("sigma", "VulnCheck Community"): 15,
+                              ("nuclei", "nuclei-templates"): bri.MAX_PER_ENGINE, ("snort2", "VulnCheck Community"): 30})
 
     def test_groups(self):
         talos = {"engine": "snort2", "source": "Snort 2.9 Community"}
@@ -412,8 +415,9 @@ class SourceCapTests(unittest.TestCase):
         vc = {"engine": "snort2", "source": "VulnCheck Community"}
         self.assertEqual(len({bri._cap_group(e) for e in (talos, et, vc)}), 3)
         self.assertEqual({bri._limit(bri._cap_group(e)) for e in (talos, et, vc)}, {None}, "네트워크 룰은 상한이 없다")
-        self.assertEqual(bri._limit(bri._cap_group({"engine": "yara", "source": "VulnCheck Community"})), 20)
-        self.assertEqual(bri._limit(("sigma", "sigma")), bri.MAX_PER_ENGINE)
+        self.assertEqual({bri._limit((engine, "x")) for engine in ("sigma", "splunk", "yara", "crowdsec_appsec", "crowdsec_scenario")},
+                         {None}, "Sigma · Splunk · YARA · CrowdSec 도 상한이 없다(12차)")
+        self.assertEqual(bri._limit(("nuclei", "nuclei")), bri.MAX_PER_ENGINE)
         self.assertEqual(bri._cap_group({"engine": "sigma", "path": "x"}), ("sigma", "sigma"))
 
 
@@ -435,15 +439,16 @@ class SnapshotTests(unittest.TestCase):
                 mock.patch.object(rm.requests, "get", side_effect=AssertionError("본문은 색인에 있다")):
             return rm.RuleManager().search_public_only("CVE-2023-35078")
 
-    def test_crowdsec_rules_are_single_rules_with_their_version(self):
+    def test_crowdsec_rules_are_listed_with_their_version(self):
         scenario = dict(CS_APPSEC, engine="crowdsec_scenario", ver="0.3", url="https://github.com/crowdsecurity/hub/blob/master/s.yaml",
                         path="scenarios/crowdsecurity/s.yaml", code="type: trigger\nfilter: x\n")
         rules, complete = self.search([CS_APPSEC, scenario, dict(CS_APPSEC, path="other", url="https://x/other.yaml")])
         self.assertTrue(complete)
         self.assertEqual(set(rules), set(rr.RULE_KEYS))
-        self.assertEqual((rules["crowdsec_appsec"]["ver"], rules["crowdsec_appsec"]["license"]), ("0.2", "MIT"))
-        self.assertEqual(rules["crowdsec_appsec"]["url"], CS_APPSEC["url"], "엔진마다 하나 — 색인에 먼저 나온 룰")
-        self.assertEqual(rules["crowdsec_scenario"]["ver"], "0.3")
+        self.assertEqual([(r["ver"], r["license"]) for r in rules["crowdsec_appsec"]], [("0.2", "MIT"), ("0.2", "MIT")])
+        self.assertEqual([r["url"] for r in rules["crowdsec_appsec"]], [CS_APPSEC["url"], "https://x/other.yaml"],
+                         "엔진 칸은 목록(12차) — 색인 순서대로 다")
+        self.assertEqual([r["ver"] for r in rules["crowdsec_scenario"]], ["0.3"])
         self.assertEqual(rr.found_kind(rules), "detection", "CrowdSec 가상 패치 · 시나리오는 탐지 룰이다")
 
     def test_new_crowdsec_version_is_seen_again(self):

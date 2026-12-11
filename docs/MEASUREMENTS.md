@@ -8,6 +8,38 @@
 
 ---
 
+## 2026-12-11 · 12차 — Sigma · Splunk · YARA · CrowdSec 를 다 싣으면 (SigmaHQ 97a340d · Splunk security_content f1665b3 · YARA Forge core 12-11 · 운영 export 01:48 UTC)
+
+```
+원본             SigmaHQ 저장소 전체(.yml 4,560개), Splunk security_content 의 detections · removed/detections(.yml 2,244 · 317개),
+                 YARA Forge core 묶음(1.7MB), CrowdSec 허브 색인(12-10). 실제 collect_* 로 '지금'(단일 엔진 묶음마다 3개 · 화면은 엔진마다
+                 하나, 12차 전 고르기를 흉내)과 '다 싣기'를 견줌. 운영 12-11 색인과 수가 맞다(Sigma CVE 182 · Splunk 214 · YARA 71)
+엔진별            Sigma CVE 182 · 2개 이상 68 · 3개 넘음 24 · 최대 14(CVE-2021-1675) · 항목 293 → 364(아래 시험 정보 3개를 뺀 수)
+                 Splunk CVE 214 · 2개 이상 88(사이트 87) · 3개 넘음 31 · 최대 17(CVE-2025-59287) · 항목 357 → 484
+                 YARA CVE 71 · 2개 이상 35(사이트 34) · 3개 넘음 15 · 최대 10(CVE-2024-1709) · 항목 130 → 163
+                 CrowdSec AppSec 2개 이상 1(CVE-2026-20127) · 시나리오 0
+사이트 CVE         상세 룰 줄(이 엔진들) 731 → 1,273 · 원문 받기(재확인 한 바퀴) 459 → 992 · 링크만 싣는 룰 9 · 사이트 데이터 파일마다 +1.86MB ·
+                 가장 큰 CVE-2025-59287 111KB
+'새 룰' 알림       CVE 40 · 85줄(고친 날짜가 30일 안 84 · 날짜 없음 1) — 많은 순 CVE-2025-59287 9 · CVE-2026-114938 8 · CVE-2021-44228 5 ·
+                 CVE-2026-132825 5. 보완 1 · 2(네트워크 룰, CVE 122)와 겹침 7 → 함께 반영하면 CVE 155
+판 갱신           12-06 → 12-11 색인(엔진마다 3개까지)에서 판(ver)이 바뀐 사이트 CVE — Splunk 첫 항목만 3 · 든 것 모두 10, Sigma 1 · 1
+Splunk 가 뺀 탐지   removed/detections 317개 모두 status: removed. 색인 항목 112 · 그것만 있는 CVE 66(모두 사이트) · 섞인 CVE 82 ·
+                 이 룰 말고 탐지 룰이 없는 CVE 60(CVE-2016-4859 · CVE-2018-8440 · CVE-2019-8331 …). detections 의 status 는
+                 production 2,140 · experimental 99 · deprecated 5(CVE 를 적은 것 0)
+SigmaHQ 폴더       CVE 를 적은 .yml(cves_in) — rules · rules-* 301(status experimental 59 · test 232 · stable 10) · deprecated 5 ·
+                 unsupported 4 · regression_data 3. 색인은 이름에 '/rules' 가 든 파일을 읽어 regression_data/rules-…/info.yml(룰마다
+                 둔 시험 정보 — 제목 · 경로에 CVE)도 Sigma 룰로 실었다: 운영 12-11 색인 · 사이트에서 CVE-2024-49113 · CVE-2025-55182 ·
+                 CVE-2026-33829 의 Sigma 칸이 이 파일(진짜 Sigma 룰은 따로 1 · 2 · 1개). rules · rules-* 폴더만 읽게 고친 뒤 다시 잼 —
+                 위 수(Sigma 2개 이상 68 · 항목 364 · 줄 1,273 · 받기 992 · +1.86MB). 알림 후보는 그대로 CVE 40 · 85줄: 운영 스냅샷의
+                 Sigma 가 이 파일이라 진짜 룰은 모두 새로 붙는다(고친 색인으로 '지금'을 흉내 내면 CVE-2025-55182 가 빠진 39 — 운영과 다르다)
+화면(실데이터)      운영 데이터(12-10 사이트 파일 + 12-11 cves.json)의 CVE 다섯에 다 실은 룰(CVE-2025-59287 Splunk 17 · CVE-2021-1675
+                 Sigma 14 · CVE-2024-1709 YARA 10 · CVE-2021-44228 · Splunk 가 뺀 룰만 있는 CVE-2016-4859)을 실제 _choose · normalize_rules
+                 로 넣음 — 브라우저 실데이터 검사 393 · 360 · 320px 통과, '나머지 N개 보기' 펼치기 · 접기, 문서 폭 = 화면 폭, 오류 없음.
+                 처음에는 Splunk 가 뺀 룰이 지금 룰 앞에 나와 뒤로 보내게 고쳤다
+검사             Python 538 · 노드 139(1 건너뜀 — 실데이터 없음) · 문법. 고친 네 곳(YARA 룰 이름 · 본문 없는 룰 알림 · Slack 본문 칸
+                 상한 · Sigma 폴더)을 하나씩 되돌리면 그 검사가 깨진다
+```
+
 ## 2026-12-11 · 11차 보완 2 — 네트워크 룰 상한 · Suricata 5 · 7 · 화면 · 상태 저장 (12-11 받은 네트워크 룰 원본 · 운영 export 01:48 UTC)
 
 ```

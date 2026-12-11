@@ -218,7 +218,8 @@ class MissingTests(unittest.TestCase):
     def test_snapshot_made_from_this_index_misses_nothing(self):
         snap = self.made_now()
         self.assertEqual([r["engine"] for r in snap["network"]], ["snort2", "snort2", "snort3", "snort3"])
-        self.assertEqual(snap["yara"]["url"], YARA_DRL["url"], "본문을 실을 수 있는 YARA 가 앞선다")
+        self.assertEqual([r["url"] for r in snap["yara"]], [YARA_DRL["url"], YARA_NO_LICENSE["url"]],
+                         "엔진 칸은 목록(12차) — 본문을 실을 수 있는 YARA 가 앞서고 링크만 둔 YARA 는 뒤에")
         self.assertFalse(rm.missing("CVE-2026-109618", snap))
 
     def test_new_revision_of_the_same_rule_is_seen_again(self):
@@ -253,14 +254,14 @@ class MissingTests(unittest.TestCase):
         self.assertTrue(rm.missing("CVE-2026-109618", snap),
                         "CVE 당 3건으로 자르던 때의 운영 스냅샷 — Snort 3 sid 67375 가 없다")
         snap = self.made_now()
-        snap["yara"]["url"] = "https://github.com/Neo23x0/signature-base/blob/3ce6640c/yara/b.yar#L2-L31"
+        snap["yara"][0]["url"] = "https://github.com/Neo23x0/signature-base/blob/3ce6640c/yara/b.yar#L2-L31"
         self.assertTrue(rm.missing("CVE-2026-109618", snap), "YARA Forge 가 링크를 새 커밋으로 옮겼다")
 
 
     def test_snapshot_body_longer_than_its_line_range_is_missing(self):
         snap = self.made_now()
         self.assertFalse(rm.missing("CVE-2026-109618", snap))
-        snap["yara"]["code"] = "\n".join(f"line {n}" for n in range(200))
+        snap["yara"][0]["code"] = "\n".join(f"line {n}" for n in range(200))
         self.assertTrue(rm.missing("CVE-2026-109618", snap), "파일 앞 6000자를 통째로 실은 옛 스냅샷 — 링크는 30줄")
 
 

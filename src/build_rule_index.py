@@ -34,9 +34,8 @@ ALL_ENGINES = frozenset(("sigma", "nuclei", "splunk", "yara", "snort2", "snort3"
 ALL_UNITS = ALL_ENGINES | frozenset(rule_license.SOURCE_UNITS.values())
 
 
-# CVE · 엔진 · 출처마다 싣는 룰 수 상한(_cap_group · _limit) — 출처 하나가 한 엔진에 이보다 많이 내면 파일 순서대로 앞의 것만 싣는다.
-# 네트워크 룰(Snort · Suricata)에는 상한이 없다(_limit). Sigma · Splunk · YARA · CrowdSec · nuclei 는 화면에 엔진마다 하나만
-# 싣고(rule_manager._choose) 색인에는 고를 후보로 이만큼 둔다.
+# CVE · 엔진 · 출처마다 싣는 룰 수 상한(_cap_group · _limit) — 탐지 룰(Snort · Suricata · Sigma · Splunk · YARA · CrowdSec)에는
+# 상한이 없고, nuclei 점검 템플릿만 이만큼 둔다(화면에 하나만 싣는다 — rule_manager._choose).
 MAX_PER_ENGINE = 3
 
 # 룰마다 CVE 를 적는 방식이 다르다 — 'CVE-2026-1' 문자열만 찾으면 메시지에 번호가 없는 룰을 통째로 놓친다
@@ -59,12 +58,6 @@ def cves_in(text: str, *forms: Pattern) -> Set[str]:
     return found
 
 
-# VulnCheck 는 CVE 하나에 맞춰 만든 룰 묶음(시도 · 성공 — 성공 룰은 시도 룰이 켠 flowbits 를 본다)이라 다 싣는다.
-# 2026-12-10 실측 CVE · 엔진마다 최대 13개(CVE-2026-109618) — 상한 3이면 6개 CVE 에서 룰이 잘렸다. 네트워크 룰은 _limit 이
-# 출처와 상관없이 다 싣고, 이 값은 VulnCheck 의 Sigma · YARA 에 쓰인다.
-_GROUP_CAP = {"vulncheck-community": 20}
-
-
 def _cap_group(entry: Dict) -> Tuple[str, str]:
     # 상한(MAX_PER_ENGINE)은 엔진 · 출처(rule_license.source_of)마다 따로 센다. 출처끼리 같은 엔진의 자리를 함께 쓰면 먼저 넣는
     # 출처가 자리를 채워 뒤의 출처가 빠진다 — Snort 2.9 칸을 Snort Community 가 채워 ET Open 의 Snort 2.9 룰이 빠졌다(2026-12-11
@@ -73,11 +66,12 @@ def _cap_group(entry: Dict) -> Tuple[str, str]:
 
 
 def _limit(group: Tuple[str, str]) -> Optional[int]:
-    # 네트워크 룰은 다 싣는다(2026-12-11 사용자 결정). 출처마다 3개로 자르면 CVE 540개에서 룰이 빠졌다 — CVE-2026-142748 은
-    # ET Open 룰 8개 중 3개만 실렸고, 가장 많은 CVE-2021-44228 은 ET Open 이 엔진마다 106개다(실측 기록 2026-12-11).
-    if group[0] in rule_license.NETWORK_ENGINES:
+    # 탐지 룰은 다 싣는다(2026-12-11 사용자 결정 — 네트워크 룰은 11차 보완 2, Sigma · Splunk · YARA · CrowdSec 은 12차).
+    # 출처마다 3개로 자르면 네트워크 룰은 CVE 540개에서 빠졌고(CVE-2021-44228 은 ET Open 이 엔진마다 106개), 화면에 엔진마다
+    # 하나만 싣던 Sigma · Splunk · YARA 는 CVE 하나에 최대 14 · 17 · 10개다(실측 기록 2026-12-11). VulnCheck 의 묶음(최대 13개)도 같다.
+    if group[0] in rule_license.NETWORK_ENGINES or group[0] in rule_license.SINGLE_DETECTION_ENGINES:
         return None
-    return _GROUP_CAP.get(group[1], MAX_PER_ENGINE)
+    return MAX_PER_ENGINE
 
 
 def _add(index: Dict[str, List[Dict]], cve: str, entry: Dict) -> None:
@@ -118,8 +112,11 @@ def collect_sigma(index: Dict[str, List[Dict]]) -> Set[str]:
     try:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             for member in tar.getmembers():
+                path = member.name.split("/", 1)[1] if "/" in member.name else member.name
+                # 룰은 rules · rules-* 폴더에만 있다. regression_data/rules-…/info.yml 은 룰마다 둔 시험 정보(제목에 CVE)라 룰이
+                # 아니다 — 이름에 '/rules' 가 든 파일을 다 읽던 때 CVE 3개의 Sigma 칸이 이 파일이었다(2026-12-11).
                 if not (member.isfile() and member.name.endswith(".yml")
-                        and "/rules" in member.name):
+                        and path.split("/", 1)[0].startswith("rules")):
                     continue
                 f = tar.extractfile(member)
                 if not f:
@@ -128,7 +125,6 @@ def collect_sigma(index: Dict[str, List[Dict]]) -> Set[str]:
                 cves = cves_in(text, _TAG_CVE)
                 if not cves:
                     continue
-                path = member.name.split("/", 1)[1] if "/" in member.name else member.name
                 ver = version_of("sigma", text)
                 for cve in cves:
                     _add(index, cve, rule_license.apply({

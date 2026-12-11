@@ -453,6 +453,26 @@ test('탐지 룰 목록 — 엔진 · 출처마다 5개만 펼치고 나머지�
   assert.ok(html.indexOf('data-more="3"') > html.lastIndexOf('data-group="g0" hidden'), '버튼은 묶음 끝에 — 펼치면 접기 버튼이 마지막 룰 아래');
 });
 
+test('탐지 룰 목록 — Sigma · Splunk · YARA 도 엔진마다 다 싣고(12차) 5개 넘으면 접음, Splunk 가 뺀 룰은 그렇게 적음, 옛 dict 도 그림', () => {
+  const d = dashboard();
+  const sigma = Array.from({ length: 7 }, (_, i) => ({ source: 'SigmaHQ', license: 'DRL 1.1',
+    url: `https://github.com/SigmaHQ/sigma/blob/master/rules/r${i}.yml`, code: `title: r${i}` }));
+  const gone = { engine: 'splunk', source: 'Splunk ESCU', url: 'https://github.com/splunk/security_content/blob/develop/removed/detections/endpoint/old.yml',
+                 code: 'name: old\nstatus: removed' };
+  const html = d.run(`renderRuleList({ id: 'CVE-2025-59287', rule_engines: ['sigma', 'splunk', 'yara'], rules: {
+    sigma: ${JSON.stringify(sigma)}, splunk: [${JSON.stringify(gone)}],
+    yara: { source: 'YARA Forge', license: 'DRL 1.1', license_url: 'https://github.com/Neo23x0/signature-base/blob/x/LICENSE',
+            url: 'https://github.com/Neo23x0/signature-base/blob/x/y.yar#L1-L3', code: 'rule y {}' } } })`);
+  const shown = html.split('<div class="rule-item">').slice(1);
+  assert.deepEqual(shown.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Sigma', 'Sigma', 'Sigma', 'Sigma', 'Sigma', 'Splunk ESCU', 'YARA'],
+                   '근거 표와 같은 엔진 순서 · Sigma 는 5개만 펼침');
+  assert.match(html, /data-action="rule-more" data-group="g0" data-more="2"[^>]*>나머지 2개 보기</);
+  assert.match(shown[5], /class="rule-eng">Splunk ESCU<small>Splunk 가 뺀 룰<\/small>/);
+  assert.match(shown[5], /Splunk 가 ESCU 에서 뺀 탐지입니다\(저장소 removed\/detections, status: removed\)/);
+  assert.doesNotMatch(shown[0], /Splunk 가 뺀/, '다른 룰에는 적지 않는다');
+  assert.match(shown[6], /rule y \{\}/, '엔진마다 하나 싣던 때의 dict 도 그린다');
+});
+
 test('대시보드 — 전체 데이터 전에 CI 사전 계산으로 먼저 그리고, 숫자는 같다', () => {
   const live = dashboard();
   live.run('renderDashboard();');

@@ -124,7 +124,7 @@ class OfficialRuleTests(unittest.TestCase):
         self.assertIn("*🟢 Sigma* (SigmaHQ)", joined)
         self.assertIn("*🟢 SNORT3* (Snort 3 Community)", joined)
         self.assertIn("*🟢 nuclei 점검 템플릿 (탐지 룰 아님)* (nuclei-templates)", joined)
-        self.assertIn("총 2개 엔진의 공식 룰 발견", joined, "nuclei 는 세지 않는다")
+        self.assertIn("엔진 2개 · 공식 룰 2개 발견", joined, "nuclei 는 세지 않는다")
         self.assertLess(joined.index("SNORT3"), joined.index("nuclei 점검 템플릿"), "탐지 룰 다음에")
 
 

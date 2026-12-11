@@ -4,7 +4,7 @@ import re
 import time
 import threading
 from collections import Counter
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import package_index
 import risk
@@ -376,25 +376,31 @@ class SlackNotifier:
                 {"type": "divider"}
             ]
 
-            rule_count = 0
-
+            # 룰마다 본문 칸 하나 — 엔진마다 첫 룰을 먼저, 모두 _FOUND_BODIES 개까지. 탐지 룰을 상한 없이 실어(11차 보완 2 · 12차)
+            # 한 CVE 에 수백 개일 수 있다 — 다 실으면 Slack 메시지 칸 상한(50)을 넘어 전송이 실패하고, 실패한 알림은 다음 확인 때
+            # 다시 보내 같은 실패가 되풀이된다.
+            found: List[Tuple[str, str, Dict]] = []
             for key in rule_license.SINGLE_DETECTION_ENGINES:
-                rule = rules_info.get(key)
-                label = rule_license.ENGINE_TITLES.get(key, key)
-                if not rule:
-                    continue
-                rule_count += 1
-                blocks.append({"type": "section", "text": {
-                    "type": "mrkdwn", "text": _rule_block(label, rule)}})
-
+                for rule in rule_license.as_list(rules_info.get(key)):
+                    gone = " (Splunk 가 제거한 룰)" if rule_license.removed({**rule, "engine": key}) else ""
+                    found.append((key, rule_license.ENGINE_TITLES.get(key, key) + gone, rule))
             for net_rule in (rules_info.get('network') or []):
-                if not net_rule.get('code'):
+                if not isinstance(net_rule, dict) or not net_rule.get('code'):
                     continue
-                rule_count += 1
+                engine = str(net_rule.get('engine') or '')
+                found.append((engine, engine.upper(), net_rule))
+            firsts, rest, engines = [], [], []
+            for engine, label, rule in found:
+                (rest if engine in engines else firsts).append((label, rule))
+                if engine not in engines:
+                    engines.append(engine)
+            for label, rule in (firsts + rest)[:self._FOUND_BODIES]:
                 blocks.append({"type": "section", "text": {
-                    "type": "mrkdwn",
-                    "text": _rule_block(str(net_rule.get('engine') or '').upper(),
-                                        net_rule)}})
+                    "type": "mrkdwn", "text": clip(_rule_block(label, rule), _SECTION_MAX)}})
+            if len(found) > self._FOUND_BODIES:
+                blocks.append({"type": "section", "text": {"type": "mrkdwn", "text":
+                               f"… 외 {len(found) - self._FOUND_BODIES}개 — 전체 룰은 상세 리포트의 탐지 룰 칸에 있습니다."}})
+            rule_count = len(found)
 
             # nuclei 는 대상에 요청을 보내 확인하는 점검 템플릿이라 탐지 룰로 세지 않는다 — 함께 찾았으면 이름을 달리해 덧붙인다.
             if rules_info.get('nuclei'):
@@ -404,7 +410,7 @@ class SlackNotifier:
             blocks.append({"type": "divider"})
             blocks.append({
                 "type": "context",
-                "elements": [{"type": "mrkdwn", "text": f"총 {rule_count}개 엔진의 공식 룰 발견. 위 룰을 복사하여 보안 장비에 등록하세요."}]
+                "elements": [{"type": "mrkdwn", "text": f"엔진 {len(engines)}개 · 공식 룰 {rule_count}개 발견. 위 룰을 복사하여 보안 장비에 등록하세요."}]
             })
 
             if dashboard_url:
@@ -417,7 +423,7 @@ class SlackNotifier:
 
             success = self._send_slack_with_retry({"blocks": blocks}, f"공식 룰 알림 ({cve_id})")
             if success:
-                logger.info(f"공식 룰 발견 알림 전송: {cve_id} ({rule_count}개 엔진)")
+                logger.info(f"공식 룰 발견 알림 전송: {cve_id} (엔진 {len(engines)}개 · 룰 {rule_count}개)")
             return success
 
         except Exception as e:
@@ -461,6 +467,7 @@ class SlackNotifier:
 
     _CHANGES_SHOWN = 12
     _BODIES_SHOWN = 3
+    _FOUND_BODIES = 6
 
 
     def send_rule_update(self, cve_id: str, title: str, changes: List[Dict],

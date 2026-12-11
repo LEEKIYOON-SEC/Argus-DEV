@@ -260,6 +260,10 @@ def normalize_rules(entries: list) -> int:
         if not isinstance(rules, dict) or not rules:
             continue
         fixed = {k: _credited(v, drop_code=k in LINK_ONLY_ENGINES) for k, v in rules.items() if v}
+        for key in rule_license.SINGLE_DETECTION_ENGINES:
+            # 탐지 룰 엔진 칸은 목록이다(12차) — 엔진마다 하나만 싣던 때의 행(dict)도 목록으로 맞춘다.
+            if isinstance(fixed.get(key), dict):
+                fixed[key] = [fixed[key]]
         if "network" in fixed:
             fixed["network"] = merge_flavors(fixed["network"])
         if fixed != rules:

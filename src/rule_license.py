@@ -19,7 +19,7 @@
     시나리오만 싣는다(다른 작성자가 올린 항목은 저작권자가 달라 싣지 않는다).
 """
 import re
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 SOURCES = {
     "sigma": {"license": "DRL 1.1", "license_url": "https://github.com/SigmaHQ/Detection-Rule-License"},
@@ -53,7 +53,8 @@ YARA_REPOS = {
 NETWORK_ENGINES = ("snort2", "snort3", "suricata5", "suricata7")
 # CrowdSec — AppSec 룰은 웹 요청을 막는 가상 패치(WAF), 시나리오는 로그에서 공격 행위를 찾아 IP 를 막는다.
 CROWDSEC_ENGINES = ("crowdsec_appsec", "crowdsec_scenario")
-# 스냅샷에 엔진 이름을 키로 하나씩 싣는 룰(네트워크 룰은 network 목록에 다 싣는다).
+# 스냅샷에 엔진 이름을 키로 싣는 룰(네트워크 룰은 network 목록). 탐지 룰은 엔진마다 목록이다(12차 — 그 전에는 하나씩이라 옛
+# 스냅샷 · export 행에는 dict 가 남아 있다, as_list 로 읽는다). nuclei 점검 템플릿은 지금도 하나다.
 SINGLE_DETECTION_ENGINES = ("sigma", "yara", "splunk") + CROWDSEC_ENGINES
 SINGLE_ENGINES = ("sigma", "nuclei", "splunk", "yara") + CROWDSEC_ENGINES
 LINK_ONLY_ENGINES = ("nuclei",)
@@ -86,6 +87,20 @@ def source_of(rule: Dict) -> Optional[str]:
 def unit_of(rule: Dict) -> str:
     """색인에서 함께 받고 함께 이월하는 묶음 — 출처 하나가 여러 엔진을 싣는 곳(VulnCheck)은 출처, 나머지는 엔진."""
     return SOURCE_UNITS.get(rule.get("source") or "") or str(rule.get("engine") or "")
+
+
+def as_list(value) -> List[Dict]:
+    """스냅샷 · export 의 엔진 칸 하나 → 룰 목록. 목록(12차부터) · dict(그 전) · 비었으면 []."""
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list):
+        return [r for r in value if isinstance(r, dict)]
+    return []
+
+
+def removed(rule: Dict) -> bool:
+    """Splunk 가 ESCU 에서 뺀 탐지(저장소 removed/detections, status: removed)인가 — 화면 · 알림 · 지시문에 그렇게 적는다."""
+    return (rule.get("engine") or "") == "splunk" and "/removed/detections/" in str(rule.get("url") or "")
 
 
 def repo_of(url: str) -> str:

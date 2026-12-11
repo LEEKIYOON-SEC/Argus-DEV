@@ -509,6 +509,12 @@
                 { kind: 'listing', url: URL.kev, basis: 'CVE ID' })];
   }
 
+  // 엔진 칸 하나 → 룰 목록. 탐지 룰 칸은 목록이다(12차 — 그 전 export 행은 dict 하나, src/rule_license.as_list 와 같다).
+  const asList = v => (Array.isArray(v) ? v.filter(r => r && typeof r === 'object') : (v && typeof v === 'object' ? [v] : []));
+
+  // Splunk 가 ESCU 에서 뺀 탐지(저장소 removed/detections, status: removed) — 지우지 않고 그렇게 적는다(src/rule_license.removed).
+  const ruleRemoved = r => !!r && r.engine === 'splunk' && /\/removed\/detections\//.test(String(r.url || ''));
+
   // 네트워크 룰 하나가 여러 판을 대신하기도 한다 — export 가 본문이 같은 ET Open Suricata 5 룰을 Suricata 7 룰 하나에 싣고
   // also 에 'suricata5' 를 적는다(src/export_dashboard_data.merge_flavors). 그 룰은 두 엔진 모두의 룰이다.
   function ruleInfo(cve, engine) {
@@ -516,7 +522,7 @@
     if (NETWORK.has(engine)) {
       return (rules.network || []).filter(r => (r.engine || 'network') === engine || (r.also || []).includes(engine));
     }
-    return rules[engine] ? [rules[engine]] : [];
+    return asList(rules[engine]);
   }
 
   // 이 엔진에서 본 출처 이름 — 다른 판의 룰이 대신하면(also) 판 이름만 바꾼다('Suricata 7 ET Open' → 'Suricata 5 ET Open').
@@ -560,12 +566,13 @@
         // 링크는 첫 룰의 원문 — ET Open · Snort Community 는 색인에 주소가 없어 룰 본문으로 만든다(ruleLink).
         const link = ruleLink(Object.assign({}, first, { engine }), cve);
         const url = link ? link.url : '';
+        const gone = found.filter(r => ruleRemoved(Object.assign({}, r, { engine }))).length;
         rows.push(row(info.label, 'hit', info.kind === 'check' ? '점검 템플릿' : found.length > 1 ? `룰 ${found.length}개` : '룰',
                       { kind: info.kind, engine, url, basis: 'CVE ID', sid: sid || undefined, source_name: sourceFor(first, engine) || info.source,
-                        license: terms.license, author: first.author || '', count: found.length || 1,
+                        license: terms.license, author: first.author || '', count: found.length || 1, removed: gone || undefined,
                         detail: info.kind === 'check'
                           ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 공격 탐지 룰이 아니며 공격에도 쓰일 수 있습니다'
-                          : '' }));
+                          : gone ? `${gone === found.length ? '' : `${found.length}개 중 `}${gone}개는 Splunk 가 ESCU 에서 뺀 룰입니다(참고용)` : '' }));
       }
     }
     if (!rows.length) {
@@ -947,7 +954,8 @@
     return `detail/${String(n).padStart(3, '0')}.json`;
   }
 
-  // 룰 칸에 엔진 이름을 키로 하나씩 싣는 탐지 룰(src/rule_license.py SINGLE_DETECTION_ENGINES) — 네트워크 룰은 network 목록.
+  // 룰 칸에 엔진 이름을 키로 싣는 탐지 룰(src/rule_license.py SINGLE_DETECTION_ENGINES) — 칸마다 목록(12차, 옛 행은 dict 하나 —
+  // asList 로 읽는다). 네트워크 룰은 network 목록.
   const SINGLE_RULE_KEYS = ['sigma', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario'];
 
   // 룰이 온 곳(sigma · splunk · yara · et-open · snort-community · vulncheck-community · crowdsec) — 출처 화면 건수용.
@@ -955,8 +963,10 @@
     const r = (cve && cve.rules) || {};
     const seen = new Set();
     for (const k of SINGLE_RULE_KEYS) {
-      const s = r[k] ? ruleSource(Object.assign({ engine: k }, r[k])) : null;
-      if (s) seen.add(s);
+      for (const one of asList(r[k])) {
+        const s = ruleSource(Object.assign({ engine: k }, one));
+        if (s) seen.add(s);
+      }
     }
     for (const n of r.network || []) {
       const s = ruleSource(n);
@@ -976,7 +986,7 @@
 
   return {
     EPSS_P_HIGH, EPSS_SCORE_HIGH, CVSS_CRITICAL, URL, ENGINES, ENGINE_ORDER, RULE_FAMILIES, SINGLE_RULE_KEYS, engineInfo, RULE_LICENSE,
-    ruleSource, ruleTerms, ruleLabel,
+    ruleSource, ruleTerms, ruleLabel, asList, ruleRemoved,
     ET_FILES, ruleSid, ruleLink,
     SIGNALS, SIGNAL, SIGNAL_BY_KEY, CORRELATIONS, CORRELATION, REASON, SID, ENGINE_SID,
     scoreFacts, epssHigh, patchState, hasFix, fixedVersions, detectionEngines, ruleEngines, ruleFamilies, hasCheckTemplate,
