@@ -513,7 +513,7 @@
   const asList = v => (Array.isArray(v) ? v.filter(r => r && typeof r === 'object') : (v && typeof v === 'object' ? [v] : []));
 
   // Splunk 가 ESCU 에서 뺀 탐지(저장소 removed/detections, status: removed) — 지우지 않고 그렇게 적는다(src/rule_license.removed).
-  const ruleRemoved = r => !!r && r.engine === 'splunk' && /\/removed\/detections\//.test(String(r.url || ''));
+  const ruleRemoved = r => !!r && r.engine === 'splunk' && String(r.url || '').includes('/removed/detections/');
 
   // 네트워크 룰 하나가 여러 판을 대신하기도 한다 — export 가 본문이 같은 ET Open Suricata 5 룰을 Suricata 7 룰 하나에 싣고
   // also 에 'suricata5' 를 적는다(src/export_dashboard_data.merge_flavors). 그 룰은 두 엔진 모두의 룰이다.
