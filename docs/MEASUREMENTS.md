@@ -8,6 +8,28 @@
 
 ---
 
+## 2026-12-12 · 11차 보완 1 · 2 · 12차 운영 반영 확인 (운영 커밋 6783063 12-11 21:20 KST · 운영 색인 12-11 20:07 · 운영 export 12-12 11:36 UTC)
+
+```
+운영 커밋         6783063 — 보낸 14개와 내용이 같다(끝 줄바꿈 없음 · rule_refresh.py · state.py 의 CRLF 는 반영 전 운영 파일과 같은 꼴).
+                 배포된 js/context.js · js/cve-dashboard.js · css/style.css = 운영 저장소
+색인 12-11 20:07   이월 없음. Sigma 370 — SigmaHQ 364(rules 89 · rules-emerging-threats 264 · rules-threat-hunting 6 · rules-placeholder 5 ·
+                 regression_data 0) · VulnCheck 6, CVE 188 · 2개 이상 68 · 최대 14(CVE-2021-1675). Splunk 485(뺀 탐지 112) · 2개 이상 88 ·
+                 최대 17(CVE-2025-59287). YARA 179(Forge 163 · VulnCheck 16) · 2개 이상 35 · 최대 10. nuclei CVE 마다 1.
+                 Snort 2.9 최대 138 · Suricata 7 최대 106(CVE-2021-44228). CVE-2026-142748 ET Open 엔진마다 8(12-11 00:39 색인은 3)
+사이트 12-12 11:36  행 26,449 · 엔진 칸 모두 목록(dict 0). 2개 이상 실린 CVE Sigma 68 · Splunk 87 · YARA 34 · CrowdSec AppSec 1(12차 실측과 같다).
+                 CVE-2024-49113 · CVE-2025-55182 · CVE-2026-33829 의 Sigma 칸이 진짜 룰(시험 정보 파일 0). Suricata 7 에 합친 Suricata 5
+                 6,718 · 따로 남은 Suricata 5 0. Splunk 가 뺀 룰 112 · CVE 82. CVE-2026-142748: 12-11 01:48 은 ET Open Suricata 5 · 7 각 3 ·
+                 Snort 2.9 0 · Splunk 1 → ET Open Snort 2.9 8 · Suricata 7 8(5 합침) · Splunk 3 · Snort 3 Community 4(새 룰 1)
+재확인             사이트 CVE 중 색인에 있는 6,369 를 운영 rule_manager.missing 으로 지금 색인과 견줌(합친 Suricata 5 는 되살려서) — 다시 볼 것 0
+화면(운영 사이트)    CVE-2025-59287 · CVE-2021-1675 · CVE-2024-1709 · CVE-2025-55182 · CVE-2026-142748 · CVE-2016-4859 를 320px(CVE-2025-59287 은
+                 393px 도) — 룰 줄 26 · 20 · 39 · 18 · 28 · 1, 접기 · 펼치기, 문서 폭 = 화면 폭, 오류 0. 'Splunk 가 뺀 룰' 표시 · 설명은 룰 줄에
+                 보인다(CVE-2025-59287 은 뺀 룰이 지금 룰 뒤라 '나머지 12개 보기' 안, CVE-2016-4859 는 바로). 근거 행 detail 의
+                 'N개 중 M개는 …'은 화면에 나오지 않는다 — 상세의 탐지 칸은 표 대신 룰 목록을 그리고 출처 표는 detail 을 싣지 않는다
+                 (12차 기록의 '근거 표 설명'을 바로잡음)
+Slack             공개 데이터(stats · 사이트 데이터)에는 알림 수가 없어 보지 못함
+```
+
 ## 2026-12-11 · 12차 — Sigma · Splunk · YARA · CrowdSec 을 다 실으면 (SigmaHQ 97a340d · Splunk security_content f1665b3 · YARA Forge core 12-11 · 운영 export 01:48 UTC)
 
 ```
