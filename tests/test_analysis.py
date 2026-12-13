@@ -1106,17 +1106,19 @@ class AnalyzerSettingsTests(unittest.TestCase):
         return None if tc is None else str(getattr(tc.thinking_level, "value", tc.thinking_level)).lower()
 
     def test_deployed_settings_per_model(self):
-        """반영 상태를 지킨다 — 3.5 는 시험으로 medium, 3.1 은 따로 시험한 뒤 정한다(결정 기록 2026-12-13 '15차')."""
+        """반영 상태를 지킨다 — 두 모델 모두 시험으로 medium · 출력 8,192(결정 기록 2026-12-13 15차 · 16차)."""
         params = analyzer.config.ANALYSIS_PARAMS
-        self.assertEqual(params["by_model"], {self.M35: {"thinking_level": "medium", "max_output_tokens": 8192}})
+        self.assertEqual(params["by_model"], {self.M35: {"thinking_level": "medium", "max_output_tokens": 8192},
+                                              self.M31: {"thinking_level": "medium", "max_output_tokens": 8192}})
         self.assertEqual((params["thinking_level"], params["max_output_tokens"]), (None, 4096))
         an = self.make()
-        cfg35, cfg31 = an._generate_config(self.M35), an._generate_config(self.M31)
-        self.assertEqual((self.level_of(cfg35), cfg35.max_output_tokens), ("medium", 8192))
-        self.assertEqual((self.level_of(cfg31), cfg31.max_output_tokens), (None, 4096), "3.1 — 설정을 보내지 않는다(모델 기본값)")
-        self.assertEqual(an.settings_for("other-model"), (None, 4096))
-        self.assertEqual(an._label(self.M35), f"{self.M35} 생각 medium · 출력 8192")
-        self.assertEqual(an._label(self.M31), f"{self.M31} 생각 기본값 · 출력 4096")
+        for model in (self.M35, self.M31):
+            cfg = an._generate_config(model)
+            self.assertEqual((self.level_of(cfg), cfg.max_output_tokens), ("medium", 8192))
+            self.assertEqual(an._label(model), f"{model} 생각 medium · 출력 8192")
+        self.assertEqual(an.settings_for("other-model"), (None, 4096), "설정이 없는 모델은 보내지 않는다(모델 기본값)")
+        self.assertIsNone(an._generate_config("other-model").thinking_config)
+        self.assertEqual(an._label("other-model"), "other-model 생각 기본값 · 출력 4096")
 
     def test_trial_values_apply_to_every_model(self):
         an = self.make("high", 16384)
@@ -1124,7 +1126,7 @@ class AnalyzerSettingsTests(unittest.TestCase):
             cfg = an._generate_config(model)
             self.assertEqual((self.level_of(cfg), cfg.max_output_tokens), ("high", 16384))
         self.assertEqual(self.make("minimal").settings_for(self.M35), ("minimal", 8192), "단계만 주면 출력 한도는 모델 설정")
-        self.assertEqual(self.make("low").settings_for(self.M31), ("low", 4096))
+        self.assertEqual(self.make("low").settings_for("other-model"), ("low", 4096))
 
     def test_each_call_uses_its_own_models_settings(self):
         seen = []
@@ -1135,10 +1137,13 @@ class AnalyzerSettingsTests(unittest.TestCase):
         an = self.make()
         an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=reply))
         limits = analyzer.rate_limit_manager
-        with mock.patch.object(limits, "is_rpd_exhausted", return_value=False), \
+        own = {self.M35: {"thinking_level": "medium", "max_output_tokens": 8192},
+               self.M31: {"thinking_level": "low", "max_output_tokens": 2048}}
+        with mock.patch.dict(analyzer.config.ANALYSIS_PARAMS, {"by_model": own}), \
+                mock.patch.object(limits, "is_rpd_exhausted", return_value=False), \
                 mock.patch.object(limits, "check_and_wait", return_value=True), mock.patch.object(limits, "record_call"):
             self.assertEqual(an.analyze_cve({"id": "CVE-1"}, "FACTS"), {})
-        self.assertEqual(seen, [(self.M35, "medium", 8192), (self.M31, None, 4096)], "3.5 가 못 하면 3.1 은 제 설정으로")
+        self.assertEqual(seen, [(self.M35, "medium", 8192), (self.M31, "low", 2048)], "3.5 가 못 하면 3.1 은 제 설정으로")
 
     def test_meta_of_a_response(self):
         resp = types.SimpleNamespace(
@@ -1555,10 +1560,11 @@ class RefreshLaneTests(unittest.TestCase):
 
 
 class RefreshSettingTests(unittest.TestCase):
-    def test_deployed_setting_keeps_old_rule_regeneration_off(self):
-        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 두 모델의 생각 설정을 정한 뒤 켠다(15차는 3.5 만, 3.1 은 시험 뒤 —
-        결정 기록 2026-12-13)."""
-        self.assertIs(main.config.PERFORMANCE["analysis_refresh_old"], False)
+    def test_deployed_setting_regenerates_old_rule_analyses(self):
+        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 두 모델의 생각 설정을 정한 뒤 16차에 켰다. 회차당 상한은 20 그대로
+        두고 bulk-lane 단계 시간을 본 뒤 올린다(결정 기록 2026-12-13)."""
+        self.assertIs(main.config.PERFORMANCE["analysis_refresh_old"], True)
+        self.assertEqual(main.config.PERFORMANCE["analysis_refresh_per_run"], 20)
 
 
 class AnalysisTrialTests(unittest.TestCase):

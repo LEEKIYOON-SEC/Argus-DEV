@@ -978,6 +978,18 @@ def sweep_heavy_signals(collector: Collector, db: Store, notifier: SlackNotifier
     return outcomes
 
 
+def _stage_clock(started: float):
+    """단계 시간 재기 — lap(이름)을 부를 때마다 앞 단계 끝에서 지금까지를 [(이름, 초)] 에 더한다."""
+    laps: List[Tuple[str, float]] = []
+    marks = [started]
+
+    def lap(name: str) -> None:
+        now = time.time()
+        laps.append((name, now - marks[-1]))
+        marks.append(now)
+    return laps, lap
+
+
 def _main() -> None:
     started = time.time()
     logger.info("=" * 60)
@@ -985,6 +997,7 @@ def _main() -> None:
     logger.info("=" * 60)
 
     deadline = started + config.PERFORMANCE["bulk_deadline_minutes"] * 60
+    laps, lap = _stage_clock(started)
     collector = Collector()
     db = create_store()
     notifier = SlackNotifier()
@@ -994,25 +1007,35 @@ def _main() -> None:
     collector.fetch_vulncheck_kev()
     collector.ai_ledger = ai_provenance.load_anthropic_ledger()
     package_index.get()
+    lap("준비")
 
-    outcomes = sweep_heavy_signals(collector, db, notifier, deadline)
+    # 대조는 공식 룰 재확인 몫을 남기고 멈춘다(못 한 것은 다음 회차가 이어받는다).
+    reserve = config.PERFORMANCE["rule_recheck_reserve_minutes"] * 60
+    outcomes = sweep_heavy_signals(collector, db, notifier, deadline - reserve)
     if outcomes:
         logger.info(pipeline.summarize(outcomes))
     # 묶음은 대조가 끝나자마자 보낸다 — 리포트 보강 · 번역(수십 분) 뒤로 미루면 알림이 그만큼 늦는다.
     pipeline.flush_digest(db, notifier, _dashboard_url())
+    lap("대조 · 묶음 알림")
+
+    # 공식 룰 재확인 · 탐지 룰 갱신은 AI 분석 · 번역보다 먼저 — 분석 · 번역이 시간 예산을 다 써도 건너뛰지 않는다
+    # (16차, 결정 기록 2026-12-13). 분석 · 번역은 남은 시간만 쓰고, 못 한 것은 다음 회차가 이어받는다.
+    check_for_official_rules(db, notifier, deadline)
+    lap("공식 룰 재확인")
 
     backfill_reports(db, deadline)
+    lap("리포트 보강")
     refresh_reports(db, deadline)
+    lap("분석 다시 만들기")
 
     translate_tracked(db, deadline)
+    lap("번역")
 
     pstate.merge_rpd_state(rate_limit_manager.take_rpd_delta())
 
-    if time.time() < deadline:
-        check_for_official_rules(db, notifier, deadline)
-    else:
-        logger.warning("⏰ 시간 예산 소진 — 이번 회차는 공식 룰 재확인 · 탐지 룰 갱신을 건너뛴다(다음 회차가 이어서 한다)")
-
+    # 단계마다 걸린 시간 — 분석 다시 만들기 회차당 상한(analysis_refresh_per_run)을 이 숫자를 보고 정한다(16차).
+    logger.info("⏱ 단계 시간: " + " · ".join(f"{name} {secs:.0f}초" for name, secs in laps)
+                + f" (예산 {config.PERFORMANCE['bulk_deadline_minutes']}분)")
     logger.info("=" * 60)
     logger.info(f"bulk-lane 완료 · {time.time() - started:.1f}초")
     logger.info("=" * 60)
