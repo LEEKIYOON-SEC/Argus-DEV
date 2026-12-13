@@ -48,6 +48,11 @@ class ArgusConfig:
         # 생각 단계(minimal · low · medium · high) — 비우면 보내지 않아 모델 기본값(두 분석 모델 모두 'minimal')으로 돈다.
         # 생각 토큰도 max_output_tokens 에 든다 — 단계를 올리면 출력 한도도 함께 올린다(13차 생각 설정 시험, analysis_trial).
         "thinking_level": None,
+        # 모델마다 위 두 값을 덮는다(15차, 결정 기록 2026-12-13). 3.5 는 시험에서 medium 이 ATT&CK 기법 없는 분석을 30건 중
+        # 11 → 3건으로 줄였고 생각 + 출력이 최대 4,336 토큰이라 한도 8,192. 3.1 은 시험 전이라 기본값 그대로 둔다.
+        "by_model": {
+            "gemini-3.5-flash-lite": {"thinking_level": "medium", "max_output_tokens": 8192},
+        },
     }
 
     PERFORMANCE = {
@@ -76,7 +81,8 @@ class ArgusConfig:
         "analysis_refresh_reserve": 300,
         # 예전 판 분석(판이 analysis_check.ANALYSIS_RULE 보다 낮은 것)도 다시 만드는가 — 끄면 근거가 바뀐 분석만 다시 만든다.
         # 13차(판 9) 반영 때는 꺼 둔다: 다시 만들기가 1차 분석 모델 한도를 먼저 써서 생각 설정 시험(analysis_trial)이 돌지 못한다.
-        # 시험 결과로 생각 설정을 정한 다음 반영에서 켜, 예전 판을 한 번만 다시 만든다(결정 기록 2026-12-13).
+        # 시험 결과로 생각 설정을 정한 다음 반영에서 켜, 예전 판을 한 번만 다시 만든다(결정 기록 2026-12-13). 15차는 3.5 만 정했다 —
+        # 3.5 한도를 넘는 다시 만들기는 3.1 이 만들므로 3.1 도 시험으로 정한 뒤에 켠다.
         "analysis_refresh_old": False,
         "max_rule_recheck": 400,
         "max_rule_refresh": 400,

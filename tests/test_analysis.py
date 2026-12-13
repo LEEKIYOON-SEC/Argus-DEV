@@ -1090,19 +1090,55 @@ class PromptTests(unittest.TestCase):
 
 @unittest.skipUnless("_real_genai" in globals(), "google-genai 가 없으면(대역) 설정 객체를 볼 수 없다")
 class AnalyzerSettingsTests(unittest.TestCase):
-    """생각 설정 시험(analysis_trial)이 바꿔 부르는 값 — 운영은 config 그대로(생각 설정을 보내지 않는다)."""
+    """분석 생각 설정 — 운영은 모델별 설정(15차: 3.5 medium · 출력 8,192, 3.1 기본값), 시험(analysis_trial)이 준 값은 모든 모델에."""
 
-    def make(self, level=None):
+    M35, M31 = "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
+
+    def make(self, level=None, limit=None):
         an = analyzer.Analyzer.__new__(analyzer.Analyzer)
-        an.thinking_level, an.max_output_tokens, an.models, an.last_meta = level, 4096, (("m1", "k1"),), {}
+        an.thinking_level, an.max_output_tokens, an.last_meta = level, limit, {}
+        an.models = tuple(analyzer.config.ANALYSIS_MODELS)
         return an
 
-    def test_thinking_setting_is_sent_only_when_set(self):
-        self.assertIsNone(self.make()._generate_config().thinking_config, "운영 — 모델 기본값(설정을 보내지 않는다)")
-        cfg = self.make("high")._generate_config()
-        self.assertEqual(str(getattr(cfg.thinking_config.thinking_level, "value", cfg.thinking_config.thinking_level)).lower(), "high")
-        self.assertEqual(cfg.max_output_tokens, 4096)
-        self.assertIsNone(analyzer.config.ANALYSIS_PARAMS["thinking_level"], "운영 설정은 비어 있다")
+    @staticmethod
+    def level_of(cfg):
+        tc = cfg.thinking_config
+        return None if tc is None else str(getattr(tc.thinking_level, "value", tc.thinking_level)).lower()
+
+    def test_deployed_settings_per_model(self):
+        """반영 상태를 지킨다 — 3.5 는 시험으로 medium, 3.1 은 따로 시험한 뒤 정한다(결정 기록 2026-12-13 '15차')."""
+        params = analyzer.config.ANALYSIS_PARAMS
+        self.assertEqual(params["by_model"], {self.M35: {"thinking_level": "medium", "max_output_tokens": 8192}})
+        self.assertEqual((params["thinking_level"], params["max_output_tokens"]), (None, 4096))
+        an = self.make()
+        cfg35, cfg31 = an._generate_config(self.M35), an._generate_config(self.M31)
+        self.assertEqual((self.level_of(cfg35), cfg35.max_output_tokens), ("medium", 8192))
+        self.assertEqual((self.level_of(cfg31), cfg31.max_output_tokens), (None, 4096), "3.1 — 설정을 보내지 않는다(모델 기본값)")
+        self.assertEqual(an.settings_for("other-model"), (None, 4096))
+        self.assertEqual(an._label(self.M35), f"{self.M35} 생각 medium · 출력 8192")
+        self.assertEqual(an._label(self.M31), f"{self.M31} 생각 기본값 · 출력 4096")
+
+    def test_trial_values_apply_to_every_model(self):
+        an = self.make("high", 16384)
+        for model in (self.M35, self.M31):
+            cfg = an._generate_config(model)
+            self.assertEqual((self.level_of(cfg), cfg.max_output_tokens), ("high", 16384))
+        self.assertEqual(self.make("minimal").settings_for(self.M35), ("minimal", 8192), "단계만 주면 출력 한도는 모델 설정")
+        self.assertEqual(self.make("low").settings_for(self.M31), ("low", 4096))
+
+    def test_each_call_uses_its_own_models_settings(self):
+        seen = []
+
+        def reply(**k):
+            seen.append((k["model"], self.level_of(k["config"]), k["config"].max_output_tokens))
+            return types.SimpleNamespace(text="{깨진 답", usage_metadata=None, candidates=[])
+        an = self.make()
+        an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=reply))
+        limits = analyzer.rate_limit_manager
+        with mock.patch.object(limits, "is_rpd_exhausted", return_value=False), \
+                mock.patch.object(limits, "check_and_wait", return_value=True), mock.patch.object(limits, "record_call"):
+            self.assertEqual(an.analyze_cve({"id": "CVE-1"}, "FACTS"), {})
+        self.assertEqual(seen, [(self.M35, "medium", 8192), (self.M31, None, 4096)], "3.5 가 못 하면 3.1 은 제 설정으로")
 
     def test_meta_of_a_response(self):
         resp = types.SimpleNamespace(
@@ -1520,7 +1556,8 @@ class RefreshLaneTests(unittest.TestCase):
 
 class RefreshSettingTests(unittest.TestCase):
     def test_deployed_setting_keeps_old_rule_regeneration_off(self):
-        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 생각 설정을 정한 뒤 다음 반영에서 켠다(결정 기록 2026-12-13)."""
+        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 두 모델의 생각 설정을 정한 뒤 켠다(15차는 3.5 만, 3.1 은 시험 뒤 —
+        결정 기록 2026-12-13)."""
         self.assertIs(main.config.PERFORMANCE["analysis_refresh_old"], False)
 
 
@@ -1602,6 +1639,9 @@ class AnalysisTrialTests(unittest.TestCase):
         kev = next(r for r in result["results"] if r["group"] == "KEV" and r["usable"])
         self.assertEqual(kev["analysis"]["exploitation"], "악용 중.")
         self.assertEqual([x["stored_rule"] for x in result["samples"] if x["group"] == "KEV"], [8, 8])
+        self.assertEqual((result["model"], result["samples_from"], result["other_runs"]),
+                         (main.config.ANALYSIS_MODELS[0][0], f"시드 {analysis_trial.SEED}", {}), "모델을 안 고르면 1차 모델")
+        self.assertEqual(result["quota_before"], {"model_left": 500, "total_left": 1000, "reserve": 300})
 
     def test_not_enough_quota_skips_before_any_call(self):
         with mock.patch.object(analysis_trial.rate_limit_manager, "daily_headroom", return_value=155):
@@ -1611,8 +1651,95 @@ class AnalysisTrialTests(unittest.TestCase):
         self.assertEqual((self.made, self.calls), ([], []))
         self.merge.assert_not_called()
 
+    def test_a_chosen_model_alone_with_its_own_quota(self):
+        m31 = "gemini-3.1-flash-lite"
+        left = {"gemini_35": 20, "gemini_31": 500}
+        with mock.patch.object(analysis_trial.rate_limit_manager, "daily_headroom", side_effect=lambda key: left[key]):
+            skipped = analysis_trial.run(self.db, per_group=2, model="gemini-3.5-flash-lite")
+            self.assertEqual((skipped["status"], self.made), ("skipped", []), "3.5 남은 20회 < 이번 24회")
+            self.assertIn("gemini-3.5-flash-lite 남은 20회", skipped["reason"])
+            result = analysis_trial.run(self.db, per_group=2, model=m31)
+        self.assertEqual((result["status"], result["calls"], result["model"]), ("done", 24, m31))
+        self.assertTrue(all(a.models == [(m31, "gemini_31")] for a in self.made), "고른 모델 하나만 — 다음 모델로 넘기지 않는다")
+        self.assertEqual(result["quota_before"], {"model_left": 500, "total_left": 520, "reserve": 300})
+        unknown = analysis_trial.run(self.db, per_group=2, model="gemini-9")
+        self.assertEqual(unknown["status"], "skipped")
+        self.assertIn("분석 모델이 아니다 — 쓸 수 있는 값: gemini-3.5-flash-lite, gemini-3.1-flash-lite", unknown["reason"])
+        self.assertEqual(len(self.made), len(analysis_trial.LEVELS), "모르는 모델은 부르지 않는다")
+
+    def test_reuses_the_last_real_runs_samples_and_keeps_earlier_runs(self):
+        m35, m31 = "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
+        before = {"schema": 1, "model": m35, "status": "done", "generated_at": "2026-12-13T11:13:35+00:00",
+                  "seed": analysis_trial.SEED, "per_group": 2, "summary": {"medium": {"calls": 2}},
+                  "samples": [{"id": "CVE-B1", "group": "T1"}, {"id": "CVE-K3", "group": "KEV"}, {"id": "CVE-X", "group": "T9"}]}
+        result = analysis_trial.run(self.db, per_group=2, model=m31, previous=before)
+        self.assertEqual(result["samples_from"], f"지난 시험({m35} 2026-12-13T11:13:35+00:00)")
+        self.assertEqual([cid for cid, _lv, _f in self.calls][::len(analysis_trial.LEVELS)], ["CVE-B1", "CVE-K3"],
+                         "지난 시험과 같은 CVE · 같은 순서(모르는 무리는 뺀다)")
+        self.assertEqual(([s["id"] for s in result["samples"]], result["planned_calls"]), (["CVE-B1", "CVE-K3"], 8))
+        self.assertEqual((result["status"], result["other_runs"]), ("done", {m35: before}))
+        self.assertTrue(json.dumps(result, ensure_ascii=False))
+        # 사이트 파일 — 맨 위가 3.1 dry-run(가장 늦음), other_runs 에 3.5 · 3.1 의 실제 시험
+        real31 = dict(before, model=m31, generated_at="2026-12-13T20:00:00+00:00", samples=[{"id": "CVE-K1", "group": "KEV"}])
+        site = {"model": m31, "status": "dry-run", "generated_at": "2026-12-14T00:00:00+00:00", "seed": analysis_trial.SEED,
+                "per_group": 2, "samples": [{"id": "CVE-A0", "group": "T0"}], "other_runs": {m35: before, m31: real31}}
+        dry = analysis_trial.run(self.db, dry_run=True, per_group=2, model=m31, previous=site)
+        self.assertEqual(dry["samples_from"], f"지난 시험({m31} 2026-12-13T20:00:00+00:00)", "dry-run 결과는 표본으로 쓰지 않는다")
+        self.assertEqual([s["id"] for s in dry["samples"]], ["CVE-K1"])
+        self.assertEqual(dry["other_runs"], {m35: before, m31: real31}, "dry-run 은 같은 모델의 지난 실제 시험을 지우지 않는다")
+        again = analysis_trial.run(self.db, per_group=2, model=m31, previous=site)
+        self.assertEqual((again["status"], again["other_runs"]), ("done", {m35: before}),
+                         "실제로 다시 돌리면 같은 모델의 지난 것은 이번 것으로 바뀐다")
+        nested = dict(site, other_runs={m35: dict(before, other_runs={"x": before})})
+        kept = analysis_trial.run(self.db, dry_run=True, per_group=2, model=m31, previous=nested)["other_runs"]
+        self.assertNotIn("other_runs", kept[m35], "지난 결과는 한 겹만")
+        newer = dict(before, generated_at="2026-12-15T00:00:00+00:00")
+        kept = analysis_trial.run(self.db, dry_run=True, per_group=2, model=m31,
+                                  previous=dict(site, other_runs={m35: before, "b": newer}))["other_runs"]
+        self.assertEqual(kept[m35]["generated_at"], "2026-12-15T00:00:00+00:00", "모델마다 가장 늦은 것 하나")
+        for changed in (dict(before, seed="다른 시드"), dict(before, per_group=3)):
+            fresh = analysis_trial.run(self.db, dry_run=True, per_group=2, model=m31, previous=changed)
+            self.assertEqual(fresh["samples_from"], f"시드 {analysis_trial.SEED}", "시드 · 무리당 건수가 다르면 새로 뽑는다")
+            self.assertEqual(len(fresh["samples"]), 6)
+
+    def test_main_reads_the_site_file_and_passes_the_chosen_model(self):
+        seen = {}
+
+        def fake_run(db, **kw):
+            seen.update(kw)
+            return {"status": "dry-run", "reason": "", "summary": {}, "other_runs": {}}
+        import store
+        with mock.patch.object(analysis_trial, "published", return_value={"x": 1}), \
+                mock.patch.object(analysis_trial, "run", side_effect=fake_run), \
+                mock.patch.object(analysis_trial, "write", return_value="p"), \
+                mock.patch.object(store, "create_store", return_value=self.db), \
+                mock.patch.object(analysis_trial, "MODEL", "gemini-3.1-flash-lite"):
+            self.assertEqual(analysis_trial.main(["--dry-run"]), 0)
+        self.assertEqual(seen, {"dry_run": True, "model": "gemini-3.1-flash-lite", "previous": {"x": 1}})
+
+    def test_workflow_offers_the_analysis_models(self):
+        """maintenance.yml 의 trial_model 선택지 = 분석 모델 이름, 시험 단계가 그 값을 ANALYSIS_TRIAL_MODEL 로 넘긴다."""
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows", "maintenance.yml")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        block = re.search(r"\n      trial_model:\n((?:        .*\n)+)", text).group(1)
+        self.assertEqual(sorted(re.findall(r"^          - (\S+)$", block, re.M)),
+                         sorted(m for m, _k in main.config.ANALYSIS_MODELS))
+        self.assertIn("ANALYSIS_TRIAL_MODEL: ${{ inputs.trial_model }}", text)
+
+    def test_published_file_or_none(self):
+        body = json.dumps({"model": "gemini-3.5-flash-lite", "status": "done"}).encode()
+        with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=body):
+            self.assertEqual(analysis_trial.published()["status"], "done")
+        with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=b"[1]"):
+            self.assertIsNone(analysis_trial.published())
+        with mock.patch.object(analysis_trial.pages, "fetch_published", side_effect=OSError("404")), \
+                self.assertLogs("Argus", level="WARNING") as logs:
+            self.assertIsNone(analysis_trial.published())
+        self.assertIn("지난 시험 결과를 읽지 못했다", "\n".join(logs.output))
+
     def test_stops_at_the_reserve_or_the_time_budget(self):
-        plenty = {"primary_left": 500, "total_left": 1000, "reserve": 300}
+        plenty = {"model_left": 500, "total_left": 1000, "reserve": 300}
         low = dict(plenty, total_left=300)
         with mock.patch.object(analysis_trial, "quota", side_effect=[plenty, plenty, low, low]):
             result = analysis_trial.run(self.db, per_group=2)

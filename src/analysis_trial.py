@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""AI 분석 생각 설정 시험(13차) — 같은 근거로 생각 단계(minimal · low · medium · high)마다 분석을 만들어 견준다. 저장하지 않는다.
+"""AI 분석 생각 설정 시험(13차 · 15차) — 같은 근거로 생각 단계(minimal · low · medium · high)마다 분석을 만들어 견준다. 저장하지 않는다.
 
-표본: 사이트에 보이는, 분석이 있는 알림 등급 행에서 CISA KEV 10 · T0(KEV 아님) 10 · T1(KEV 아님) 10 — 시드를 정해 무작위로 뽑는다
-(다시 돌려도 같은 표본, 행이 늘면 달라질 수 있다). 무리마다 번갈아 부른다 — 시간이 모자라 멈춰도 세 무리가 고르게 남는다.
-CVE 마다 근거(report.analysis_inputs — 운영 분석과 같은 함수)를 한 번 만들고, 그 근거로 단계마다 1차 분석 모델(config.ANALYSIS_MODELS
-첫째)만 부른다(2차 모델로 넘기지 않는다). 생각 토큰도 출력 한도에 들어 모든 단계에 같은 큰 출력 한도를 준다. 모델 답은 운영과 같은
-검증(analysis_check.finalize)에 넣고, 고친 곳 · 토큰 · 걸린 시간 · 끝난 이유를 docs/data/analysis-trials.json 에 적는다
-(maintenance.yml 의 analysis-trial 이 사이트에 올린다).
+모델: 분석 모델 하나만 부른다(다음 모델로 넘기지 않는다) — ANALYSIS_TRIAL_MODEL(maintenance 의 trial_model), 비면 1차 분석 모델
+(config.ANALYSIS_MODELS 첫째). 3.5 는 13차에 시험해 medium 으로 정했고, 3.1 은 그 설정을 쓰기 전에 시험한다(결정 기록 2026-12-13).
 
-하루 한도: 1차 모델에 이번 호출 수만큼 남아 있고, 두 모델 합에서 이번 호출 수를 빼도 새 알림 몫(analysis_refresh_reserve)이 남을 때만
-돈다. 부를 때마다 다시 보고, 새 알림 몫까지 내려오면 멈춘다. 쓴 사용량은 다른 레인과 같은 방식으로 pipeline_state 에 더한다
+표본: 사이트에 올라가 있는 지난 실제 시험(done · partial)이 같은 시드 · 무리당 건수면 그 표본을 그대로 쓴다 — 모델끼리 같은 CVE 로
+견준다. 없으면 사이트에 보이는, 분석이 있는 알림 등급 행에서 CISA KEV 10 · T0(KEV 아님) 10 · T1(KEV 아님) 10 — 시드를 정해 무작위로
+뽑는다(행이 늘면 달라질 수 있다). 무리마다 번갈아 부른다 — 시간이 모자라 멈춰도 세 무리가 고르게 남는다.
+CVE 마다 근거(report.analysis_inputs — 운영 분석과 같은 함수)를 지금 데이터로 한 번 만들고, 그 근거로 단계마다 부른다. 생각 토큰도
+출력 한도에 들어 모든 단계에 같은 큰 출력 한도를 준다. 모델 답은 운영과 같은 검증(analysis_check.finalize)에 넣고, 고친 곳 · 토큰 ·
+걸린 시간 · 끝난 이유를 docs/data/analysis-trials.json 에 적는다(maintenance.yml 의 analysis-trial 이 사이트에 올린다). 맨 위가 이번
+시험이고, 지난 실제 시험은 other_runs 에 모델마다 마지막 한 번씩 남긴다(이번이 실제 시험이면 같은 모델의 지난 것은 이번 것으로 바뀐다).
+
+하루 한도: 고른 모델에 이번 호출 수만큼 남아 있고, 두 모델 합에서 이번 호출 수를 빼도 새 알림 몫(analysis_refresh_reserve)이 남을
+때만 돈다. 부를 때마다 다시 보고, 새 알림 몫까지 내려오면 멈춘다. 쓴 사용량은 다른 레인과 같은 방식으로 pipeline_state 에 더한다
 (state.merge_rpd_state) — 다음 회차가 남은 한도를 바르게 센다. 분석은 DB 에 쓰지 않는다.
 
 사용: python src/analysis_trial.py [--dry-run]   (--dry-run: 표본 · 근거 · 남은 한도만, 모델을 부르지 않는다)
@@ -40,12 +44,17 @@ from report import analysis_inputs, compact, report_state  # noqa: E402
 LEVELS = ("minimal", "low", "medium", "high")
 GROUPS = ("KEV", "T0", "T1")
 OUT_FILE = "analysis-trials.json"
-SCHEMA = 1
+# 2(15차): 모델을 고른다 · 남은 한도는 고른 모델(model_left) · 지난 실제 시험(other_runs) · 표본을 어디서 왔는가(samples_from)
+SCHEMA = 2
 PER_GROUP = int(os.environ.get("ANALYSIS_TRIAL_PER_GROUP", "10"))
 MAX_OUTPUT_TOKENS = int(os.environ.get("ANALYSIS_TRIAL_MAX_OUTPUT_TOKENS", "16384"))
 # 시간 예산 — 부르기 전에 본다. 한 번 부르는 데 재시도까지 몇 분이 걸릴 수 있어 단계 제한(maintenance.yml 45분)보다 넉넉히 짧게.
 BUDGET_S = int(os.environ.get("ANALYSIS_TRIAL_BUDGET_S", "2100"))
 SEED = os.environ.get("ANALYSIS_TRIAL_SEED") or "argus-13"
+# 시험할 분석 모델(maintenance 의 trial_model) — 비면 1차 분석 모델
+MODEL = (os.environ.get("ANALYSIS_TRIAL_MODEL") or "").strip()
+# 실제로 모델을 부른 시험 — dry-run · 건너뜀은 표본 · other_runs 에 쓰지 않는다
+_REAL = ("done", "partial")
 
 
 def _now() -> str:
@@ -67,16 +76,47 @@ def pick_samples(candidates: Sequence[Tuple[str, str, bool]], per_group: int, se
     return out
 
 
-def quota() -> Dict[str, int]:
-    _model, key = config.ANALYSIS_MODELS[0]
-    return {"primary_left": rate_limit_manager.daily_headroom(key),
+def quota(key: str) -> Dict[str, int]:
+    return {"model_left": rate_limit_manager.daily_headroom(key),
             "total_left": sum(rate_limit_manager.daily_headroom(k) for _m, k in config.ANALYSIS_MODELS),
             "reserve": int(config.PERFORMANCE["analysis_refresh_reserve"])}
 
 
 def quota_allows(q: Dict[str, int], calls: int) -> bool:
-    """1차 모델에 calls 회가 남고, 두 모델 합에서 calls 회를 빼도 새 알림 몫이 남는가."""
-    return q["primary_left"] >= calls and q["total_left"] - calls >= q["reserve"]
+    """고른 모델에 calls 회가 남고, 두 모델 합에서 calls 회를 빼도 새 알림 몫이 남는가."""
+    return q["model_left"] >= calls and q["total_left"] - calls >= q["reserve"]
+
+
+def real_runs(previous: Optional[Dict]) -> List[Dict]:
+    """지난 결과 파일(맨 위 결과 + other_runs)에서 실제 시험(done · partial)만 — 저마다 other_runs 는 뗀다."""
+    if not isinstance(previous, dict):
+        return []
+    others = previous.get("other_runs")
+    runs = [previous] + (list(others.values()) if isinstance(others, dict) else [])
+    return [{k: v for k, v in r.items() if k != "other_runs"} for r in runs
+            if isinstance(r, dict) and r.get("model") and r.get("status") in _REAL]
+
+
+def latest_by_model(runs: List[Dict]) -> Dict[str, Dict]:
+    """모델마다 가장 늦게 만든 시험 하나."""
+    kept: Dict[str, Dict] = {}
+    for r in runs:
+        name = r["model"]
+        if name not in kept or str(r.get("generated_at") or "") > str(kept[name].get("generated_at") or ""):
+            kept[name] = r
+    return kept
+
+
+def reused_samples(runs: List[Dict], per_group: int) -> Tuple[List[Tuple[str, str]], str]:
+    """가장 늦은 실제 시험 중 시드 · 무리당 건수가 같은 것의 표본 [(id, 무리)]와 그 시험(모델 · 시각) — 없으면 ([], '')."""
+    for r in sorted(runs, key=lambda r: str(r.get("generated_at") or ""), reverse=True):
+        if r.get("seed") != SEED or r.get("per_group") != per_group:
+            continue
+        picked = [(s["id"], s["group"]) for s in r.get("samples") or []
+                  if isinstance(s, dict) and s.get("id") and s.get("group") in GROUPS]
+        if picked:
+            return picked, f"{r['model']} {r.get('generated_at') or ''}".strip()
+    return [], ""
 
 
 def one_call(an: Analyzer, state: Dict, facts: str, table) -> Dict:
@@ -153,27 +193,47 @@ def write(result: Dict) -> str:
 
 
 def run(db, dry_run: bool = False, per_group: int = PER_GROUP, budget_s: int = BUDGET_S,
-        clock=time.time) -> Dict:
+        clock=time.time, model: str = "", previous: Optional[Dict] = None) -> Dict:
+    """previous: 사이트에 올라가 있던 지난 결과 파일 — 그 표본을 다시 쓰고, 지난 실제 시험을 other_runs 에 남긴다."""
+    model = model or config.ANALYSIS_MODELS[0][0]
+    earlier = real_runs(previous)
+    result = _trial(db, dry_run, per_group, budget_s, clock, model, earlier)
+    # 이번이 실제 시험이면 같은 모델의 지난 시험은 이번 것으로 바뀐다 — dry-run · 건너뜀이면 지난 실제 시험을 그대로 남긴다
+    replaced = result["status"] in _REAL
+    result["other_runs"] = latest_by_model([r for r in earlier if not (replaced and r["model"] == model)])
+    return result
+
+
+def _trial(db, dry_run: bool, per_group: int, budget_s: int, clock, model: str, earlier: List[Dict]) -> Dict:
     started = clock()
-    model, key = config.ANALYSIS_MODELS[0]
     result: Dict = {"schema": SCHEMA, "generated_at": _now(), "status": "", "reason": "", "model": model,
                     "levels": list(LEVELS), "max_output_tokens": MAX_OUTPUT_TOKENS, "rule": analysis_check.ANALYSIS_RULE,
                     "seed": SEED, "per_group": per_group, "dry_run": dry_run, "saved": False,
-                    "samples": [], "results": [], "summary": {}}
+                    "samples_from": "", "samples": [], "results": [], "summary": {}}
+    key = dict(config.ANALYSIS_MODELS).get(model)
+    if not key:
+        result.update(status="skipped", reason=f"분석 모델이 아니다 — 쓸 수 있는 값: "
+                                               f"{', '.join(m for m, _k in config.ANALYSIS_MODELS)}")
+        return result
     table = analysis_check.table()
     if table is None:
         result.update(status="skipped", reason="ATT&CK 표(data/attack_techniques.json)가 없어 검증할 수 없다")
         return result
     rate_limit_manager.import_rpd_state(pstate.read_rpd_state())
-    samples = pick_samples(db.analysis_trial_ids(), per_group, SEED)
+    samples, source = reused_samples(earlier, per_group)
+    if samples:
+        result["samples_from"] = f"지난 시험({source})"
+    else:
+        samples = pick_samples(db.analysis_trial_ids(), per_group, SEED)
+        result["samples_from"] = f"시드 {SEED}"
     planned = len(samples) * len(LEVELS)
     result["planned_calls"] = planned
-    result["quota_before"] = before = quota()
+    result["quota_before"] = before = quota(key)
     if not samples:
         result.update(status="skipped", reason="표본 후보가 없다")
         return result
     if not dry_run and not quota_allows(before, planned):
-        result.update(status="skipped", reason=f"하루 한도가 모자란다 — 1차 모델 남은 {before['primary_left']}회 · 두 모델 합 "
+        result.update(status="skipped", reason=f"하루 한도가 모자란다 — {model} 남은 {before['model_left']}회 · 두 모델 합 "
                                                f"{before['total_left']}회, 이번 {planned}회를 쓰고도 새 알림 몫 {before['reserve']}회가 남아야 한다")
         return result
 
@@ -204,7 +264,7 @@ def run(db, dry_run: bool = False, per_group: int = PER_GROUP, budget_s: int = B
                 if clock() - started > budget_s:
                     stop = f"시간 예산({budget_s}초)에 닿아 멈췄다"
                     break
-                if not quota_allows(quota(), 1):
+                if not quota_allows(quota(key), 1):
                     stop = "하루 한도가 새 알림 몫까지 내려와 멈췄다"
                     break
                 try:
@@ -221,7 +281,7 @@ def run(db, dry_run: bool = False, per_group: int = PER_GROUP, budget_s: int = B
         if not dry_run:
             pstate.merge_rpd_state(rate_limit_manager.take_rpd_delta())
     result["calls"] = len(result["results"])
-    result["quota_after"] = quota()
+    result["quota_after"] = quota(key)
     result["seconds"] = round(clock() - started, 1)
     result["summary"] = summarize(result["results"])
     if dry_run:
@@ -231,15 +291,29 @@ def run(db, dry_run: bool = False, per_group: int = PER_GROUP, budget_s: int = B
     return result
 
 
+def published() -> Optional[Dict]:
+    """사이트에 올라가 있는 지난 결과 파일 — 없거나 읽지 못하면 None(표본을 새로 뽑고, 이번 결과만 남는다)."""
+    try:
+        data = pages.fetch_published(OUT_FILE)
+        loaded = json.loads(data.decode("utf-8")) if data else None
+    except Exception as e:
+        logger.warning(f"사이트의 지난 시험 결과를 읽지 못했다 — 표본을 새로 뽑고 이번 결과만 남는다: {e}")
+        return None
+    return loaded if isinstance(loaded, dict) else None
+
+
 def main(argv: List[str]) -> int:
     from store import create_store
     dry_run = "--dry-run" in argv
-    logger.info(f"AI 분석 생각 설정 시험 — 무리마다 {PER_GROUP}건 × 단계 {len(LEVELS)}개"
+    model = MODEL or config.ANALYSIS_MODELS[0][0]
+    logger.info(f"AI 분석 생각 설정 시험 — {model} · 무리마다 {PER_GROUP}건 × 단계 {len(LEVELS)}개"
                 + (" (dry-run: 모델을 부르지 않는다)" if dry_run else ""))
-    result = run(create_store(), dry_run=dry_run)
+    result = run(create_store(), dry_run=dry_run, model=model, previous=published())
     path = write(result)
-    logger.info(f"시험 {result['status']}{' — ' + result['reason'] if result['reason'] else ''} · 호출 "
-                f"{result.get('calls', 0)}/{result.get('planned_calls', 0)}회 → {path}")
+    logger.info(f"시험 {result['status']}{' — ' + result['reason'] if result['reason'] else ''} · 표본 "
+                f"{result.get('samples_from') or '-'} · 호출 {result.get('calls', 0)}/{result.get('planned_calls', 0)}회 → {path}")
+    if result.get("other_runs"):
+        logger.info("  지난 시험도 남긴다: " + " · ".join(f"{m} {r.get('generated_at')}" for m, r in result["other_runs"].items()))
     for level, s in result["summary"].items():
         logger.info(f"  {level}: 쓸 만함 {s['usable']}/{s['calls']} · 끊김 {s['max_tokens']} · 시간 중앙 {s['seconds_median']}초 · "
                     f"생각 중앙 {s['thoughts_median']} · 출력 중앙 {s['output_median']} 토큰 · 검증이 고친 곳 {s['fixes_total']}")

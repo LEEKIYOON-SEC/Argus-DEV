@@ -30,6 +30,13 @@ on:
         description: 'backfill-cvss · restore-titles · backfill-rules: 계산만 하고 저장하지 않기 · analysis-trial: 모델을 부르지 않기'
         type: boolean
         default: false
+      trial_model:
+        description: 'analysis-trial: 시험할 분석 모델'
+        type: choice
+        default: 'gemini-3.1-flash-lite'
+        options:
+          - gemini-3.1-flash-lite
+          - gemini-3.5-flash-lite
 
 permissions:
   contents: read
@@ -187,8 +194,9 @@ jobs:
           BACKFILL_RULES_BUDGET_S: '2700'
         run: python src/backfill_rules.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
-      # 한 번(다시 돌려도 된다) — AI 분석 생각 설정 시험(2026-12 13차): KEV · T0 · T1 각 10건 × 생각 단계 4개 = 120회, 분석은 저장하지
-      # 않는다. 결과는 사이트의 data/analysis-trials.json. 수명주기 근거에 Node 가 필요하다. 먼저 dry_run 으로 표본 · 남은 한도를 본다.
+      # 한 번(다시 돌려도 된다) — AI 분석 생각 설정 시험(2026-12 13차 · 15차): KEV · T0 · T1 각 10건 × 생각 단계 4개 = 120회를 고른
+      # 모델(trial_model) 하나로, 분석은 저장하지 않는다. 결과는 사이트의 data/analysis-trials.json — 지난 실제 시험의 표본을 그대로 쓰고
+      # 다른 모델의 지난 결과도 함께 남긴다. 수명주기 근거에 Node 가 필요하다. 먼저 dry_run 으로 표본 · 남은 한도를 본다.
       - name: Set up Node for the analysis trial
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'analysis-trial' }}
         uses: actions/setup-node@v4
@@ -207,6 +215,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANALYSIS_TRIAL_BUDGET_S: '2100'
+          ANALYSIS_TRIAL_MODEL: ${{ inputs.trial_model }}
         run: python src/analysis_trial.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Backfill affected vendors

@@ -4,7 +4,7 @@ import json
 import time
 from google import genai
 from google.genai import types as genai_types
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 from fields import meaningful
 from logger import logger
 from config import config
@@ -187,7 +187,8 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
 class Analyzer:
     def __init__(self, thinking_level: Optional[str] = None, max_output_tokens: Optional[int] = None,
                  models: Optional[Iterable] = None):
-        """thinking_level · max_output_tokens · models 는 생각 설정 시험(analysis_trial)이 바꿔 부른다 — 운영은 config 값 그대로."""
+        """thinking_level · max_output_tokens · models 는 생각 설정 시험(analysis_trial)이 바꿔 부른다 — 주면 모든 모델에 그 값을
+        쓴다. 운영은 config 값 그대로(모델별 설정 ANALYSIS_PARAMS['by_model'], 없으면 기본값)."""
         gemini_key = os.environ.get("GEMINI_API_KEY")
         if not gemini_key:
             raise AnalyzerError("GEMINI_API_KEY not found")
@@ -198,26 +199,40 @@ class Analyzer:
             )
         except Exception:
             self.gemini_client = genai.Client(api_key=gemini_key)
-        params = config.ANALYSIS_PARAMS
-        # 생각 단계 — 비면 설정을 보내지 않는다(모델 기본값, gemini-3.5 · 3.1-flash-lite 는 'minimal').
-        self.thinking_level = thinking_level if thinking_level is not None else params.get("thinking_level")
-        self.max_output_tokens = int(max_output_tokens or params["max_output_tokens"])
+        # 시험이 준 값 — 비면 모델마다 config 값(settings_for)
+        self.thinking_level = thinking_level
+        self.max_output_tokens = max_output_tokens
         self.models = tuple(models) if models is not None else tuple(config.ANALYSIS_MODELS)
         # 마지막 호출의 토큰 · 끝난 이유 · 걸린 시간(초) — 시험 도구가 읽는다
         self.last_meta: Dict = {}
-        chain = " → ".join(m for m, _key in self.models)
-        logger.info(f"Analyzer initialized ({chain}" + (f", thinking {self.thinking_level}" if self.thinking_level else "") + ")")
+        logger.info("Analyzer initialized (" + " → ".join(self._label(m) for m, _key in self.models) + ")")
 
 
-    def _generate_config(self):
+    def settings_for(self, model: str) -> Tuple[Optional[str], int]:
+        """모델의 (생각 단계, 출력 한도) — 시험이 준 값 → 모델별 설정(by_model) → 기본값 순서. 단계가 비면 설정을 보내지 않는다
+        (모델 기본값, gemini-3.5 · 3.1-flash-lite 는 'minimal')."""
         params = config.ANALYSIS_PARAMS
+        own = (params.get("by_model") or {}).get(model) or {}
+        level = self.thinking_level if self.thinking_level is not None else own.get("thinking_level", params.get("thinking_level"))
+        limit = self.max_output_tokens or own.get("max_output_tokens") or params["max_output_tokens"]
+        return level, int(limit)
+
+
+    def _label(self, model: str) -> str:
+        level, limit = self.settings_for(model)
+        return f"{model} 생각 {level or '기본값'} · 출력 {limit}"
+
+
+    def _generate_config(self, model: str):
+        params = config.ANALYSIS_PARAMS
+        level, limit = self.settings_for(model)
         extra = {}
-        if self.thinking_level:
-            extra["thinking_config"] = genai_types.ThinkingConfig(thinking_level=self.thinking_level)
+        if level:
+            extra["thinking_config"] = genai_types.ThinkingConfig(thinking_level=level)
         return genai_types.GenerateContentConfig(
             temperature=params["temperature"],
             top_p=params["top_p"],
-            max_output_tokens=self.max_output_tokens,
+            max_output_tokens=limit,
             response_mime_type="application/json",
             safety_settings=[genai_types.SafetySetting(
                 category="HARM_CATEGORY_DANGEROUS_CONTENT",
@@ -280,7 +295,7 @@ class Analyzer:
                 response = self.gemini_client.models.generate_content(
                     model=model,
                     contents=prompt,
-                    config=self._generate_config(),
+                    config=self._generate_config(model),
                 )
                 tokens = 0
                 usage = getattr(response, "usage_metadata", None)

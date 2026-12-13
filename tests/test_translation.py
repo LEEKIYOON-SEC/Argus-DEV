@@ -838,7 +838,8 @@ class AnswerParsingTests(unittest.TestCase):
         self.assertIsNotNone(main._TR_THINKING, "생각 설정과 상관없는 400 은 설정을 끄지 않는다")
 
     @unittest.skipUnless(getattr(main.types, "__file__", None), "google-genai 가 없다(빈 껍데기)")
-    def test_ai_analysis_requests_keep_the_model_default_thinking(self):
+    def test_ai_analysis_requests_use_their_own_thinking_settings(self):
+        """번역의 생각 끄기(minimal)는 AI 분석에 닿지 않는다 — 분석은 모델별 분석 설정(15차: 3.5 medium, 3.1 모델 기본값)."""
         import analyzer
         seen = []
 
@@ -852,7 +853,11 @@ class AnswerParsingTests(unittest.TestCase):
         an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=generate))
         with mock.patch.object(analyzer.rate_limit_manager, "is_rpd_exhausted", return_value=False):
             self.assertIsNotNone(an._analyze_with_gemini({"id": "CVE-1"}, "p", "gemini-3.5-flash-lite", "gemini_35"))
-        self.assertIsNone(seen[0].thinking_config, "AI 분석은 생각 설정을 건드리지 않는다(번역만 끈다)")
+            self.assertIsNotNone(an._analyze_with_gemini({"id": "CVE-1"}, "p", "gemini-3.1-flash-lite", "gemini_31"))
+        self.assertEqual((seen[0].thinking_config.thinking_level, seen[0].max_output_tokens),
+                         (main.types.ThinkingLevel.MEDIUM, 8192))
+        self.assertIsNone(seen[1].thinking_config, "3.1 은 시험 전이라 모델 기본값")
+        self.assertEqual(seen[1].max_output_tokens, 4096)
 
     def test_text_that_is_not_empty_but_unreadable_is_still_a_broken_answer(self):
         self.reply("Sorry, I can't help with that.")
