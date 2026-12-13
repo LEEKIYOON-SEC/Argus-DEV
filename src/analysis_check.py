@@ -5,8 +5,10 @@ src/update_attack.py)와 맞춰 보고 화면이 보여 주던 모양 그대로�
 - 없는 번호 · 대체 없이 폐기된 번호는 지운다. 대체된 번호는 대체 번호로 바꾼다.
 - 단계 전술과 기법의 전술이 어긋나면 그 기법 번호만 지운다 — 단계 설명은 남긴다(Q2 가).
 - 기법 이름은 표의 공식 이름으로 쓴다(모델이 적은 이름은 쓰지 않는다).
-- 대응 방안 중 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다(링크 안의 숫자는 보지 않는다).
-- 실제 악용 근거(CISA KEV · VulnCheck KEV · SSVC active)가 있을 때만 시나리오 첫 줄에 악용 현황을 둔다.
+- 대응 방안 · 노출 확인 · 탐지 방법 중 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다(링크 안의 숫자는 보지 않는다).
+- 실제 악용 근거(CISA KEV · VulnCheck KEV · SSVC active)가 있을 때만 악용 현황(exploitation)을 둔다 — 13차부터 따로 칸이고,
+  그 전 분석은 시나리오 첫 줄('**실제 악용** – …')에 있어 export 때 칸으로 옮긴다(tidy_stored).
+- 대응 방안은 화면에서 '지금 할 일'(13차) — 탐지 룰 항목은 탐지 방법 칸으로 옮기고, 근거에 없는 지원 종료(EOL) 주장은 뺀다.
 
 분석에는 만든 규칙 판(rule)과 만들 때 켜져 있던 근거 트리거(basis)를 함께 둔다. 근거 트리거가 새로 켜지면
 분석에 stale 표시를 하고 리포트 보강이 다시 만든다(main.refresh_reports). 판이 오르면 예전 판 분석도 차례로 다시 만든다.
@@ -33,7 +35,9 @@ ATTACK_PATH = os.path.join(_ROOT, "data", "attack_techniques.json")
 # 8: 7번 규칙의 한국어 예시를 빼기(모델이 옮겨 씀) · 권고문의 우회 섹션만 가리키는 것은 우회책이 아니다 · KEV 기한은
 #    미 연방기관의 기한이라는 사실로 적기(지난 기한을 '까지 조치' 로 적지 않기) · 악용 근거가 있으면 침해 점검 항목을 빼지 않기 ·
 #    SSVC 판정 값을 근거 줄에서 한국어로(2026-12-10 보완 6 · 7 — 운영에 함께 반영).
-ANALYSIS_RULE = 8
+# 9: 13차(AI 분석 2단계) — 악용 현황 · 노출 확인 · 탐지 방법 칸, 대응 방안은 '지금 할 일' 순서(고친 버전 · 권고문 → 우회책 →
+#    침해 점검 → 지원 종료면 지원되는 판으로), 탐지 룰 항목은 탐지 방법으로, 제품 수명주기(EOL) 근거(2026-12-12).
+ANALYSIS_RULE = 9
 # 분석의 근거가 되는 트리거 — 이 가운데 새로 켜진 것이 있으면 분석을 다시 만든다. EPSS 는 오르내려 넣지 않는다.
 EXPLOITATION_TRIGGERS = frozenset({"kev_ransomware", "kev", "vulncheck_kev", "ssvc_active"})
 EVIDENCE_TRIGGERS = EXPLOITATION_TRIGGERS | frozenset({"metasploit", "nuclei", "exploitdb"})
@@ -43,7 +47,10 @@ MAX_MITIGATION = 5
 # 운영 대응 항목 35,196 중 11 이 잘렸다 — 버전 목록 가운데 7(대부분 Windows 빌드 번호) · 링크 가운데 2 · 링크 뒤 문장 1 · KEV 기한 날짜 1
 # (실측 2026-12-09, 길이 중앙 46 · 99.9% 244자). 버전 대조는 자르기 전 글 전체로 한다.
 MAX_MITIGATION_TEXT = 600
-# 단계 설명 · 악용 현황 글의 상한 — 엮은 시나리오가 report.compact 의 상한(2000자) 안에 들게.
+# 노출 확인 · 탐지 방법 칸의 항목 수(13차). 항목 글 상한은 대응 방안과 같다(MAX_MITIGATION_TEXT).
+MAX_EXPOSURE = 3
+MAX_DETECTION = 4
+# 단계 설명의 상한 — 엮은 시나리오가 report.compact 의 상한(2000자) 안에 들게. 악용 현황은 한 문장(13차부터 따로 칸).
 _MAX_STEP_TEXT = 300
 _MAX_EXPLOITATION = 300
 
@@ -191,6 +198,27 @@ _COMPROMISE_WORD = re.compile(r"침해|징후|흔적|IoC|손상\s*여부|이상\
                               r"비정상적인?\s*(?:로그|계정|프로세스|활동|접근|파일|트래픽|재부팅)|악용\s*(?:여부|시도)", re.I)
 _CHECK_WORD = re.compile(r"점검|확인|조사|탐색|검토|모니터링|분석|살펴|감사")
 COMPROMISE_CHECK = "노출된 시스템의 로그, 예기치 않은 계정, 파일 또는 프로세스를 점검해 침해 흔적이 있는지 확인한다."
+# 탐지 룰을 배포 · 확인하라는 항목 — 13차부터 대응 방안('지금 할 일')이 아니라 탐지 방법 칸에 둔다. 모델이 예전처럼 대응 방안에
+# 넣으면 옮긴다. 'WAF · IPS 에서 공격 경로를 막는다' 같은 우회책은 룰 · 엔진 이름이 없어 대응 방안에 남는다.
+_RULE_ITEM = re.compile(r"탐지\s*(?:룰|규칙)|시그니처|signature|(?<![A-Za-z])(?:Snort|Suricata|Sigma|YARA|Splunk|CrowdSec|SID)"
+                        r"(?![A-Za-z])", re.I)
+_SID_REF = re.compile(r"(?<![A-Za-z])sid\s*[:#]?\s*(\d{3,})", re.I)
+# 분석은 사이트 상세 화면에만 보인다 — AI 분석 칸은 맨 아래, 탐지 룰은 위쪽 위협 신호의 '탐지 룰' 칸(화면 안내 "위 '조치' 칸" 과 같은 꼴).
+DETECTION_RULES = "위 '탐지 룰' 칸의 공개 탐지 룰을 보안 장비에 등록하고 탐지되는지 확인한다."
+# 지원 종료(EOL) — 근거(제품 수명주기 줄, 설명의 'no longer supported' 같은 말)에 없으면 그렇게 적은 항목을 뺀다(13차). 수명주기 줄이
+# 지원 종료라고 하면 대응 방안에 지원되는 판으로 옮기는 항목을 둔다. 수명주기 줄은 lifecycle_facts.format_lines 가 쓰는 꼴이다.
+# 2026-12-12 운영 분석(판 8 이하): 대응 항목 44,775 중 지원 종료를 말한 행 50 — 모두 지원 종료 뜻이었다('TLS 지원 중단' 같은 오탐 0).
+# 근거 말은 그 50행의 원문 설명에서 모았다 — 'no longer supported' · 'discontinued' · 'made defunct' · 'unsupported by the vendor since' ·
+# 'has not been supported since' · 'end of service date' · VulDB 의 '** UNSUPPORTED WHEN ASSIGNED **'. 근거가 없던 9행은 Flash Player ·
+# IE 6/7 · Windows XP 처럼 모델이 아는 사실을 적은 것(8)과 '지원 종료 제품이면' 조건문(1)이었다 — 근거 칸에 없으면 뺀다(규칙 1과 같다).
+_EOL_WORD = re.compile(r"지원(?:이|이\s*이미)?\s*(?:종료|중단|끝난|끝나)|(?<![A-Za-z])EOL(?![A-Za-z])|end[- ]of[- ](?:life|support|service)"
+                       r"|단종|수명\s*종료", re.I)
+_EOL_FACT = re.compile(r"지원 종료\(EOL|(?<![A-Za-z])EOL(?![A-Za-z])|end[- ]of[- ](?:life|support|service)"
+                       r"|no longer (?:supported|maintained|available|developed|updated)|not (?:been )?supported (?:since|by|anymore)"
+                       r"|unsupported (?:by|since|when assigned|versions?|products?|releases?)|discontinued|defunct|out of support", re.I)
+_LIFECYCLE_EOL = re.compile(r"^- [^\n]+: 지원 종료\(EOL", re.M)
+EOL_MIGRATE = "지원이 끝난 판(EOL)은 보안 업데이트가 더 나오지 않으므로, 아직 지원되는 판으로 옮긴다."
+_RULES_SECTION = re.compile(r"^\[Public detection rules found\]\n((?:- [^\n]*\n?)+)", re.M)
 
 _table: Optional[Dict] = None
 _lock = threading.Lock()
@@ -504,20 +532,56 @@ def tidy_text(text: str, state: Dict, today, stats: Counter) -> str:
 
 _LINE_HEAD = re.compile(r"^(\*\*[^*\n]+\*\*\s*[–-]\s*)(.*)$")
 _LINE_TAIL = re.compile(r"^(.*?)((?: \(T\d{4}(?:\.\d{3})?: [^()\n]*\))?\.?(?: \[추정\])?)$")
+_EXPLOITATION_HEAD = "**실제 악용**"
+
+
+def _as_sentence(text: str) -> str:
+    """악용 현황 글 끝을 마침표 하나로 — 예전 시나리오 악용 줄(compose)과 같은 꼴. 글이 없으면 ''."""
+    text = text.strip().rstrip(" .")
+    return f"{text}." if text else ""
+
+
+def _exploitation_out_of_scenario(out: Dict, stats: Counter) -> None:
+    """13차 앞 분석(판 2~8) — 시나리오의 '**실제 악용** – …' 줄을 악용 현황 칸(exploitation)으로 옮긴다. 모델을 다시 부르지 않는다.
+    화면은 이 칸을 AI 분석 칸의 맨 위에 보인다. 이미 칸이 있으면(판 9) 그대로 둔다."""
+    scenario = out.get("scenario")
+    if out.get("exploitation") or not isinstance(scenario, str) or _EXPLOITATION_HEAD not in scenario:
+        return
+    lines = scenario.split("\n")
+    for i, line in enumerate(lines):
+        m = _LINE_HEAD.match(line)
+        if m and m.group(1).startswith(_EXPLOITATION_HEAD):
+            del lines[i]
+            out["scenario"] = "\n".join(lines)
+            out["exploitation"] = m.group(2).strip()
+            stats["악용 줄 칸으로 옮김"] += 1
+            return
 
 
 def tidy_stored(analysis: Dict, state: Dict, today) -> Tuple[Dict, Counter]:
-    """저장된 분석(export 할 네 칸)에 지금 정리 규칙을 건다 — 모델 호출 없이, export 때마다. 시나리오는 줄마다 보고 '**전술** – '
-    머리와 '(기법 번호: 이름). [추정]' 꼬리는 그대로 둔다. 글이 다 빠진 단계 줄 · 대응 항목은 빼고, 악용 줄이 비면 근거로 채운다.
+    """저장된 분석(export 할 칸)에 지금 정리 규칙을 건다 — 모델 호출 없이, export 때마다. 13차 앞 분석은 시나리오의 악용 줄을
+    악용 현황 칸으로 먼저 옮긴다. 시나리오는 줄마다 보고 '**전술** – ' 머리와 '(기법 번호: 이름). [추정]' 꼬리는 그대로 둔다.
+    글이 다 빠진 단계 줄 · 항목(대응 방안 · 노출 확인 · 탐지 방법)은 빼고, 악용 현황이 비면 근거로 채운다.
     바뀐 것이 없으면 받은 dict 를 그대로 돌려준다."""
     stats: Counter = Counter()
     out = dict(analysis)
+    _exploitation_out_of_scenario(out, stats)
     for key in ("root_cause", "impact"):
         if isinstance(out.get(key), str) and out[key]:
             out[key] = tidy_text(out[key], state, today, stats)
-    if isinstance(out.get("mitigation"), list):
-        items = [tidy_text(m, state, today, stats) if isinstance(m, str) else m for m in out["mitigation"]]
-        out["mitigation"] = [m for m in items if m]
+    if isinstance(out.get("exploitation"), str):
+        fixed = tidy_text(out["exploitation"], state, today, stats) if out["exploitation"] else ""
+        if not fixed.strip(" ."):
+            # 글이 다 빠진 악용 현황은 근거로 채운다(근거가 없으면 칸을 뺀다) — 예전 시나리오 악용 줄과 같은 규칙
+            fixed = _as_sentence(exploitation_fallback(state)) if exploitation_evidence(state) else ""
+        if fixed:
+            out["exploitation"] = fixed
+        else:
+            del out["exploitation"]
+    for key in ("mitigation", "exposure", "detection"):
+        if isinstance(out.get(key), list):
+            items = [tidy_text(m, state, today, stats) if isinstance(m, str) else m for m in out[key]]
+            out[key] = [m for m in items if m]
     if isinstance(out.get("scenario"), str) and out["scenario"]:
         lines = []
         for line in out["scenario"].split("\n"):
@@ -537,9 +601,7 @@ def tidy_stored(analysis: Dict, state: Dict, today) -> Tuple[Dict, Counter]:
                 if fixed and body.rstrip().endswith("."):
                     fixed += "."
             if not fixed:
-                if not (head.startswith("**실제 악용**") and exploitation_evidence(state)):
-                    continue
-                fixed, tail = exploitation_fallback(state), "."
+                continue
             lines.append(f"{head}{fixed}{tail}")
         out["scenario"] = "\n".join(lines)
     return (out if stats else analysis), stats
@@ -560,11 +622,10 @@ def _resolve(raw, t: AttackTable, stats: Counter) -> str:
     return ""
 
 
-def compose_scenario(steps: List[Dict], t: AttackTable, exploitation: str = "") -> str:
-    """화면이 보여 주던 모양 그대로 — 머리줄, (악용 현황), 단계마다 '**전술** – 설명 (번호: 공식 이름). [추정]'."""
+def compose_scenario(steps: List[Dict], t: AttackTable) -> str:
+    """화면이 보여 주던 모양 그대로 — 머리줄, 단계마다 '**전술** – 설명 (번호: 공식 이름). [추정]'.
+    악용 현황은 13차부터 시나리오 줄이 아니라 따로 칸이다(exploitation)."""
     lines = ["MITRE ATT&CK 기반 공격 흐름:"]
-    if exploitation:
-        lines.append(f"**실제 악용** – {exploitation.rstrip(' .')}.")
     for s in steps:
         tail = f" ({s['technique']}: {t.display_name(s['technique'])})" if s["technique"] else ""
         mark = f" {_INFERRED}" if s["inferred"] else ""
@@ -615,9 +676,9 @@ def shorten(text: str, cap: int) -> str:
     return head.rstrip(" ,·;:(/") + "…"
 
 
-def check_mitigation(items, facts: str, stats: Counter) -> List[str]:
-    """대응 방안 — 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다(글 전체로 본다). 항목은 MAX_MITIGATION_TEXT 자까지,
-    같은 항목은 한 번, 최대 MAX_MITIGATION 개."""
+def check_items(items, facts: str, stats: Counter, name: str = "대응 방안", limit: int = MAX_MITIGATION) -> List[str]:
+    """항목 목록 칸(대응 방안 · 노출 확인 · 탐지 방법) — 입력 데이터에 없는 버전 숫자가 든 항목은 뺀다(글 전체로 본다). 항목은
+    MAX_MITIGATION_TEXT 자까지, 같은 항목은 한 번, 최대 limit 개. 목록이 아니면 빈 목록이다."""
     known = facts.lower()
     out: List[str] = []
     for item in items if isinstance(items, list) else []:
@@ -629,16 +690,70 @@ def check_mitigation(items, facts: str, stats: Counter) -> List[str]:
             continue
         missing = [v for v in _versions(full) if not _mentions(known, v.lower())]
         if missing:
-            stats["대응 방안 지움(없는 버전)"] += 1
-            logger.debug(f"  대응 방안에서 뺌 — 입력에 없는 버전 {missing}: {full[:80]}")
+            stats[f"{name} 지움(없는 버전)"] += 1
+            logger.debug(f"  {name}에서 뺌 — 입력에 없는 버전 {missing}: {full[:80]}")
             continue
         if text != full:
-            stats["대응 방안 줄임"] += 1
+            stats[f"{name} 줄임"] += 1
         out.append(text)
-    if len(out) > MAX_MITIGATION:
-        stats["대응 방안 넘침"] += len(out) - MAX_MITIGATION
-        out = out[:MAX_MITIGATION]
+    if len(out) > limit:
+        stats[f"{name} 넘침"] += len(out) - limit
+        out = out[:limit]
     return out
+
+
+def check_mitigation(items, facts: str, stats: Counter) -> List[str]:
+    """대응 방안(화면 '지금 할 일') — check_items 의 대응 방안 꼴."""
+    return check_items(items, facts, stats, "대응 방안", MAX_MITIGATION)
+
+
+def is_rule_item(item: str) -> bool:
+    """탐지 룰을 배포 · 확인하라는 항목인가 — '탐지 룰' · 시그니처 · 엔진 이름(Snort · Sigma …) · SID."""
+    return bool(_RULE_ITEM.search(item))
+
+
+def has_rules(facts: str) -> bool:
+    """근거에 찾은 공개 탐지 룰이 있는가 — nuclei 점검 템플릿 줄만 있으면 아니다(탐지 룰이 아니다)."""
+    m = _RULES_SECTION.search(facts)
+    return bool(m) and any(not line[2:].lower().startswith("nuclei") for line in m.group(1).splitlines() if line.strip())
+
+
+def eol_supported(facts: str) -> bool:
+    """근거가 지원 종료를 말하는가 — 제품 수명주기 줄의 지원 종료, 설명의 'no longer supported' · 'end of life' 같은 말."""
+    return bool(_EOL_FACT.search(facts))
+
+
+def lifecycle_eol(facts: str) -> bool:
+    """제품 수명주기 줄에 지원 종료(EOL)인 판이 있는가."""
+    return bool(_LIFECYCLE_EOL.search(facts))
+
+
+def _without_unfounded_eol(items: List[str], facts: str, stats: Counter, name: str) -> List[str]:
+    """근거가 지원 종료를 말하지 않는데 지원 종료 · EOL 을 적은 항목은 뺀다."""
+    if eol_supported(facts):
+        return items
+    kept = [i for i in items if not _EOL_WORD.search(i)]
+    if len(kept) != len(items):
+        stats[f"{name} 지움(근거 없는 지원 종료)"] += len(items) - len(kept)
+    return kept
+
+
+def _without_unknown_sids(items: List[str], facts: str, stats: Counter) -> List[str]:
+    """근거에 없는 SID 번호를 적은 탐지 항목은 뺀다 — 룰 번호를 지어내면 장비에 없는 룰을 찾게 된다."""
+    kept = []
+    for item in items:
+        if any(sid not in facts for sid in _SID_REF.findall(item)):
+            stats["탐지 방법 지움(없는 SID)"] += 1
+            continue
+        kept.append(item)
+    return kept
+
+
+def _as_items(value) -> list:
+    """모델이 목록 대신 글 하나로 낸 칸도 항목 하나로 읽는다."""
+    if isinstance(value, list):
+        return value
+    return [value] if isinstance(value, str) and value.strip() else []
 
 
 def exploitation_evidence(state: Dict) -> bool:
@@ -667,7 +782,8 @@ def _today() -> str:
 
 def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable,
              today: Optional[str] = None) -> Tuple[Optional[Dict], Counter]:
-    """모델 답(JSON) → 저장할 분석 {root_cause, scenario, impact, mitigation}. 쓸 만한 단계가 없으면 None."""
+    """모델 답(JSON) → 저장할 분석 {root_cause, scenario, impact, mitigation, (exploitation · exposure · detection)}.
+    쓸 만한 단계가 없으면 None. 빈 칸(악용 근거 없음 · 노출 확인 · 탐지 방법을 못 쓴 것)은 두지 않는다."""
     stats: Counter = Counter()
     today = today or _today()
 
@@ -684,23 +800,49 @@ def finalize(raw: Dict, state: Dict, facts: str, t: AttackTable,
 
     exploitation = ""
     if exploitation_evidence(state):
-        exploitation = tidy(_clean(_clean(raw.get("exploitation"), _MAX_EXPLOITATION).replace(_INFERRED, " ")))
+        exploitation = _as_sentence(tidy(_clean(_clean(raw.get("exploitation"), _MAX_EXPLOITATION).replace(_INFERRED, " "))))
         if not exploitation:
             stats["악용 현황 채움"] += 1
-            exploitation = exploitation_fallback(state)
+            exploitation = _as_sentence(exploitation_fallback(state))
     elif _clean(raw.get("exploitation")):
         stats["악용 현황 뺌(근거 없음)"] += 1
     mitigation = [m for m in (tidy(m) for m in check_mitigation(raw.get("mitigation"), facts, stats)) if m]
+    detection = [d for d in (tidy(d) for d in check_items(_as_items(raw.get("detection")), facts, stats,
+                                                         "탐지 방법", MAX_DETECTION)) if d]
+    exposure = [e for e in (tidy(e) for e in check_items(_as_items(raw.get("exposure")), facts, stats,
+                                                        "노출 확인", MAX_EXPOSURE)) if e]
+    moved = [m for m in mitigation if is_rule_item(m)]
+    if moved:
+        stats["탐지 룰 항목 옮김"] += len(moved)
+        mitigation = [m for m in mitigation if not is_rule_item(m)]
+        detection += [m for m in moved if m not in detection]
+    detection = _without_unknown_sids(detection, facts, stats)
+    mitigation = _without_unfounded_eol(mitigation, facts, stats, "대응 방안")
+    exposure = _without_unfounded_eol(exposure, facts, stats, "노출 확인")
+    detection = _without_unfounded_eol(detection, facts, stats, "탐지 방법")
     if exploitation_evidence(state) and not any(is_compromise_check(m) for m in mitigation) \
             and len(mitigation) < MAX_MITIGATION:
         stats["침해 점검 항목 채움"] += 1
         mitigation.append(COMPROMISE_CHECK)
+    if lifecycle_eol(facts) and not any(_EOL_WORD.search(m) for m in mitigation) and len(mitigation) < MAX_MITIGATION:
+        stats["EOL 항목 채움"] += 1
+        mitigation.append(EOL_MIGRATE)
+    if has_rules(facts) and not any(is_rule_item(d) for d in detection):
+        stats["탐지 룰 항목 채움"] += 1
+        detection.insert(0, DETECTION_RULES)
+    if len(detection) > MAX_DETECTION:
+        stats["탐지 방법 넘침"] += len(detection) - MAX_DETECTION
+        detection = detection[:MAX_DETECTION]
     analysis = {
         "root_cause": tidy(_clean(raw.get("root_cause"), 1200)),
-        "scenario": compose_scenario(steps, t, exploitation),
+        "scenario": compose_scenario(steps, t),
         "impact": tidy(_clean(raw.get("impact"), 1200)),
         "mitigation": [m for m in mitigation if m],
     }
+    # 13차 — 악용 현황은 시나리오 첫 줄이 아니라 따로 칸이다(화면 AI 분석 칸의 맨 위). 근거가 없으면 칸을 두지 않는다.
+    for key, value in (("exploitation", exploitation), ("exposure", exposure), ("detection", detection)):
+        if value:
+            analysis[key] = value
     return analysis, stats
 
 

@@ -2,6 +2,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 import analysis_check
+import lifecycle_facts
 import package_index
 import risk
 import rule_license
@@ -11,7 +12,7 @@ from rule_manager import RuleManager
 from rule_manager import index_ok as rule_manager_index_ok
 
 _MAX_FIELD = 1200
-# 공격 시나리오는 단계(최대 4) · 악용 현황 줄을 코드가 엮은 글이라 다른 칸보다 길다 — 줄 중간에서 자르지 않게.
+# 공격 시나리오는 단계(최대 4)를 코드가 엮은 글이라 다른 칸보다 길다 — 줄 중간에서 자르지 않게(13차 앞 분석은 악용 현황 줄도 들었다).
 _MAX_SCENARIO = 2000
 _MAX_MITIGATION = 6
 _MAX_RULE_LINES = 6
@@ -34,6 +35,16 @@ def compact(analysis: Optional[Dict]) -> Optional[Dict]:
     steps = [m for m in steps if m][:_MAX_MITIGATION]
     if steps:
         out["mitigation"] = steps
+    # 13차 칸 — 악용 현황(글 하나) · 노출 확인 · 탐지 방법(항목 목록). 빈 칸은 두지 않는다.
+    exploitation = _clip(analysis.get("exploitation"))
+    if exploitation:
+        out["exploitation"] = exploitation
+    for key, cap in (("exposure", analysis_check.MAX_EXPOSURE), ("detection", analysis_check.MAX_DETECTION)):
+        value = analysis.get(key)
+        items = [_clip(m, analysis_check.MAX_MITIGATION_TEXT) for m in (value if isinstance(value, list) else [])]
+        items = [m for m in items if m][:cap]
+        if items:
+            out[key] = items
     return out or None
 
 
@@ -100,6 +111,29 @@ def rules_brief(rules: Optional[Dict]) -> List[str]:
     return out[:_MAX_RULE_LINES]
 
 
+def report_state(row: Dict) -> Dict:
+    """DB 행 → 분석에 넘길 상태(last_alert_state 에 빠진 기본값을 채운다) — 리포트 보강 · 다시 만들기 · 생각 설정 시험이 같이 쓴다."""
+    state = row.get('last_alert_state') or {}
+    state.setdefault('id', row['id'])
+    state.setdefault('cvss', row.get('cvss_score') or 0.0)
+    state.setdefault('epss', row.get('epss_score') or 0.0)
+    state.setdefault('is_kev', bool(row.get('is_kev')))
+    state.setdefault('references', [])
+    state.setdefault('description', 'N/A')
+    state.setdefault('title', row['id'])
+    state.setdefault('title_ko', state.get('title') or row['id'])
+    return state
+
+
+def analysis_inputs(cve_data: Dict) -> Tuple[str, Dict, bool]:
+    """분석 지시문의 근거 — 공개 탐지 룰을 먼저 찾고(10차) 수정 버전 · 제품 수명주기(13차)를 붙인다.
+    (근거 글, 찾은 룰, 룰 검색이 온전했는가). 생각 설정 시험(analysis_trial)도 이 함수로 운영과 같은 근거를 만든다."""
+    rules, complete = RuleManager().search_public_only(cve_data['id'])
+    fixes = package_index.fixes_for(cve_data['id'])
+    facts = facts_of(cve_data, fixes, rules_brief(rules), lifecycle_facts.lines_for(cve_data, fixes))
+    return facts, rules, complete
+
+
 def make_analysis(cve_data: Dict, reason: str) -> Tuple[Optional[Dict], Optional[Dict]]:
     """공개 탐지 룰을 먼저 찾아 근거에 넣고(10차) 분석한 뒤 검증한다. 분석을 못 만들면 (None, None)."""
     try:
@@ -109,7 +143,7 @@ def make_analysis(cve_data: Dict, reason: str) -> Tuple[Optional[Dict], Optional
             logger.error(f"{cve_data['id']} ATT&CK 표가 없어 분석을 검증할 수 없다 — 만들지 않는다")
             return None, None
 
-        rules, complete = RuleManager().search_public_only(cve_data['id'])
+        facts, rules, complete = analysis_inputs(cve_data)
         rules_info = None
         if rule_manager_index_ok() and complete:
             has_official = bool(
@@ -118,7 +152,6 @@ def make_analysis(cve_data: Dict, reason: str) -> Tuple[Optional[Dict], Optional
             )
             rules_info = {"has_official": has_official, "rules": rules}
 
-        facts = facts_of(cve_data, package_index.fixes_for(cve_data['id']), rules_brief(rules))
         raw = Analyzer().analyze_cve(cve_data, facts)
         if not raw:
             logger.warning(f"{cve_data['id']} 분석 결과가 비었다 — 저장하지 않는다")

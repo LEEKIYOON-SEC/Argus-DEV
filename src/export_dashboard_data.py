@@ -81,7 +81,9 @@ def _triggers_of(state: dict, verdict) -> list:
 # 6: 공개 룰 · KEV 행은 사이트 창(90일) 밖이어도 싣는다 (2026-12 11차) — 판이 바뀌면 다음 회차가 전량 export 한다
 _EXPORT_SCHEMA = 6
 _MAX_REFERENCES = 8
-_ANALYSIS_KEYS = ("root_cause", "scenario", "impact")
+_ANALYSIS_KEYS = ("root_cause", "scenario", "impact", "exploitation")
+# 항목 목록 칸과 상한 — 노출 확인 · 탐지 방법 · 악용 현황 칸은 13차(판 9)부터다.
+_ANALYSIS_LISTS = (("mitigation", 6), ("exposure", analysis_check.MAX_EXPOSURE), ("detection", analysis_check.MAX_DETECTION))
 
 
 def _analysis_of(state: dict, tier: str) -> dict:
@@ -95,10 +97,15 @@ def _analysis_of(state: dict, tier: str) -> dict:
         value = raw.get(key)
         if isinstance(value, str) and value.strip():
             out[key] = value.strip()
-    steps = [s.strip() for s in (raw.get("mitigation") or [])
-             if isinstance(s, str) and s.strip()]
-    if steps:
-        out["mitigation"] = steps[:6]
+    for key, cap in _ANALYSIS_LISTS:
+        value = raw.get(key)
+        items = [s.strip() for s in (value if isinstance(value, list) else []) if isinstance(s, str) and s.strip()]
+        if items:
+            out[key] = items[:cap]
+    # 만든 규칙 판 — 화면은 판 9 부터 대응 방안을 '지금 할 일' 로 부른다(그 전 판은 할 일 순서로 쓰지 않았다).
+    rule = raw.get("rule")
+    if out and isinstance(rule, int) and not isinstance(rule, bool):
+        out["rule"] = rule
     return out
 
 

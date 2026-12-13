@@ -30,7 +30,7 @@ from store.base import SITE_DAYS
 from logger import logger
 from notifier import SlackNotifier
 from rate_limiter import (gemini_backoff, gemini_error_kind, rate_limit_manager)
-from report import make_analysis
+from report import make_analysis, report_state as _report_state
 from rule_manager import RuleManager
 from rule_manager import built_at as rule_manager_built_at
 from rule_manager import index_ok as rule_manager_index_ok
@@ -745,19 +745,6 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
 
     except Exception as e:
         logger.error(f"공식 룰 체크 프로세스 실패: {e}")
-
-
-def _report_state(row: Dict) -> Dict:
-    state = row.get('last_alert_state') or {}
-    state.setdefault('id', row['id'])
-    state.setdefault('cvss', row.get('cvss_score') or 0.0)
-    state.setdefault('epss', row.get('epss_score') or 0.0)
-    state.setdefault('is_kev', bool(row.get('is_kev')))
-    state.setdefault('references', [])
-    state.setdefault('description', 'N/A')
-    state.setdefault('title', row['id'])
-    state.setdefault('title_ko', state.get('title') or row['id'])
-    return state
 
 
 def _report_reason(state: Dict) -> str:

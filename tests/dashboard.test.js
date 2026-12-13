@@ -783,6 +783,29 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.equal(d.el('detail-origin').textContent, '대시보드', '돌아가기 = 들어오기 전 화면');
 });
 
+test('상세 AI 분석 — 악용 현황 · 지금 할 일 · 노출 확인 · 탐지 방법을 먼저(13차), 판 8 이하는 대응 방안', () => {
+  const d = dashboard();
+  const show = analysis => {
+    d.ctx.__an = analysis;
+    d.run("allCves.find(c => c.id === 'CVE-2026-0001').analysis = __an; showDetail('CVE-2026-0001');");
+    const body = d.el('modal-body').innerHTML;
+    const ai = detailSec(body, 'd-ai');
+    return { body, ai, keys: [...ai.matchAll(/<div class="analysis-key">([^<]*)<\/div>/g)].map(m => m[1]) };
+  };
+  const now = show({ rule: 9, root_cause: 'ROOT', scenario: 'MITRE ATT&CK 기반 공격 흐름:\n**초기 접근(Initial Access)** – STEP',
+                     impact: 'IMPACT', exploitation: 'CISA KEV 등재.', mitigation: ['TODO-1', '<b>TODO-2</b>'],
+                     exposure: ['EXPOSE-1'], detection: ['DETECT-1', 7, '  '] });
+  assert.deepEqual(now.keys, ['악용 현황', '지금 할 일', '노출 확인', '탐지 방법', '근본 원인', '공격 시나리오 (MITRE ATT&amp;CK)', '비즈니스 영향']);
+  assert.match(now.ai, /<li>TODO-1<\/li><li>&lt;b&gt;TODO-2&lt;\/b&gt;<\/li>/, '항목 글은 escape 한다');
+  assert.match(now.ai, /<ul class="mitigation-list"><li>DETECT-1<\/li><\/ul>/, '글이 아닌 · 빈 항목은 그리지 않는다');
+  assert.match(now.ai, /<strong>초기 접근\(Initial Access\)<\/strong> – STEP/);
+  const old = show({ rule: 8, root_cause: 'ROOT', scenario: 'S', mitigation: ['STEP'], exploitation: 'CISA KEV 등재.' });
+  assert.deepEqual(old.keys, ['악용 현황', '대응 방안', '근본 원인', '공격 시나리오 (MITRE ATT&amp;CK)'],
+                   '판 8 이하 대응 방안은 할 일 순서로 쓰지 않았다 — 예전 이름 그대로');
+  assert.deepEqual(show({ root_cause: 'ROOT', mitigation: ['STEP'] }).keys, ['대응 방안', '근본 원인'], '판이 없는 예전 분석');
+  assert.doesNotMatch(show({ rule: 9, exposure: [], detection: [1] }).body, /id="d-ai"/, '그릴 칸이 없으면 AI 분석 칸을 두지 않는다');
+});
+
 // 신호마다 '자세히'로 여는 출처 표 칸 — 그 신호 줄 바로 아래(없음 · 미확인이면 칩 줄 아래), 처음에는 닫혀 있다(§6 '화면 개편 5차').
 const PANELS = ['exploitation', 'exploit', 'automation', 'ransomware', 'detection'];
 test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아래에, 칩도 같은 칸을 열고, EOL · 수정 버전은 그 칸으로 옮겨 간다", () => {

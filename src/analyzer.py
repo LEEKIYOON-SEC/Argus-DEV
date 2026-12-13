@@ -80,10 +80,12 @@ def _fix_line(pkg: str, ecos) -> str:
     return f"- {pkg}: {' · '.join(parts)}" + (f" (+{more} more versions)" if more > 0 else "")
 
 
-def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]] = None) -> str:
-    """분석 지시문의 근거 — 저장된 상태 · 수정 버전 사전 · 찾은 공개 탐지 룰. 없는 값은 'none' 으로 적는다(없음 ≠ 안전).
+def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]] = None,
+             lifecycle: Optional[List[str]] = None) -> str:
+    """분석 지시문의 근거 — 저장된 상태 · 수정 버전 사전 · 찾은 공개 탐지 룰 · 제품 수명주기. 없는 값은 'none' 으로 적는다(없음 ≠ 안전).
 
-    대응 방안의 버전 숫자 검증(analysis_check.check_mitigation)도 이 글을 기준으로 한다.
+    대응 방안 · 노출 확인 · 탐지 방법의 버전 숫자 검증(analysis_check.check_items)도 이 글을 기준으로 한다.
+    lifecycle 은 lifecycle_facts.lines_for 의 줄 — None 이면(판정을 못 했으면) 수명주기 칸을 두지 않는다.
     """
     lines = ["[CVE]", f"ID: {cve.get('id') or 'N/A'}"]
     desc = str(cve.get("description") or "").strip()
@@ -173,11 +175,19 @@ def facts_of(cve: Dict, fixes: Optional[Dict] = None, rules: Optional[List[str]]
     lines.append("")
     lines.append("[Public detection rules found]" if found else "[Public detection rules found]: none found")
     lines += [f"- {r}" for r in found]
+
+    if lifecycle is not None:
+        lines.append("")
+        lines.append("[Product lifecycle (endoflife.date)]" if lifecycle else
+                     "[Product lifecycle (endoflife.date)]: not matched (unknown — not proof that it is supported)")
+        lines += lifecycle
     return "\n".join(lines)
 
 
 class Analyzer:
-    def __init__(self):
+    def __init__(self, thinking_level: Optional[str] = None, max_output_tokens: Optional[int] = None,
+                 models: Optional[Iterable] = None):
+        """thinking_level · max_output_tokens · models 는 생각 설정 시험(analysis_trial)이 바꿔 부른다 — 운영은 config 값 그대로."""
         gemini_key = os.environ.get("GEMINI_API_KEY")
         if not gemini_key:
             raise AnalyzerError("GEMINI_API_KEY not found")
@@ -188,8 +198,52 @@ class Analyzer:
             )
         except Exception:
             self.gemini_client = genai.Client(api_key=gemini_key)
-        chain = " → ".join(m for m, _key in config.ANALYSIS_MODELS)
-        logger.info(f"Analyzer initialized ({chain})")
+        params = config.ANALYSIS_PARAMS
+        # 생각 단계 — 비면 설정을 보내지 않는다(모델 기본값, gemini-3.5 · 3.1-flash-lite 는 'minimal').
+        self.thinking_level = thinking_level if thinking_level is not None else params.get("thinking_level")
+        self.max_output_tokens = int(max_output_tokens or params["max_output_tokens"])
+        self.models = tuple(models) if models is not None else tuple(config.ANALYSIS_MODELS)
+        # 마지막 호출의 토큰 · 끝난 이유 · 걸린 시간(초) — 시험 도구가 읽는다
+        self.last_meta: Dict = {}
+        chain = " → ".join(m for m, _key in self.models)
+        logger.info(f"Analyzer initialized ({chain}" + (f", thinking {self.thinking_level}" if self.thinking_level else "") + ")")
+
+
+    def _generate_config(self):
+        params = config.ANALYSIS_PARAMS
+        extra = {}
+        if self.thinking_level:
+            extra["thinking_config"] = genai_types.ThinkingConfig(thinking_level=self.thinking_level)
+        return genai_types.GenerateContentConfig(
+            temperature=params["temperature"],
+            top_p=params["top_p"],
+            max_output_tokens=self.max_output_tokens,
+            response_mime_type="application/json",
+            safety_settings=[genai_types.SafetySetting(
+                category="HARM_CATEGORY_DANGEROUS_CONTENT",
+                threshold="BLOCK_NONE"
+            )],
+            automatic_function_calling=genai_types.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+            **extra,
+        )
+
+
+    @staticmethod
+    def _meta_of(response, started: float, model: str) -> Dict:
+        usage = getattr(response, "usage_metadata", None)
+        meta = {"model": model, "seconds": round(time.time() - started, 2)}
+        for key, name in (("prompt", "prompt_token_count"), ("output", "candidates_token_count"),
+                          ("thoughts", "thoughts_token_count"), ("total", "total_token_count")):
+            value = getattr(usage, name, None) if usage is not None else None
+            meta[key] = value if isinstance(value, int) else None
+        try:
+            reason = response.candidates[0].finish_reason
+            meta["finish"] = str(getattr(reason, "name", reason) or "")
+        except (AttributeError, IndexError, TypeError):
+            meta["finish"] = ""
+        return meta
 
 
     def analyze_cve(self, cve_data: Dict, facts: Optional[str] = None) -> Dict:
@@ -197,7 +251,7 @@ class Analyzer:
         logger.info(f"Analyzing {cve_data['id']} with AI...")
         prompt = self._build_analysis_prompt(facts if facts is not None else facts_of(cve_data))
 
-        for model, limiter_key in config.ANALYSIS_MODELS:
+        for model, limiter_key in self.models:
             result = self._analyze_with_gemini(cve_data, prompt, model, limiter_key)
             if result is not None:
                 return result
@@ -218,43 +272,36 @@ class Analyzer:
             logger.warning(f"{cve_data['id']}: {model} 일일 한도 소진")
             return None
 
-        params = config.ANALYSIS_PARAMS
         for attempt in range(1, self._GEMINI_ATTEMPTS + 1):
             try:
                 if not rate_limit_manager.check_and_wait(limiter_key):
                     return None
+                started = time.time()
                 response = self.gemini_client.models.generate_content(
                     model=model,
                     contents=prompt,
-                    config=genai_types.GenerateContentConfig(
-                        temperature=params["temperature"],
-                        top_p=params["top_p"],
-                        max_output_tokens=params["max_output_tokens"],
-                        response_mime_type="application/json",
-                        safety_settings=[genai_types.SafetySetting(
-                            category="HARM_CATEGORY_DANGEROUS_CONTENT",
-                            threshold="BLOCK_NONE"
-                        )],
-                        automatic_function_calling=genai_types.AutomaticFunctionCallingConfig(
-                            disable=True
-                        ),
-                    ),
+                    config=self._generate_config(),
                 )
                 tokens = 0
                 usage = getattr(response, "usage_metadata", None)
                 if usage is not None:
                     tokens = getattr(usage, "total_token_count", 0) or 0
                 rate_limit_manager.record_call(limiter_key, tokens_used=tokens)
+                self.last_meta = self._meta_of(response, started, model)
 
                 result = self._extract_json((response.text or "").strip())
                 if result is None or not self._validate_analysis_result(result):
-                    logger.warning(f"{cve_data['id']}: {model} 파싱/검증 실패")
+                    logger.warning(f"{cve_data['id']}: {model} 파싱/검증 실패 (끝난 이유 {self.last_meta.get('finish') or '-'} · "
+                                   f"생각 {self.last_meta.get('thoughts')} · 출력 {self.last_meta.get('output')} 토큰)")
+                    self.last_meta["parsed"] = False
                     return None
+                self.last_meta["parsed"] = True
                 logger.info(f"{cve_data['id']}: Analysis complete (model={model})")
                 return result
 
             except Exception as e:
                 kind = gemini_error_kind(str(e))
+                self.last_meta = {"model": model, "error": f"{kind}: {str(e)[:200]}"}
                 if kind == "rpd":
                     rate_limit_manager.mark_rpd_exhausted(limiter_key)
                     logger.warning(f"{cve_data['id']}: {model} 일일 한도 소진")
@@ -305,6 +352,7 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
 5. Write Korean sentences and do not copy English phrases from the facts into your answer. Keep dates exactly as written in the facts (YYYY-MM-DD).
 6. Name each exploitation source exactly as [Exploitation evidence] lists it. CISA KEV is the U.S. government (CISA) catalog and the only source that gives a remediation due date. VulnCheck KEV is a separate catalog run by the company VulnCheck — it is not a U.S. government list and has no due date. The CISA SSVC line is CISA's assessment that exploitation is ongoing, not a catalog listing. Mention a due date or the U.S. government only when the CISA KEV line is present.
 7. Never write CVSS metric codes or vector strings (for example AV:N, PR:L, UI:R, C:H/I:H/A:H or CVSS:3.1/...) in any field. They are only for you to read; describe the condition in plain Korean words of your own.
+8. Say that a product or release is end of life only when [Product lifecycle] lists it as EOL or the description says it is no longer supported.
 ===
 
 {facts}
@@ -324,9 +372,9 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
    - Add an Impact step only when the facts support a concrete final effect, and give it the technique that names that effect: service crash or outage → T1499 (host) or T1498 (network); data deletion → T1485; encryption for ransom → T1486; data or configuration tampering → T1565; website defacement → T1491; cryptomining or abuse of computing resources → T1496; service stop → T1489; shutdown or reboot → T1529; firmware damage → T1495. The step description must say that effect in plain words.
    - Arbitrary code execution and taking control of a system are not Impact effects — describe them under Execution (e.g. T1059, T1203). A generic sentence such as "confidentiality, integrity and availability are affected" is not a step; leave it out. Credential theft, privilege escalation and valid-account use are not Impact either.
 
-4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). If [Exploitation evidence] lists anything, begin with the exploitation status and urgency. Do not restate CVSS metric names or values.
+4. impact — concrete operational and business consequences (what data could be exposed or altered, which service could stop, compliance impact). Do not repeat the exploitation status here — the exploitation field carries it. Do not restate CVSS metric names or values.
 
-5. mitigation — 3 to 5 Korean action items, most urgent first. Each item is one concrete action, and no two items say the same thing:
+5. mitigation — what the reader should do now: 3 to 5 Korean action items in the order below, most urgent first. Each item is one concrete action, and no two items say the same thing:
    - First: update to a fixed version from Fixed versions / Affected products (e.g. "X 이상으로 업데이트"), or apply the vendor advisory (cite a References URL when one is an advisory). If CISA KEV gives a due date, put it in this item as a fact — the deadline U.S. federal agencies were given — not as a deadline for the reader; most due dates have already passed. Cite the advisory only in this item.
    - Then at least one workaround that reduces exposure until the update is applied — a different action from the update. Repeating the update or the advisory is not a workaround, and neither is a detection rule. Pointing to the advisory's workaround section is not one either — write the action itself. Choose it by this vulnerability's component and the CVSS vector in the facts (the codes below are only for choosing — do not write them); when the facts name no specific mitigation, use the matching line below rather than leaving the workaround out:
      · AV:N — restrict network access to the vulnerable service, port or management interface to trusted sources; disable the vulnerable feature or protocol; replace an insecure protocol such as Telnet with SSH; block the exploit path at a WAF or IPS.
@@ -335,9 +383,21 @@ Analyze the CVE below using ONLY the facts given. A section marked "none" means 
      · AV:P — restrict physical access to the device and the use of removable media.
      · UI:R — block or restrict opening the untrusted file, link or content that triggers it (e.g. documents from unknown senders, Flash, ActiveX, macros).
      · If the description in the facts names a mitigation or configuration change, use it.
-   - If [Public detection rules found] lists rules, one item to deploy or check them (name the engine and rule).
    - If [Exploitation evidence] lists anything, one item to check exposed systems for signs of compromise (logs, unexpected accounts, files or processes). This item is required whenever there is exploitation evidence — do not drop it to make room for more workarounds.
+   - If [Product lifecycle] lists an affected release as EOL, one item to move to a release that is still supported (name one only if [Product lifecycle] or Fixed versions lists it).
+   - Detection rules do not belong here — put them in detection.
    - No generic filler such as security training, regular audits or "keep systems up to date".
+
+6. exposure — 1 to 3 Korean items that help the reader decide whether their own systems are affected:
+   - the affected products and version ranges exactly as written in Affected products or Fixed versions;
+   - any condition the description gives for the flaw to apply (a feature, setting, role, platform or deployment that must be present);
+   - the lifecycle status of the affected releases when [Product lifecycle] lists it.
+   Describe how to check in plain words. Do not write shell commands, file paths or settings that the facts do not mention.
+
+7. detection — 0 to 4 Korean items on how to detect exploitation attempts or a compromise:
+   - If [Public detection rules found] lists rules, one item that names the engines and rules to deploy, copied from that list. Never invent rule names or SID numbers.
+   - Concrete clues written in the description (an endpoint, parameter, file name, process or error message) and the log source where they would appear. Mark a clue inferred from the CWE or the vector rather than written in the facts with "[추정]".
+   - Return an empty list when the facts support nothing specific — no generic advice such as watching logs.
 
 [Language]
 - Write every value in Korean (한국어), except technique IDs, official technique names, tactic names, product names, URLs and code identifiers.
@@ -352,7 +412,9 @@ Return ONLY this JSON object (keys in English), with no markdown fences or text 
     {{"tactic": "<tactic name from the list>", "technique": "<T-ID or empty>", "technique_name": "<official name or empty>", "description": "한국어", "inferred": true}}
   ],
   "impact": "한국어",
-  "mitigation": ["한국어", "한국어", "한국어"]
+  "mitigation": ["한국어", "한국어", "한국어"],
+  "exposure": ["한국어"],
+  "detection": ["한국어"]
 }}
 """
 

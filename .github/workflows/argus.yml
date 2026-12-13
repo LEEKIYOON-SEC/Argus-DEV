@@ -51,6 +51,14 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # AI 분석이 제품 수명주기 판정(docs/js/lifecycle.js)을 Node 로 부른다(src/lifecycle_facts.py, 13차) — 분석 앞에 둔다.
+      # 실패해도 분석은 수명주기 근거 없이 돈다. 뒤의 Build CVE context 도 이 Node 를 쓴다.
+      - name: Set up Node
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Run bulk lane
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -82,13 +90,6 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           ARGUS_FRESH_FILES: cves.json,stats.json,cve-products.json,cve-facts.json
         run: python src/fetch_published.py
-
-      - name: Set up Node
-        if: always() && steps.carry.outcome == 'success'
-        continue-on-error: true
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
       - name: Build CVE context
         if: always() && steps.carry.outcome == 'success'

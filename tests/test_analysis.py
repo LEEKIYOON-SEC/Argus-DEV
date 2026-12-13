@@ -2,7 +2,8 @@
 
 - 공격 단계: 없는 번호 · 폐기 번호는 지우고 대체 번호는 바꾸며, 단계 전술과 어긋난 기법은 번호만 지운다(설명은 남긴다).
 - 대응 방안: 입력에 없는 버전 숫자가 든 항목은 뺀다(링크 안 숫자 · 퍼센트 · CVSS 점수는 보지 않는다).
-- 실제 악용 근거가 있을 때만 시나리오 첫 줄에 악용 현황을 둔다.
+- 실제 악용 근거가 있을 때만 악용 현황 칸을 둔다(13차 — 예전 분석의 시나리오 첫 줄은 export 때 칸으로 옮긴다).
+- 13차: 노출 확인 · 탐지 방법 칸, 탐지 룰 항목은 대응 방안에서 탐지 방법으로, 근거 없는 지원 종료(EOL) 주장은 뺀다.
 - 근거 트리거가 새로 켜지면 분석에 stale 을 달고, 리포트 보강이 '근거 바뀜 → 예전 판(KEV → T0 → T1)' 순서로 다시 만든다.
 """
 import datetime
@@ -12,6 +13,7 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -57,7 +59,9 @@ except ImportError:
     sys.modules["google.genai.types"] = _gtypes
 
 import analysis_check as ac  # noqa: E402
+import analysis_trial  # noqa: E402
 import analyzer  # noqa: E402
+import lifecycle_facts  # noqa: E402
 import main  # noqa: E402
 import pipeline  # noqa: E402
 import report  # noqa: E402
@@ -147,10 +151,9 @@ class StepTests(unittest.TestCase):
         out, _ = self.check([step("Initial Access", "T1190", "요청을 보낸다", inferred=False),
                              step("Execution", "T1059.004", "셸 명령을 실행한다.", inferred=True),
                              step("Impact", "T1068", "장악한다", inferred=True)])
-        text = ac.compose_scenario(out, T, "CISA KEV 등재")
+        text = ac.compose_scenario(out, T)
         self.assertEqual(text.split("\n"), [
             "MITRE ATT&CK 기반 공격 흐름:",
-            "**실제 악용** – CISA KEV 등재.",
             "**초기 접근(Initial Access)** – 요청을 보낸다 (T1190: Exploit Public-Facing Application).",
             "**실행(Execution)** – 셸 명령을 실행한다 (T1059.004: Command and Scripting Interpreter: Unix Shell). [추정]",
             "**영향(Impact)** – 장악한다. [추정]",
@@ -216,9 +219,9 @@ class KoreanTermsTests(unittest.TestCase):
                "impact": "Remediation Due Date가 지났다", "mitigation": ["Remediation Due Date(2022-06-22)를 지켜 패치"],
                "attack_steps": [step("Initial Access", "T1190", "due date와 상관없이 공격한다 — remediation due date로부터")]}
         a, stats = ac.finalize(raw, {"is_kev": True}, "", T)
-        blob = a["scenario"] + a["impact"] + " ".join(a["mitigation"])
+        blob = a["exploitation"] + a["scenario"] + a["impact"] + " ".join(a["mitigation"])
         self.assertNotRegex(blob, r"(?i)remediation due date")
-        self.assertIn("**실제 악용** – KEV에 등재, 미 연방기관 대응 기한은 2022-06-22.", a["scenario"])
+        self.assertEqual(a["exploitation"], "KEV에 등재, 미 연방기관 대응 기한은 2022-06-22.")
         self.assertEqual(a["impact"], "미 연방기관 대응 기한이 지났다")
         self.assertEqual(a["mitigation"], ["미 연방기관 대응 기한(2022-06-22)을 지켜 패치", ac.COMPROMISE_CHECK],
                          "악용 근거가 있으니 침해 점검 항목이 붙는다")
@@ -234,7 +237,7 @@ class FederalWordingTests(unittest.TestCase):
                "impact": "[추정] 미 연방기관 대응 기한에 등재되어 실제 악용 위험이 존재하며, 하드코딩된 자격 증명 조작으로 시스템이 장악될 수 있다.",
                "mitigation": ["업데이트", "접근 제한"], "attack_steps": [step("Initial Access", "T1190", "노출된 서비스를 공격한다")]}
         a, stats = ac.finalize(raw, self.VULNCHECK, "", T)
-        self.assertIn("**실제 악용** – VulnCheck KEV에 등재되었으며 악용 근거가 확인되었습니다.", a["scenario"])
+        self.assertEqual(a["exploitation"], "VulnCheck KEV에 등재되었으며 악용 근거가 확인되었습니다.")
         self.assertEqual(a["impact"], "[추정] VulnCheck KEV에 등재되어 실제 악용 위험이 존재하며, "
                                       "하드코딩된 자격 증명 조작으로 시스템이 장악될 수 있다.")
         self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 2)
@@ -257,7 +260,7 @@ class FederalWordingTests(unittest.TestCase):
         raw = {"root_cause": "r", "exploitation": text, "impact": text, "mitigation": [text],
                "attack_steps": [step("Initial Access", "T1190", "노출된 서비스를 공격한다")]}
         a, stats = ac.finalize(raw, {"is_kev": True, "kev_due_date": "2026-01-01"}, "", T)
-        self.assertIn("**실제 악용** – 미 연방기관 대응 기한은 2026-01-01입니다.", a["scenario"])
+        self.assertEqual(a["exploitation"], text)
         self.assertEqual((a["impact"], a["mitigation"]), (text, [text, ac.COMPROMISE_CHECK]))
         self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 0)
 
@@ -269,9 +272,9 @@ class FederalWordingTests(unittest.TestCase):
                                 step("Execution", "T1059", "미 연방기관이 경고한 명령을 실행한다")]}
         a, stats = ac.finalize(raw, {"ssvc_exploitation": "active"}, "", T)
         self.assertEqual(a["root_cause"], "입력값 검증이 없다.", "영어 기한 문구도 한국어로 바꾼 뒤 같이 본다")
-        self.assertIn("**실제 악용** – CISA SSVC 악용 진행 중 판정.", a["scenario"], "남은 글이 없으면 근거로 채운다")
+        self.assertEqual(a["exploitation"], "CISA SSVC 악용 진행 중 판정.", "남은 글이 없으면 근거로 채운다")
         self.assertIn("노출된 서비스를 공격한다 (T1190", a["scenario"])
-        self.assertNotIn("연방", a["scenario"] + a["root_cause"] + " ".join(a["mitigation"]))
+        self.assertNotIn("연방", a["exploitation"] + a["scenario"] + a["root_cause"] + " ".join(a["mitigation"]))
         self.assertNotIn("T1059", a["scenario"], "글이 다 빠진 단계는 뺀다")
         self.assertEqual(a["mitigation"], ["접근 제한", ac.COMPROMISE_CHECK])
         self.assertEqual(stats["악용 현황 채움"], 1)
@@ -603,15 +606,18 @@ class StoredTidyTests(unittest.TestCase):
         }
         out, stats = ac.tidy_stored(analysis, self.STATE, self.TODAY)
         self.assertEqual(out["root_cause"], "네트워크를 통해 공격한다.")
+        self.assertEqual(out["exploitation"],
+                         "CISA SSVC 악용 진행 중 판정, 미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 조치가 요구된다.",
+                         "13차 앞 분석의 시나리오 악용 줄은 악용 현황 칸으로 옮긴다")
         self.assertEqual(out["scenario"].split("\n"), [
             "MITRE ATT&CK 기반 공격 흐름:",
-            "**실제 악용** – CISA SSVC 악용 진행 중 판정, 미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 조치가 요구된다.",
             "**초기 접근(Initial Access)** – 공격자는 네트워크를 통해 요청을 보낸다. (T1190: Exploit Public-Facing Application). [추정]",
             "**실행(Execution)** – 명령을 실행한다 (T1059: Command and Scripting Interpreter)."])
         self.assertEqual(out["impact"], "심각한 영향을 준다.")
         self.assertEqual(out["mitigation"], ["미 연방기관 대응 기한(2022-03-24)이 이미 지났으므로 즉시 업데이트한다.",
                                              "https://first.org/cvss/calculator/3.1#CVSS:3.1/AV:N"], "링크는 그대로")
-        self.assertEqual(dict(stats), {"CVSS 약어 지움": 2, "SSVC 영어 값 바꿈": 2, "지난 KEV 기한 고침": 2})
+        self.assertEqual(dict(stats), {"악용 줄 칸으로 옮김": 1, "CVSS 약어 지움": 2, "SSVC 영어 값 바꿈": 2, "지난 KEV 기한 고침": 2})
+        self.assertNotIn("exploitation", analysis, "받은 dict 는 바꾸지 않는다")
         again, more = ac.tidy_stored(out, self.STATE, self.TODAY)
         self.assertEqual((again, dict(more)), (out, {}), "두 번 걸어도 같다")
 
@@ -622,11 +628,32 @@ class StoredTidyTests(unittest.TestCase):
                                 "**초기 접근(Initial Access)** – 서비스를 공격한다.",
                     "mitigation": ["미 연방기관 대응 기한(2026-01-01)까지 패치", "접근 제한"]}
         out, stats = ac.tidy_stored(analysis, state, self.TODAY)
-        self.assertEqual(out["scenario"].split("\n"), ["MITRE ATT&CK 기반 공격 흐름:", "**실제 악용** – VulnCheck KEV 등재.",
+        self.assertEqual(out["scenario"].split("\n"), ["MITRE ATT&CK 기반 공격 흐름:",
                                                        "**초기 접근(Initial Access)** – 서비스를 공격한다."],
-                         "글이 다 빠진 단계 줄은 빼고, 악용 줄은 근거로 채운다")
+                         "글이 다 빠진 단계 줄은 뺀다")
+        self.assertEqual(out["exploitation"], "VulnCheck KEV 등재.", "글이 다 빠진 악용 현황은 근거로 채운다")
         self.assertEqual(out["mitigation"], ["접근 제한"])
         self.assertEqual(stats["미 연방기관 표현 고침(CISA KEV 아님)"], 3)
+        self.assertEqual(stats["악용 줄 칸으로 옮김"], 1)
+
+    def test_exploitation_field_of_a_new_analysis(self):
+        """판 9 분석 — 악용 현황 칸을 그대로 정리하고, 시나리오에서 옮길 줄은 없다. 근거가 없으면 빈 칸은 뺀다."""
+        analysis = {"exploitation": "미 연방기관 목록에 올랐다.", "scenario": "MITRE ATT&CK 기반 공격 흐름:\n**실행(Execution)** – 실행한다."}
+        out, stats = ac.tidy_stored(analysis, {}, self.TODAY)
+        self.assertNotIn("exploitation", out, "근거가 없으면 채우지 않고 칸을 뺀다")
+        self.assertEqual(out["scenario"], analysis["scenario"])
+        self.assertEqual(dict(stats), {"미 연방기관 표현 고침(CISA KEV 아님)": 1})
+        kept = {"exploitation": "CISA KEV 등재.", "scenario": "MITRE ATT&CK 기반 공격 흐름:\n**실제 악용** – 다른 글."}
+        out, stats = ac.tidy_stored(kept, {"is_kev": True}, self.TODAY)
+        self.assertIs(out, kept, "칸이 이미 있으면 시나리오에서 옮기지 않는다")
+
+    def test_new_list_fields_are_tidied_like_mitigation(self):
+        analysis = {"exposure": ["네트워크(AV:N)로 노출된 관리 화면이 있는지 확인한다.", "미 연방기관 목록 확인"],
+                    "detection": ["사용자 상호작용(UI:R) 뒤 실행되는 프로세스를 본다.", 7]}
+        out, stats = ac.tidy_stored(analysis, {"is_vulncheck_kev": True}, self.TODAY)
+        self.assertEqual(out["exposure"], ["네트워크로 노출된 관리 화면이 있는지 확인한다.", "VulnCheck KEV 확인"])
+        self.assertEqual(out["detection"], ["사용자 상호작용 뒤 실행되는 프로세스를 본다.", 7], "글이 아닌 항목은 손대지 않는다")
+        self.assertEqual(dict(stats), {"CVSS 약어 지움": 2, "미 연방기관 표현 고침(CISA KEV 아님)": 1})
 
     def test_untouched_analysis_is_returned_as_is(self):
         analysis = {"root_cause": "입력 검증이 없다.", "mitigation": ["업데이트"]}
@@ -642,6 +669,20 @@ class StoredTidyTests(unittest.TestCase):
         self.assertEqual(rows[0]["analysis"]["mitigation"], ["네트워크 접근을 제한한다"])
         self.assertEqual(counts, {"분석": 1, "CVSS 약어 지움": 1})
         self.assertEqual(ex.tidy_analyses(rows, self.TODAY), {}, "두 번째는 바꿀 것이 없다")
+
+    def test_export_carries_the_second_stage_fields(self):
+        """13차 — 악용 현황 · 노출 확인 · 탐지 방법 칸과 규칙 판(화면이 판 9 부터 '지금 할 일' 로 부른다)을 싣는다."""
+        import export_dashboard_data as ex
+        state = {"analysis": {"rule": 9, "root_cause": " 원인 ", "scenario": "S", "impact": "I", "exploitation": "CISA KEV 등재.",
+                              "mitigation": ["a", " ", 3, "b"], "exposure": ["e1", "e2", "e3", "e4"], "detection": "글 하나",
+                              "basis": ["kev"], "stale": True}}
+        self.assertEqual(ex._analysis_of(state, "T0"), {
+            "root_cause": "원인", "scenario": "S", "impact": "I", "exploitation": "CISA KEV 등재.",
+            "mitigation": ["a", "b"], "exposure": ["e1", "e2", "e3"], "rule": 9}, "근거 · stale 같은 관리 값은 싣지 않는다")
+        self.assertEqual(ex._analysis_of(state, "T2"), {}, "알림 등급이 아니면 싣지 않는다")
+        self.assertNotIn("rule", ex._analysis_of({"analysis": {"root_cause": "r"}}, "T1"), "판이 없는 예전 분석")
+        self.assertNotIn("rule", ex._analysis_of({"analysis": {"rule": True, "root_cause": "r"}}, "T1"))
+        self.assertEqual(ex._analysis_of({"analysis": {"rule": 9, "mitigation": "글 하나"}}, "T1"), {}, "글이 없으면 판만 싣지 않는다")
 
     def test_export_keeps_going_when_one_row_fails(self):
         import export_dashboard_data as ex
@@ -733,19 +774,24 @@ class FinalizeTests(unittest.TestCase):
     RAW = {"root_cause": "원인", "exploitation": "실제 공격에 쓰이고 있다 [추정]", "impact": "영향",
            "attack_steps": [step("Initial Access", "T1190", "요청")], "mitigation": ["패치"]}
 
-    def test_exploitation_line_only_with_evidence(self):
+    def test_exploitation_field_only_with_evidence(self):
+        """13차 — 악용 현황은 시나리오 첫 줄이 아니라 따로 칸이다. 글 끝은 예전 줄처럼 마침표 하나."""
         a, stats = ac.finalize(self.RAW, {"is_kev": True}, "", T)
-        self.assertEqual(a["scenario"].split("\n")[1], "**실제 악용** – 실제 공격에 쓰이고 있다.")
+        self.assertEqual(a["exploitation"], "실제 공격에 쓰이고 있다.")
+        self.assertNotIn("실제 악용", a["scenario"])
+        self.assertEqual(a["scenario"].split("\n")[1], "**초기 접근(Initial Access)** – 요청 (T1190: Exploit Public-Facing Application).")
         a, stats = ac.finalize(self.RAW, {"has_metasploit_module": True}, "", T)
-        self.assertNotIn("실제 악용", a["scenario"], "무기화는 악용 확인이 아니다")
+        self.assertNotIn("exploitation", a, "무기화는 악용 확인이 아니다")
         self.assertEqual(stats["악용 현황 뺌(근거 없음)"], 1)
+        a, _ = ac.finalize({**self.RAW, "exploitation": "KEV 등재. 악용 중이다..."}, {"is_kev": True}, "", T)
+        self.assertEqual(a["exploitation"], "KEV 등재. 악용 중이다.")
 
     def test_missing_exploitation_sentence_is_filled_from_evidence(self):
         raw = {**self.RAW, "exploitation": ""}
         a, stats = ac.finalize(raw, {"is_kev": True, "kev_due_date": "2026-12-20", "is_kev_ransomware": True,
                                      "is_vulncheck_kev": True, "ssvc_exploitation": "active"}, "", T)
-        self.assertEqual(a["scenario"].split("\n")[1],
-                         "**실제 악용** – CISA KEV 등재(미 연방기관 대응 기한 2026-12-20) · 랜섬웨어 캠페인 사용 확인 · "
+        self.assertEqual(a["exploitation"],
+                         "CISA KEV 등재(미 연방기관 대응 기한 2026-12-20) · 랜섬웨어 캠페인 사용 확인 · "
                          "VulnCheck KEV 등재 · CISA SSVC 악용 진행 중 판정.")
         self.assertEqual(stats["악용 현황 채움"], 1)
 
@@ -753,6 +799,112 @@ class FinalizeTests(unittest.TestCase):
         a, stats = ac.finalize({**self.RAW, "attack_steps": [{"tactic": "", "description": ""}]}, {}, "", T)
         self.assertIsNone(a)
         self.assertEqual(stats["단계 없음"], 1)
+
+
+class SecondStageFieldsTests(unittest.TestCase):
+    """13차(AI 분석 2단계) — 지금 할 일(대응 방안) · 노출 확인 · 탐지 방법 칸의 검증."""
+    RULES = ("Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전\nFixed versions (OSV / Linux distributions): none\n\n"
+             "[Public detection rules found]\n- Sigma: Acme Widget RCE Attempt\n"
+             "- Suricata · Snort (ET Open) sid 2059001: ET EXPLOIT Acme RCE\n")
+    BASE = {"root_cause": "원인", "impact": "영향", "attack_steps": [step("Initial Access", "T1190", "요청")]}
+
+    def final(self, facts="", state=None, **fields):
+        return ac.finalize({**self.BASE, **fields}, state or {}, facts, T)
+
+    def test_exposure_and_detection_are_checked_and_capped(self):
+        a, stats = self.final(self.RULES, mitigation=["업데이트"],
+                              exposure=["Acme Widget 2.0 부터 2.4.1 이전 버전을 쓰는지 확인한다", "Acme Widget 2.5.0 을 쓰는지 확인한다",
+                                        "관리 화면이 인터넷에 열려 있는지 확인한다", "업로드 기능을 켰는지 확인한다", "넷째 항목"],
+                              detection="웹 서버 로그에서 /api/upload 요청을 찾는다 [추정]")
+        self.assertEqual(a["exposure"], ["Acme Widget 2.0 부터 2.4.1 이전 버전을 쓰는지 확인한다",
+                                         "관리 화면이 인터넷에 열려 있는지 확인한다", "업로드 기능을 켰는지 확인한다"])
+        self.assertEqual((stats["노출 확인 지움(없는 버전)"], stats["노출 확인 넘침"]), (1, 1))
+        self.assertEqual(a["detection"], [ac.DETECTION_RULES, "웹 서버 로그에서 /api/upload 요청을 찾는다 [추정]"],
+                         "글 하나로 낸 칸도 항목으로 읽고, 찾은 룰이 있으면 룰 항목을 맨 앞에 둔다")
+        self.assertEqual(stats["탐지 룰 항목 채움"], 1)
+        a, _ = self.final("", mitigation=["업데이트"], exposure=[], detection=[" "])
+        self.assertFalse({"exposure", "detection", "exploitation"} & set(a), "빈 칸은 두지 않는다")
+
+    def test_rule_items_move_from_mitigation_and_unknown_sids_are_dropped(self):
+        a, stats = self.final(self.RULES,
+                              mitigation=["Acme Widget 2.4.1 이상으로 업데이트", "관리 화면 접근을 신뢰된 주소로 제한",
+                                          "Suricata sid 2059001 룰을 IPS 에 배포해 공격을 탐지한다"],
+                              detection=["Snort sid 2059999 시그니처로 탐지한다", "웹 서버 로그에서 /api/upload 요청을 찾는다"])
+        self.assertEqual(a["mitigation"], ["Acme Widget 2.4.1 이상으로 업데이트", "관리 화면 접근을 신뢰된 주소로 제한"])
+        self.assertEqual(a["detection"], ["웹 서버 로그에서 /api/upload 요청을 찾는다",
+                                          "Suricata sid 2059001 룰을 IPS 에 배포해 공격을 탐지한다"])
+        self.assertEqual((stats["탐지 룰 항목 옮김"], stats["탐지 방법 지움(없는 SID)"], stats["탐지 룰 항목 채움"]), (1, 1, 0),
+                         "지어낸 SID 는 장비에 없는 룰을 찾게 한다 · 룰 항목이 이미 있으면 채우지 않는다")
+        for item in ("Sigma 룰 'Acme Widget RCE Attempt' 를 SIEM 에 등록한다", "YARA 룰로 파일을 검사한다", "ET Open 시그니처 배포",
+                     "탐지 규칙을 적용한다", "Snort sid 41698 탐지 규칙을 배포하여 공격 시도를 탐지한다."):
+            self.assertTrue(ac.is_rule_item(item), item)
+        for item in ("WAF 또는 IPS 에서 공격 경로를 막는다", "관리 인터페이스 접근 제한", "Splunkd 서비스를 재시작한다"):
+            self.assertFalse(ac.is_rule_item(item), item)
+
+    def test_rule_item_is_filled_only_for_real_rules(self):
+        nuclei_only = "[Public detection rules found]\n- nuclei template: CVE-2026-0001.yaml\n"
+        self.assertFalse(ac.has_rules(nuclei_only), "nuclei 점검 템플릿은 탐지 룰이 아니다")
+        self.assertFalse(ac.has_rules(analyzer.facts_of({"id": "C"})), "none found")
+        self.assertTrue(ac.has_rules(self.RULES))
+        self.assertTrue(ac.has_rules(analyzer.facts_of({"id": "C"}, rules=report.rules_brief(ReportTests.RULES))))
+        a, _ = self.final(nuclei_only, mitigation=["업데이트"])
+        self.assertNotIn("detection", a, "룰도 단서도 없으면 칸을 두지 않는다")
+        a, _ = self.final(self.RULES, mitigation=["업데이트"])
+        self.assertEqual(a["detection"], [ac.DETECTION_RULES])
+        many = [f"단서 {i}" for i in range(4)]
+        a, stats = self.final(self.RULES, mitigation=["업데이트"], detection=many)
+        self.assertEqual(a["detection"], [ac.DETECTION_RULES] + many[:3])
+        self.assertEqual(stats["탐지 방법 넘침"], 1, "룰 항목을 앞에 두고 넷까지")
+
+    def test_end_of_life_only_with_grounds(self):
+        facts = "Affected products:\n- Acme Widget: 2.0 부터 2.4.1 이전"
+        items = ["Acme Widget 2.4.1 이상으로 업데이트", "지원이 종료된 제품이므로 교체를 검토한다"]
+        a, stats = self.final(facts, mitigation=items, exposure=["EOL 판을 쓰는지 확인한다"], detection=["단종된 장비의 로그를 본다"])
+        self.assertEqual(a["mitigation"], items[:1])
+        self.assertFalse({"exposure", "detection"} & set(a))
+        self.assertEqual((stats["대응 방안 지움(근거 없는 지원 종료)"], stats["노출 확인 지움(근거 없는 지원 종료)"],
+                          stats["탐지 방법 지움(근거 없는 지원 종료)"]), (1, 1, 1))
+        # 2026-12-12 운영 분석 — 지원 종료를 말한 행의 원문 설명에 있던 근거 말
+        for desc in ("NOTE: This vulnerability only affects products that are no longer supported by the maintainer.",
+                     "This product line was discontinued and users were advised to use BlueZone Secure FTP instead.",
+                     "The is-human plugin was made defunct in June 2008 and is no longer available for download.",
+                     "Note that Trixbox Community Edition has been unsupported by the vendor since 2012.",
+                     "Note: the product has not been supported since 2018 and should be removed or replaced.",
+                     "This product line reached it's end of service date in March 2026.",
+                     "** UNSUPPORTED WHEN ASSIGNED ** A vulnerability was found in D-Link DNS-320L."):
+            a, _ = self.final(f"Description: {desc}\n{facts}", mitigation=items)
+            self.assertEqual(a["mitigation"], items, desc)
+        for desc in ("An unsupported option in the parser crashes the service.", "Adobe Flash Player before 10.3.183.10 allows XSS."):
+            self.assertFalse(ac.eol_supported(desc), desc)
+
+    def test_eol_item_is_filled_from_the_lifecycle_line(self):
+        eol = ("[Product lifecycle (endoflife.date)]\n"
+               "- Apache HTTP Server 1.3: 지원 종료(EOL 2010-02-03) — 보안 업데이트 없음 · 아직 지원되는 판: 2.4\n")
+        a, stats = self.final(eol, mitigation=["업데이트", "접근 제한"])
+        self.assertEqual(a["mitigation"], ["업데이트", "접근 제한", ac.EOL_MIGRATE])
+        self.assertEqual(stats["EOL 항목 채움"], 1)
+        a, _ = self.final(eol, mitigation=["업데이트", "지원이 끝난 1.3 판은 2.4 로 옮긴다"])
+        self.assertNotIn(ac.EOL_MIGRATE, a["mitigation"], "이미 있으면 붙이지 않는다")
+        a, _ = self.final(eol, mitigation=[f"조치 {i}" for i in range(5)])
+        self.assertNotIn(ac.EOL_MIGRATE, a["mitigation"], "다섯 개가 다 찼으면 붙이지 않는다")
+        extended = ("[Product lifecycle (endoflife.date)]\n"
+                    "- Red Hat Enterprise Linux 7: 일반 지원 종료(EOL 2024-06-30) · 유료 연장 지원 중(2028-06-30까지)\n")
+        self.assertFalse(ac.lifecycle_eol(extended), "유료 연장 지원 중은 지원 종료가 아니다(사이트 EOL 표시와 같다)")
+        kept = ["업데이트", "일반 지원이 종료된 판은 연장 지원 계약을 확인한다"]
+        a, _ = self.final(extended, mitigation=kept)
+        self.assertEqual(a["mitigation"], kept, "연장 지원 줄도 일반 지원 종료의 근거다 — 채우지는 않는다")
+        self.assertTrue(ac.lifecycle_eol(lifecycle_facts.format_lines(
+            [{"product": "Apache HTTP Server", "cycle": "1.3", "status": "EOL", "eol_date": "2010-02-03"}])[0]),
+            "수명주기 줄을 쓰는 쪽(lifecycle_facts)과 읽는 쪽의 꼴이 같다")
+
+    def test_compact_keeps_the_new_fields(self):
+        out = report.compact({"exploitation": "가" * 1500, "exposure": ["a", "", "b", "c", "d"], "detection": "글 하나",
+                              "mitigation": ["m"]})
+        self.assertEqual(len(out["exploitation"]), 1200)
+        self.assertEqual(out["exposure"], ["a", "b", "c"])
+        self.assertNotIn("detection", out, "목록이 아니면 싣지 않는다 — finalize 가 목록으로 만든다")
+        self.assertEqual(report.compact({"detection": ["x" * 900] * 6})["detection"],
+                         ["x" * ac.MAX_MITIGATION_TEXT] * ac.MAX_DETECTION)
 
 
 class BasisTests(unittest.TestCase):
@@ -908,6 +1060,70 @@ class PromptTests(unittest.TestCase):
                     {**good, "root_cause": ""}, {**good, "mitigation": "x"}, {"root_cause": "a", "scenario": "old"}, []):
             self.assertFalse(an._validate_analysis_result(bad), bad)
 
+    def test_prompt_asks_for_the_second_stage_fields(self):
+        """13차 — 악용 현황은 따로 칸(영향에 되풀이하지 않기) · 대응 방안은 '지금 할 일' 순서 · 노출 확인 · 탐지 방법 · 지원 종료 근거."""
+        p = analyzer.Analyzer.__new__(analyzer.Analyzer)._build_analysis_prompt("F")
+        for part in ("8. Say that a product or release is end of life only when [Product lifecycle] lists it as EOL",
+                     "Do not repeat the exploitation status here — the exploitation field carries it",
+                     "5. mitigation — what the reader should do now: 3 to 5 Korean action items in the order below",
+                     "If [Product lifecycle] lists an affected release as EOL, one item to move to a release that is still supported",
+                     "Detection rules do not belong here — put them in detection.",
+                     "6. exposure — 1 to 3 Korean items", "Do not write shell commands, file paths or settings that the facts do not mention",
+                     "7. detection — 0 to 4 Korean items", "Never invent rule names or SID numbers",
+                     "Return an empty list when the facts support nothing specific",
+                     '"exposure": ["한국어"]', '"detection": ["한국어"]'):
+            self.assertIn(part, p)
+        for old in ("one item to deploy or check them", "begin with the exploitation status"):
+            self.assertNotIn(old, p, "탐지 룰은 탐지 방법 칸으로, 악용 현황은 영향 칸에서 빠졌다")
+        self.assertLess(p.index("5. mitigation"), p.index("6. exposure"))
+        self.assertLess(p.index("6. exposure"), p.index("7. detection"))
+
+
+@unittest.skipUnless("_real_genai" in globals(), "google-genai 가 없으면(대역) 설정 객체를 볼 수 없다")
+class AnalyzerSettingsTests(unittest.TestCase):
+    """생각 설정 시험(analysis_trial)이 바꿔 부르는 값 — 운영은 config 그대로(생각 설정을 보내지 않는다)."""
+
+    def make(self, level=None):
+        an = analyzer.Analyzer.__new__(analyzer.Analyzer)
+        an.thinking_level, an.max_output_tokens, an.models, an.last_meta = level, 4096, (("m1", "k1"),), {}
+        return an
+
+    def test_thinking_setting_is_sent_only_when_set(self):
+        self.assertIsNone(self.make()._generate_config().thinking_config, "운영 — 모델 기본값(설정을 보내지 않는다)")
+        cfg = self.make("high")._generate_config()
+        self.assertEqual(str(getattr(cfg.thinking_config.thinking_level, "value", cfg.thinking_config.thinking_level)).lower(), "high")
+        self.assertEqual(cfg.max_output_tokens, 4096)
+        self.assertIsNone(analyzer.config.ANALYSIS_PARAMS["thinking_level"], "운영 설정은 비어 있다")
+
+    def test_meta_of_a_response(self):
+        resp = types.SimpleNamespace(
+            usage_metadata=types.SimpleNamespace(prompt_token_count=1200, candidates_token_count=800,
+                                                 thoughts_token_count=None, total_token_count=2000),
+            candidates=[types.SimpleNamespace(finish_reason=types.SimpleNamespace(name="MAX_TOKENS"))])
+        meta = analyzer.Analyzer._meta_of(resp, time.time() - 1.5, "m1")
+        self.assertEqual({k: meta[k] for k in ("model", "prompt", "output", "thoughts", "total", "finish")},
+                         {"model": "m1", "prompt": 1200, "output": 800, "thoughts": None, "total": 2000, "finish": "MAX_TOKENS"})
+        self.assertGreaterEqual(meta["seconds"], 1.5)
+        self.assertEqual(analyzer.Analyzer._meta_of(types.SimpleNamespace(), time.time(), "m")["finish"], "")
+
+    def test_last_meta_records_a_parse_failure_and_an_error(self):
+        an = self.make("high")
+        reply = types.SimpleNamespace(text="{깨진 답", usage_metadata=None,
+                                      candidates=[types.SimpleNamespace(finish_reason="MAX_TOKENS")])
+        an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=lambda **k: reply))
+        limits = analyzer.rate_limit_manager
+        with mock.patch.object(limits, "is_rpd_exhausted", return_value=False), \
+                mock.patch.object(limits, "check_and_wait", return_value=True), mock.patch.object(limits, "record_call"):
+            self.assertIsNone(an._analyze_with_gemini({"id": "C"}, "p", "m1", "k1"))
+            self.assertEqual((an.last_meta["parsed"], an.last_meta["finish"], an.last_meta["model"]), (False, "MAX_TOKENS", "m1"))
+
+            def refuse(**k):
+                raise RuntimeError("400 INVALID_ARGUMENT: thinking level is not supported")
+            an.gemini_client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=refuse))
+            with mock.patch.object(analyzer, "gemini_error_kind", return_value="other"):
+                self.assertIsNone(an._analyze_with_gemini({"id": "C"}, "p", "m1", "k1"))
+        self.assertEqual(an.last_meta, {"model": "m1", "error": "other: 400 INVALID_ARGUMENT: thinking level is not supported"})
+
 
 class ReportTests(unittest.TestCase):
     RULES = {"sigma": {"engine": "sigma", "url": "https://github.com/SigmaHQ/sigma/blob/master/rules/x.yml",
@@ -944,19 +1160,34 @@ class ReportTests(unittest.TestCase):
 
         state = {"id": "CVE-2026-0001", "is_kev": True, "has_metasploit_module": True,
                  "affected": [{"vendor": "Acme", "product": "Widget", "versions": "2.4.1 이전"}]}
+        lifecycle = ["- Acme Widget 2.4: 지원 종료(EOL 2025-01-01) — 보안 업데이트 없음 · 아직 지원되는 판: 3.0"]
+        fixes = {"widget": {"Debian:12": ["2.4.1-1"]}}
         with mock.patch.object(report, "RuleManager", FakeRules), mock.patch.object(report, "Analyzer", FakeAnalyzer), \
                 mock.patch.object(report, "rule_manager_index_ok", return_value=True), \
-                mock.patch.object(report.package_index, "fixes_for", return_value={"widget": {"Debian:12": ["2.4.1-1"]}}):
+                mock.patch.object(report.package_index, "fixes_for", return_value=fixes), \
+                mock.patch.object(report.lifecycle_facts, "lines_for", return_value=lifecycle) as lines_for:
             analysis, rules_info = report.make_analysis(state, "이유")
         self.assertEqual(order, ["rules", "analyze"])
+        lines_for.assert_called_once_with(state, fixes)
         self.assertIn("Sigma: Acme Widget RCE Attempt", seen["facts"])
         self.assertIn("- widget: 2.4.1-1 (Debian)", seen["facts"])
+        self.assertIn("[Product lifecycle (endoflife.date)]\n" + lifecycle[0], seen["facts"])
         self.assertEqual(rules_info["has_official"], True)
         self.assertEqual(analysis["rule"], ac.ANALYSIS_RULE)
         self.assertEqual(analysis["basis"], ["kev", "metasploit"])
-        self.assertIn("**실제 악용** – CISA KEV 등재.", analysis["scenario"])
+        self.assertEqual(analysis["exploitation"], "CISA KEV 등재.")
+        self.assertNotIn("실제 악용", analysis["scenario"])
         self.assertIn("**영향(Impact)** – 장악.", analysis["scenario"], "전술이 어긋난 T1068 은 번호만 지웠다")
-        self.assertEqual(analysis["mitigation"], ["Widget 2.4.1 이상으로", ac.COMPROMISE_CHECK])
+        self.assertEqual(analysis["mitigation"], ["Widget 2.4.1 이상으로", ac.COMPROMISE_CHECK, ac.EOL_MIGRATE],
+                         "수명주기 줄이 지원 종료라 지원되는 판으로 옮기는 항목이 붙는다")
+        self.assertEqual(analysis["detection"], [ac.DETECTION_RULES], "찾은 룰이 있으니 탐지 룰 항목이 붙는다")
+        self.assertNotIn("exposure", analysis, "모델이 비워 낸 칸은 두지 않는다")
+
+    def test_lifecycle_unknown_or_unavailable(self):
+        """수명주기 판정을 못 하면(None) 근거에 칸을 두지 않고, 이어진 판이 없으면([]) '모름' 으로 적는다(지원 중이라는 뜻이 아니다)."""
+        self.assertNotIn("[Product lifecycle", analyzer.facts_of({"id": "C"}, lifecycle=None))
+        self.assertIn("[Product lifecycle (endoflife.date)]: not matched (unknown — not proof that it is supported)",
+                      analyzer.facts_of({"id": "C"}, lifecycle=[]))
 
     def test_no_table_or_no_answer_makes_nothing(self):
         with mock.patch.object(report.analysis_check, "table", return_value=None):
@@ -972,7 +1203,8 @@ class ReportTests(unittest.TestCase):
 
         with mock.patch.object(report, "RuleManager", NoRules), mock.patch.object(report, "Analyzer", Empty), \
                 mock.patch.object(report, "rule_manager_index_ok", return_value=True), \
-                mock.patch.object(report.package_index, "fixes_for", return_value={}):
+                mock.patch.object(report.package_index, "fixes_for", return_value={}), \
+                mock.patch.object(report.lifecycle_facts, "lines_for", return_value=None):
             self.assertEqual(report.make_analysis({"id": "C"}, ""), (None, None))
 
     def test_long_scenario_is_not_cut_mid_line(self):
@@ -1257,6 +1489,119 @@ class RefreshLaneTests(unittest.TestCase):
         with mock.patch.object(self.db, "get_analysis_refresh_candidates", side_effect=StoreError("no such column")):
             self.assertEqual(self.run_lane(lambda st: ({"scenario": "n"}, None)), 0)
         self.assertEqual(self.calls, [])
+
+
+class AnalysisTrialTests(unittest.TestCase):
+    """13차 생각 설정 시험(analysis_trial) — 표본 · 단계마다 같은 근거 · 저장하지 않기 · 하루 한도 · 시간 예산."""
+
+    def setUp(self):
+        self.db = _store()
+        for i in range(4):
+            _put(self.db, f"CVE-K{i}", "T0", kev=True, analysis={"scenario": "x", "rule": 8})
+            _put(self.db, f"CVE-A{i}", "T0", analysis={"scenario": "x"})
+            _put(self.db, f"CVE-B{i}", "T1", analysis={"scenario": "x"})
+        _put(self.db, "CVE-NOAN", "T0")
+        _put(self.db, "CVE-OLD", "T1", analysis={"scenario": "x"}, saved_days_ago=400)
+        _put(self.db, "CVE-T2", "T2", analysis={"scenario": "x"})
+        self.made, self.calls, self.cut = [], [], []
+        test = self
+
+        class FakeAnalyzer:
+            def __init__(self, thinking_level=None, max_output_tokens=None, models=None):
+                self.level, self.max_output_tokens, self.models, self.last_meta = thinking_level, max_output_tokens, list(models), {}
+                test.made.append(self)
+
+            def analyze_cve(self, cve, facts):
+                test.calls.append((cve["id"], self.level, facts))
+                cut = self.level == "high" and cve["id"].startswith("CVE-K") and not test.cut
+                if cut:
+                    test.cut.append(cve["id"])
+                self.last_meta = {"model": self.models[0][0], "seconds": 2.0, "prompt": 1000, "output": 0 if cut else 500,
+                                  "thoughts": {"minimal": None, "low": 200, "medium": 800, "high": 3000}[self.level],
+                                  "total": 1500, "finish": "MAX_TOKENS" if cut else "STOP", "parsed": not cut}
+                if cut:
+                    return {}
+                return {"root_cause": "원인", "impact": "영향", "mitigation": ["업데이트", "Widget 9.9.9 로"],
+                        "attack_steps": [step("Initial Access", "T1190", "요청")], "exploitation": "악용 중"}
+
+        patches = [mock.patch.object(analysis_trial, "Analyzer", FakeAnalyzer),
+                   mock.patch.object(analysis_trial, "analysis_inputs", side_effect=lambda st: (f"FACTS {st['id']}", {}, True)),
+                   mock.patch.object(analysis_trial.pstate, "read_rpd_state", return_value={}),
+                   mock.patch.object(analysis_trial.rate_limit_manager, "daily_headroom", return_value=500)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        merge = mock.patch.object(analysis_trial.pstate, "merge_rpd_state")
+        self.merge = merge.start()
+        self.addCleanup(merge.stop)
+
+    def test_candidates_are_visible_alerting_rows_with_an_analysis(self):
+        self.assertEqual({cid for cid, _t, _k in self.db.analysis_trial_ids()}, {f"CVE-{g}{i}" for g in "KAB" for i in range(4)},
+                         "분석 없는 행 · 사이트 창 밖 · 알림 등급이 아닌 행은 뺀다")
+
+    def test_samples_are_fixed_by_the_seed_and_interleaved(self):
+        cands = ([(f"CVE-K{i:02}", "T0", True) for i in range(15)] + [(f"CVE-A{i:02}", "T0", False) for i in range(15)]
+                 + [(f"CVE-B{i}", "T1", False) for i in range(3)])
+        picked = analysis_trial.pick_samples(cands, 10, "s")
+        self.assertEqual(picked, analysis_trial.pick_samples(list(reversed(cands)), 10, "s"), "후보 순서와 상관없이 같은 표본")
+        self.assertEqual(Counter(g for _c, g in picked), {"KEV": 10, "T0": 10, "T1": 3})
+        self.assertEqual([g for _c, g in picked][:7], ["KEV", "T0", "T1", "KEV", "T0", "T1", "KEV"], "무리를 번갈아")
+        self.assertTrue(all(c.startswith("CVE-K") for c, g in picked if g == "KEV"))
+        self.assertNotEqual(picked, analysis_trial.pick_samples(cands, 10, "다른 시드"))
+
+    def test_every_level_once_per_sample_and_nothing_saved(self):
+        with mock.patch.object(self.db, "patch_states") as patch_states, mock.patch.object(self.db, "upsert_cve") as upsert:
+            result = analysis_trial.run(self.db, per_group=2)
+        self.assertEqual((result["status"], result["calls"], result["planned_calls"], result["saved"]), ("done", 24, 24, False))
+        self.assertEqual([a.level for a in self.made], list(analysis_trial.LEVELS))
+        self.assertTrue(all(a.models == [main.config.ANALYSIS_MODELS[0]] and a.max_output_tokens == analysis_trial.MAX_OUTPUT_TOKENS
+                            for a in self.made), "1차 모델만 · 모든 단계에 같은 출력 한도")
+        self.assertEqual(set(Counter((cid, lv) for cid, lv, _f in self.calls).values()), {1}, "표본마다 단계 하나씩 한 번")
+        self.assertTrue(all(f == f"FACTS {cid}" for cid, _lv, f in self.calls), "단계마다 같은 근거")
+        patch_states.assert_not_called()
+        upsert.assert_not_called()
+        self.merge.assert_called_once()
+        s = result["summary"]
+        self.assertEqual((s["minimal"]["usable"], s["high"]["usable"], s["high"]["max_tokens"], s["high"]["parse_failed"]), (6, 5, 1, 1))
+        self.assertEqual((s["minimal"]["thoughts_median"], s["low"]["thoughts_median"]), (None, 200.0), "생각 토큰이 없으면 비운다")
+        self.assertEqual(s["minimal"]["fixes"]["대응 방안 지움(없는 버전)"], 6, "운영과 같은 검증을 거친다")
+        self.assertEqual(s["high"]["by_group"], {"KEV": 1, "T0": 2, "T1": 2})
+        kev = next(r for r in result["results"] if r["group"] == "KEV" and r["usable"])
+        self.assertEqual(kev["analysis"]["exploitation"], "악용 중.")
+        self.assertEqual([x["stored_rule"] for x in result["samples"] if x["group"] == "KEV"], [8, 8])
+
+    def test_not_enough_quota_skips_before_any_call(self):
+        with mock.patch.object(analysis_trial.rate_limit_manager, "daily_headroom", return_value=155):
+            result = analysis_trial.run(self.db, per_group=2)
+        self.assertEqual(result["status"], "skipped", "두 모델 합 310 - 24 < 새 알림 몫 300")
+        self.assertIn("새 알림 몫 300회", result["reason"])
+        self.assertEqual((self.made, self.calls), ([], []))
+        self.merge.assert_not_called()
+
+    def test_stops_at_the_reserve_or_the_time_budget(self):
+        plenty = {"primary_left": 500, "total_left": 1000, "reserve": 300}
+        low = dict(plenty, total_left=300)
+        with mock.patch.object(analysis_trial, "quota", side_effect=[plenty, plenty, low, low]):
+            result = analysis_trial.run(self.db, per_group=2)
+        self.assertEqual((result["status"], result["calls"]), ("partial", 1))
+        self.assertIn("새 알림 몫", result["reason"])
+        self.merge.assert_called_once()
+        ticks = iter(range(0, 10000, 60))
+        result = analysis_trial.run(self.db, per_group=2, budget_s=150, clock=lambda: next(ticks))
+        self.assertEqual((result["status"], result["calls"]), ("partial", 2))
+        self.assertIn("시간 예산(150초)", result["reason"])
+
+    def test_dry_run_calls_no_model_and_the_result_file(self):
+        result = analysis_trial.run(self.db, dry_run=True, per_group=1)
+        self.assertEqual((result["status"], result["calls"], self.made), ("dry-run", 0, []))
+        self.assertEqual([s["group"] for s in result["samples"]], ["KEV", "T0", "T1"])
+        self.assertTrue(all(s["facts"] == f"FACTS {s['id']}" for s in result["samples"]))
+        self.merge.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(analysis_trial.pages, "DATA_DIR", tmp):
+            path = analysis_trial.write(result)
+            self.assertEqual(os.path.basename(path), "analysis-trials.json")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["status"], "dry-run")
 
 
 if __name__ == "__main__":

@@ -45,6 +45,9 @@ class ArgusConfig:
         "temperature": 0.3,
         "top_p": 0.9,
         "max_output_tokens": 4096,
+        # 생각 단계(minimal · low · medium · high) — 비우면 보내지 않아 모델 기본값(두 분석 모델 모두 'minimal')으로 돈다.
+        # 생각 토큰도 max_output_tokens 에 든다 — 단계를 올리면 출력 한도도 함께 올린다(13차 생각 설정 시험, analysis_trial).
+        "thinking_level": None,
     }
 
     PERFORMANCE = {

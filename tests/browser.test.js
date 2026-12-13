@@ -52,7 +52,10 @@ function addLongCve(inp) {
     cwe: ['CWE-787', 'CWE-122', 'CWE-20'], _exploit_db_url: 'https://www.exploit-db.com/exploits/99999',
     analysis: { root_cause: `${CLASS_PATH} 의 경계 검사 누락으로 힙 버퍼를 넘겨 쓴다. [추정] CWE-787 특성상 ${PACKAGES[1]} 역직렬화가 원인으로 보인다.`,
                 scenario: `**초기 접근(Initial Access)** – ${TITLE_PATH} 로 요청을 보낸다 (T1190: Exploit Public-Facing Application).\n**실행(Execution)** – ${url(0)}`,
-                impact: `서버 장악 — ${CLASS_PATH}`, mitigation: [`${PACKAGES[0]} 보안 패치 적용`, `${url(1)} 권고 확인`] },
+                impact: `서버 장악 — ${CLASS_PATH}`, mitigation: [`${PACKAGES[0]} 보안 패치 적용`, `${url(1)} 권고 확인`],
+                rule: 9, exploitation: `CISA KEV 등재 · ${url(2)} 랜섬웨어 캠페인 사용 확인.`,
+                exposure: [`${PACKAGES.join(' · ')} 를 쓰는지 확인한다`, `${CLASS_PATH} 가 켜져 있는지 확인한다`],
+                detection: [`위 '탐지 룰' 칸의 공개 탐지 룰을 보안 장비에 등록한다`, `웹 서버 로그에서 ${TITLE_PATH} 요청을 찾는다 [추정]`] },
   });
   inp.cves.push(row);
   inp.packages.packages[LONG_ID] = Object.fromEntries(Array.from({ length: 40 }, (_, i) =>
