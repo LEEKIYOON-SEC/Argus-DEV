@@ -67,9 +67,10 @@ test('수정 버전 — OSV 수정 버전 yes · 기록은 있는데 수정 없�
   assert.equal(states(row(), { packages: {} }).PATCH_AVAILABLE, 'unknown');
 });
 
-test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA · CrowdSec 만 탐지 룰, nuclei 점검 템플릿은 따로', () => {
+test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · SIEM 분석 룰만 탐지 룰, nuclei 점검 템플릿은 따로', () => {
   assert.equal(states(row({ rule_engines: ['suricata7'] })).PUBLIC_DETECTION, 'yes');
-  for (const e of ['sigma', 'snort2', 'snort3', 'suricata5', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario']) {
+  for (const e of ['sigma', 'snort2', 'snort3', 'suricata5', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario',
+                   'sentinel', 'secops', 'elastic']) {
     assert.equal(states(row({ rule_engines: [e] })).PUBLIC_DETECTION, 'yes', e);
   }
   assert.equal(states(row({ has_nuclei_template: true })).PUBLIC_DETECTION, 'no', 'nuclei 색인만 — 점검 템플릿은 탐지 룰이 아니다');
@@ -87,11 +88,38 @@ test('공개 탐지 — Sigma · Snort · Suricata · Splunk · YARA · CrowdSec
   assert.equal(CTX.hasCheckTemplate(both), true);
   assert.equal(CTX.hasCheckTemplate(row({ has_nuclei_template: true })), true, 'nuclei 색인만 있어도');
   assert.equal(CTX.hasCheckTemplate(row({ rule_engines: ['sigma'] })), false);
-  assert.deepEqual(CTX.RULE_FAMILIES.map(f => f.key), ['snort', 'suricata', 'sigma', 'yara', 'splunk', 'crowdsec']);
+  assert.deepEqual(CTX.RULE_FAMILIES.map(f => f.key),
+                   ['snort', 'suricata', 'sigma', 'yara', 'splunk', 'crowdsec', 'sentinel', 'secops', 'elastic']);
   assert.deepEqual(CTX.ruleFamilies(row({ rule_engines: ['crowdsec_scenario', 'crowdsec_appsec'] })), ['crowdsec'],
                    'CrowdSec AppSec · 시나리오는 한 계열(has:crowdsec)');
+  assert.deepEqual(CTX.ruleFamilies(row({ rule_engines: ['elastic', 'sentinel', 'secops'] })), ['sentinel', 'secops', 'elastic'],
+                   'SIEM 분석 룰(14차)은 출처마다 한 계열 — has:sentinel · has:secops · has:elastic');
   assert.equal(CTX.sourceFlags(row({ rule_engines: ['nuclei'] })).nuclei, true, '출처 화면 nuclei 건수 = has:nuclei');
   assert.equal('rules' in CTX.sourceFlags(row()), false, '쓰지 않던 rules 값은 지웠다');
+});
+
+test('탐지 룰 라이선스 — SIEM 분석 룰(14차): Sentinel MIT · SecOps Apache-2.0 은 본문, Elastic 은 본문이 와도 링크만', () => {
+  // src/rule_license.py SOURCES · LINK_ONLY_SOURCES 와 같은 값(tests/test_rule_license.py 도 같은 기대값으로 본다).
+  const s = CTX.ruleTerms({ engine: 'sentinel', source: 'Microsoft Sentinel', license: 'MIT', code: 'name: x\nquery: y' });
+  assert.deepEqual([s.sid, s.license, s.licenseUrl, s.holder, s.body],
+                   ['sentinel', 'MIT', 'https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE', '© Microsoft Corporation', true]);
+  const g = CTX.ruleTerms({ engine: 'secops', source: 'Google SecOps', code: 'rule x { meta: events: }' });
+  assert.deepEqual([g.sid, g.license, g.licenseUrl, g.body],
+                   ['secops', 'Apache-2.0', 'https://github.com/chronicle/detection-rules/blob/main/LICENSE', true]);
+  const e = CTX.ruleTerms({ engine: 'elastic', source: 'Elastic', code: '[rule]\nname = "x"' });
+  assert.deepEqual([e.sid, e.license, e.licenseUrl, e.body],
+                   ['elastic', 'Elastic License 2.0', 'https://github.com/elastic/detection-rules/blob/main/LICENSE.txt', false],
+                   'export 가 본문을 빼지 못한 옛 행이어도 화면은 본문을 싣지 않는다');
+  const url = 'https://github.com/elastic/detection-rules/blob/main/rules/linux/x.toml';
+  assert.equal(CTX.ruleLink({ engine: 'elastic', url, link_only: true }).url, url, '원문 링크는 색인이 준 url');
+  // 근거 행 — 출처 이름 · 라이선스가 행마다
+  const rows = CTX.derive(row({ rule_engines: ['elastic', 'sentinel'],
+    rules: { sentinel: [{ engine: 'sentinel', source: 'Microsoft Sentinel', url: 'https://x/s.yaml', code: 'name: a' }],
+             elastic: [{ engine: 'elastic', source: 'Elastic', url, link_only: true }, { engine: 'elastic', source: 'Elastic', url: url + '2', link_only: true }] } }),
+    { today: TODAY }).detection.rows;
+  assert.deepEqual(rows.map(r => [r.engine, r.value, r.license, r.sid]),
+                   [['sentinel', '룰', 'MIT', 'sentinel'], ['elastic', '룰 2개', 'Elastic License 2.0', 'elastic']],
+                   '엔진 순서(ENGINE_ORDER)는 Sentinel 다음 Elastic');
 });
 
 test('탐지 룰 라이선스 — 출처로 표기하고 옛 표기를 바로잡으며, 라이선스가 없는 YARA 는 링크만', () => {

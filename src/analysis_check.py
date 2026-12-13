@@ -200,8 +200,11 @@ _CHECK_WORD = re.compile(r"점검|확인|조사|탐색|검토|모니터링|분�
 COMPROMISE_CHECK = "노출된 시스템의 로그, 예기치 않은 계정, 파일 또는 프로세스를 점검해 침해 흔적이 있는지 확인한다."
 # 탐지 룰을 배포 · 확인하라는 항목 — 13차부터 대응 방안('지금 할 일')이 아니라 탐지 방법 칸에 둔다. 모델이 예전처럼 대응 방안에
 # 넣으면 옮긴다. 'WAF · IPS 에서 공격 경로를 막는다' 같은 우회책은 룰 · 엔진 이름이 없어 대응 방안에 남는다.
-_RULE_ITEM = re.compile(r"탐지\s*(?:룰|규칙)|시그니처|signature|(?<![A-Za-z])(?:Snort|Suricata|Sigma|YARA|Splunk|CrowdSec|SID)"
-                        r"(?![A-Za-z])", re.I)
+# SIEM 분석 룰(14차) — Sentinel · SecOps · KQL · EQL 은 이름만으로, Elastic 은 제품(Elastic Stack 업데이트 같은 우회책)과 갈라 룰을
+# 뜻하는 말이 뒤따를 때만 본다.
+_RULE_ITEM = re.compile(r"탐지\s*(?:룰|규칙)|시그니처|signature|(?<![A-Za-z])(?:Snort|Suricata|Sigma|YARA|Splunk|CrowdSec|SID"
+                        r"|Sentinel|SecOps|KQL|EQL)(?![A-Za-z])"
+                        r"|(?<![A-Za-z])Elastic\s*(?:Security|SIEM|탐지|룰|규칙|rule)", re.I)
 _SID_REF = re.compile(r"(?<![A-Za-z])sid\s*[:#]?\s*(\d{3,})", re.I)
 # 분석은 사이트 상세 화면에만 보인다 — AI 분석 칸은 맨 아래, 탐지 룰은 위쪽 위협 신호의 '탐지 룰' 칸(화면 안내 "위 '조치' 칸" 과 같은 꼴).
 DETECTION_RULES = "위 '탐지 룰' 칸의 공개 탐지 룰을 보안 장비에 등록하고 탐지되는지 확인한다."

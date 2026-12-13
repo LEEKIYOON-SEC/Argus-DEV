@@ -6,10 +6,13 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
+import tempfile
+import tomllib
 import zipfile
-from typing import Dict, List, Optional, Pattern, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Pattern, Set, Tuple
 
 import requests
 
@@ -28,7 +31,7 @@ _TIMEOUT = 180
 
 # 라이선스 표기는 rule_license 한 곳에서 정한다 — 항목마다 license(· YARA 는 license_url · link_only)를 적는다.
 ALL_ENGINES = frozenset(("sigma", "nuclei", "splunk", "yara", "snort2", "snort3", "suricata5", "suricata7")
-                        + rule_license.CROWDSEC_ENGINES)
+                        + rule_license.CROWDSEC_ENGINES + rule_license.SIEM_ENGINES)
 # 받고 이월하는 묶음 — 엔진마다, 여러 엔진을 싣는 출처(VulnCheck)는 출처 하나로 센다(rule_license.unit_of).
 # 엔진으로만 세면 ET Open 은 받고 VulnCheck 만 실패한 날 VulnCheck 의 Snort 룰을 이월하지 못한다.
 ALL_UNITS = ALL_ENGINES | frozenset(rule_license.SOURCE_UNITS.values())
@@ -506,6 +509,175 @@ def collect_crowdsec(index: Dict[str, List[Dict]]) -> Set[str]:
     return done
 
 
+# ── SIEM 분석 룰(14차) — Microsoft Sentinel · Google SecOps · Elastic ─────────────────────────────────────────
+# 11차에 건수만 재던 시험 출처를 켠다(2026-12-13 검토 · 사용자 결정 — DECISIONS). 저장소가 커서(Sentinel 은 커밋 6만여 개) 압축 파일
+# 대신 git 부분 복제(blob 없이 받고 sparse-checkout 으로 룰 파일만)로 받는다 — 2026-12-11 운영 측정에서 출처마다 1~3초.
+# CVE 는 룰의 이름 · 태그에서만 찾는다. 설명 · 참고 링크에는 그 룰이 맡지 않는 CVE 가 함께 적힌다 — 같은 저자의 다른 0-day 룰끼리
+# 서로의 CVE 를 나열하고(Sentinel 'PolarBear' 룰 5개), 일반 룰이 참고 글의 CVE 를 적고(Elastic DHCP · 컨테이너 룰), 오타가 다른
+# 제품의 CVE 를 가리킨다(Sentinel WinRAR 룰 설명의 CVE-2020-20250 은 MikroTik). 이름 · 태그로 붙는 CVE 는 2026-12-13 에 모두
+# 사이트 제목 · CVE 레코드와 대조했고, 틀린 것은 아래 _CVE_FIXES 하나였다.
+_GIT_TIMEOUT = 900
+_GIT_MAX_FILE = 512 * 1024
+
+
+def _git(args: List[str], cwd: Optional[str] = None) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, timeout=_GIT_TIMEOUT,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def sparse_files(url: str, patterns, dest: str) -> Iterator[Tuple[str, str]]:
+    """blob 없이 복제하고 patterns(gitignore 꼴)에 맞는 파일만 받아 (저장소 안 경로, 본문)을 돌려준다.
+    폐기된 룰(_deprecated/)과 너무 큰 파일은 넘긴다."""
+    _git(["clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", url, dest])
+    _git(["sparse-checkout", "set", "--no-cone", *patterns], cwd=dest)
+    for root, dirs, files in os.walk(dest):
+        dirs[:] = sorted(d for d in dirs if d != ".git")
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, dest).replace(os.sep, "/")
+            if "/_deprecated/" in f"/{rel}" or os.path.getsize(full) > _GIT_MAX_FILE:
+                continue
+            with open(full, encoding="utf-8", errors="ignore") as f:
+                yield rel, f.read()
+
+
+# 룰 이름의 CVE 가 오타로 다른 제품을 가리키는 것 — (출처, 룰 이름, 적힌 CVE) → 맞는 CVE. 2026-12-13 에 CVE 레코드로 확인했다:
+# 'Flash-CVE-2018-4848' 의 CVE-2018-4848 은 Siemens SCALANCE 스위치이고, 같은 룰의 설명이 적은 Flash 취약점은 CVE-2018-4878 이다.
+_CVE_FIXES = {("sentinel", "Flash-CVE-2018-4848", "CVE-2018-4848"): "CVE-2018-4878"}
+
+
+def _fixed(source: str, name: str, cves: Set[str]) -> Set[str]:
+    return {_CVE_FIXES.get((source, name, c), c) for c in cves}
+
+
+_YAML_KEY = re.compile(r"^([A-Za-z_][\w-]*)\s*:", re.M)
+
+
+def yaml_top(text: str, key: str) -> str:
+    """YAML 최상위 키 하나의 글(값이 여러 줄이면 다음 최상위 키 앞까지) — PyYAML 없이 칸을 가른다. 없으면 ""."""
+    for m in _YAML_KEY.finditer(text):
+        if m.group(1) == key:
+            nxt = _YAML_KEY.search(text, m.end())
+            return text[m.end():nxt.start() if nxt else len(text)]
+    return ""
+
+
+def sentinel_rule(text: str) -> Optional[Tuple[str, Set[str]]]:
+    """Sentinel 룰 파일 → (이름, CVE). 쿼리가 없는 파일(옛 폴더에 남은 '옮겨 감' 안내 — 2026-12-13 YAML 5,838개 중 522개)은 None."""
+    if not yaml_top(text, "query").strip():
+        return None
+    name = " ".join(yaml_top(text, "name").split()).strip("'\"")
+    return name, _fixed("sentinel", name, cves_in(name + "\n" + yaml_top(text, "tags")))
+
+
+def _elastic_date(meta: Dict) -> str:
+    dates = [str(meta.get(k) or "").replace("/", "-") for k in ("creation_date", "updated_date")]
+    return max((d for d in dates if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d)), default="")
+
+
+def elastic_rule(text: str) -> Optional[Tuple[str, Set[str], str]]:
+    """Elastic 룰 파일(TOML) → (이름, CVE, 만든 날 · 고친 날 중 늦은 날). 폐기(maturity deprecated) · 읽히지 않는 파일은 None.
+    취약점 룰에는 'Vuln: CVE-…' 태그를 단다(2026-12-13 실측 90개)."""
+    try:
+        doc = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, ValueError):
+        return None
+    meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+    if meta.get("maturity") == "deprecated":
+        return None
+    rule = doc.get("rule") if isinstance(doc.get("rule"), dict) else doc.get("hunt")
+    if not isinstance(rule, dict):
+        return None
+    name = str(rule.get("name") or "")
+    tags = " ".join(str(t) for t in rule.get("tags") or [] if isinstance(t, str))
+    return name, _fixed("elastic", name, cves_in(name + "\n" + tags)), _elastic_date(meta)
+
+
+_YARAL_RULE = re.compile(r"\brule\s+([A-Za-z0-9_]+)\s*\{")
+_YARAL_META = re.compile(r"\bmeta\s*:(.*?)\n\s*(?:events|match|outcome|condition|options)\s*:", re.S)
+
+
+def secops_rule(text: str) -> Optional[Tuple[str, Set[str]]]:
+    """Google SecOps 룰 파일(YARA-L) → (이름, CVE). CVE 는 룰 이름(ttp_sharepoint_cve_2025_49706_exploitation) ·
+    meta 의 rule_name · tags 에서만."""
+    m = _YARAL_RULE.search(text)
+    if not m:
+        return None
+    meta = _YARAL_META.search(text)
+    fields = dict(re.findall(r'^\s*([A-Za-z_]+)\s*=\s*"([^"]*)"', meta.group(1), re.M)) if meta else {}
+    name = fields.get("rule_name") or m.group(1)
+    return name, _fixed("secops", name, cves_in(" ".join((m.group(1), fields.get("rule_name", ""), fields.get("tags", ""))),
+                                                _NAME_CVE))
+
+
+_SIEM = (
+    {"engine": "sentinel", "source": "Microsoft Sentinel", "repo": "Azure/Azure-Sentinel", "ref": "master",
+     "patterns": ("/Detections/**/*.yaml", "/Hunting Queries/**/*.yaml",
+                  "/Solutions/*/Analytic*/**/*.yaml", "/Solutions/*/Hunting*/**/*.yaml")},
+    {"engine": "secops", "source": "Google SecOps", "repo": "chronicle/detection-rules", "ref": "main",
+     "patterns": ("/rules/**/*.yaral",)},
+    {"engine": "elastic", "source": "Elastic", "repo": "elastic/detection-rules", "ref": "main",
+     "patterns": ("/rules/**/*.toml", "/rules_building_block/**/*.toml", "/hunting/**/*.toml")},
+)
+
+
+def _siem_entry(src: Dict, path: str, text: str) -> Optional[Tuple[Set[str], Dict]]:
+    engine = src["engine"]
+    entry = {"engine": engine, "source": src["source"], "path": path,
+             "url": f"https://github.com/{src['repo']}/blob/{src['ref']}/{path}"}
+    if engine == "elastic":
+        # 본문을 싣지 않는다(Elastic License 2.0 — rule_license). 판도 견주지 않는다 — Elastic 은 고친 날을 한꺼번에 바꾼다
+        # (2026-09 에 CVE 룰 64개 중 48개). 새 룰 알림이 오래된 룰을 거르도록 만든 날 · 고친 날 중 늦은 날만 남긴다(rule_refresh).
+        parsed = elastic_rule(text)
+        if parsed is None:
+            return None
+        name, cves, date = parsed
+        if date:
+            entry["date"] = date
+        if name:
+            # 본문이 없어 룰을 가를 것이 이름뿐이다 — 한 CVE 에 룰이 여럿이면(CUPS 5개) 화면 · 알림 · 지시문이 이름으로 적는다.
+            entry["title"] = " ".join(name.split())[:200]
+        return cves, entry
+    parsed = sentinel_rule(text) if engine == "sentinel" else secops_rule(text)
+    if parsed is None:
+        return None
+    body = text.strip("\r\n")
+    entry.update({"ver": version_of(engine, body), "code": rule_manager.clip(body)})
+    return parsed[1], entry
+
+
+def collect_siem(index: Dict[str, List[Dict]], fetch=sparse_files) -> Set[str]:
+    """세 출처를 차례로 받는다 — 한 출처가 실패하면 그 출처만 직전 색인에서 이월한다(main)."""
+    done: Set[str] = set()
+    for src in _SIEM:
+        files = n = 0
+        rules = set()
+        try:
+            with tempfile.TemporaryDirectory(prefix=f"argus-{src['engine']}-") as tmp:
+                for path, text in fetch(f"https://github.com/{src['repo']}.git", src["patterns"], os.path.join(tmp, "repo")):
+                    files += 1
+                    got = _siem_entry(src, path, text)
+                    if not got or not got[0]:
+                        continue
+                    cves, entry = got
+                    rules.add(path)
+                    for cve in sorted(cves):
+                        _add(index, cve, rule_license.apply(entry))
+                        n += 1
+        except (OSError, subprocess.SubprocessError) as e:
+            detail = getattr(e, "stderr", b"") or b""
+            reason = (detail.decode("utf-8", "ignore") if isinstance(detail, bytes) else str(detail)).strip()
+            logger.warning(f"  ⚠️ {src['source']} 받기 실패 → 직전 색인에서 이월: {e} {reason[:300]}")
+            continue
+        if not files:
+            # 저장소 구성이 바뀌어 룰 파일을 하나도 못 받았다 — '룰 없음'으로 만들지 않는다.
+            logger.warning(f"  ⚠️ {src['source']}: 받은 룰 파일이 없다(폴더 구성이 바뀌었는지 확인) → 직전 색인에서 이월")
+            continue
+        done.add(src["engine"])
+        logger.info(f"  ✅ {src['source']}: 룰 파일 {files:,}개 · CVE 를 맡는 룰 {len(rules)}개 · {n}개 매핑")
+    return done
+
+
 def load_previous() -> Dict[str, List[Dict]]:
     try:
         payload = pages.fetch_published_json("detection-rules.json", timeout=_TIMEOUT)
@@ -538,7 +710,7 @@ def carry_missing(index: Dict[str, List[Dict]], prev: Dict[str, List[Dict]],
 
 
 COLLECTORS = (collect_nuclei, collect_sigma, collect_network, collect_splunk, collect_yara,
-              collect_vulncheck, collect_crowdsec)
+              collect_vulncheck, collect_crowdsec, collect_siem)
 
 
 def main() -> int:
@@ -581,7 +753,8 @@ def main() -> int:
     payload = {
         "_source": "SigmaHQ · Emerging Threats Open · Snort Community · "
                    "nuclei-templates · Splunk ESCU · YARA Forge · "
-                   "VulnCheck Initial Access Community · CrowdSec Hub",
+                   "VulnCheck Initial Access Community · CrowdSec Hub · "
+                   "Microsoft Sentinel · Google SecOps · Elastic detection-rules",
         "_license": "항목마다 license 필드 참조(src/rule_license.py) — 재게시 시 출처 · author · "
                     "라이선스 고지를 함께 싣고, link_only 항목은 본문을 싣지 않는다",
         # 출처마다 라이선스 원문 링크(YARA Forge 룰은 항목마다 license_url).

@@ -675,7 +675,7 @@ def check_for_official_rules(db: Store, notifier: SlackNotifier,
                     })
                     continue
 
-                # 알림은 탐지 룰(Sigma · Snort · Suricata · Splunk · YARA · CrowdSec)이 처음 생겼을 때만. nuclei 점검
+                # 알림은 탐지 룰(Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · SIEM 분석 룰)이 처음 생겼을 때만. nuclei 점검
                 # 템플릿만 찾으면 화면에 싣도록 스냅샷만 남긴다 — 템플릿은 등급 판정의 T1 근거라 새로 생기면 즉시 알림이 따로 나간다.
                 # 새로 넣은 출처의 룰만 찾은 것(quiet)도 알림 없이 스냅샷만 — 출처를 넣은 날 수백 건이 한꺼번에 생긴다.
                 kind = rule_refresh.found_kind(rules)

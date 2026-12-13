@@ -61,29 +61,35 @@ _NET_SOURCE = rule_license.SOURCE_NAMES
 _CROWDSEC_BRIEF = (("crowdsec_appsec", "CrowdSec AppSec (WAF virtual patch)"), ("crowdsec_scenario", "CrowdSec scenario"))
 
 
+# SIEM 분석 룰(14차) — Elastic 은 본문을 싣지 않아(라이선스) 색인이 적어 준 룰 이름(title)을 쓴다.
+_SIEM_BRIEF = (("sentinel", "Microsoft Sentinel (KQL)"), ("secops", "Google SecOps (YARA-L)"), ("elastic", "Elastic (link only)"))
+
+
 _SINGLE_NAME = {"sigma": (r"^title:\s*(.+)$",), "yara": (r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)",),
-                "splunk": (r"^name:\s*(.+)$",)}
-_SINGLE_LABEL = {"sigma": "Sigma", "yara": "YARA", "splunk": "Splunk ESCU", **dict(_CROWDSEC_BRIEF)}
+                "splunk": (r"^name:\s*(.+)$",), "sentinel": (r"^name:\s*(.+)$",),
+                "secops": (r"^\s*rule_name\s*=\s*\"([^\"]+)\"", r"^\s*rule\s+(\w+)")}
+_SINGLE_LABEL = {"sigma": "Sigma", "yara": "YARA", "splunk": "Splunk ESCU", **dict(_CROWDSEC_BRIEF), **dict(_SIEM_BRIEF)}
 
 
 def _single_line(key: str, rule: Dict) -> str:
     code = rule.get("code")
     patterns = _SINGLE_NAME.get(key, (r"^description:\s*(.+)$", r"^name:\s*(.+)$"))
-    name = next((found for found in (_first(p, code) for p in patterns) if found), "") or _tail(rule.get("url"))
+    name = (next((found for found in (_first(p, code) for p in patterns) if found), "") or str(rule.get("title") or "")
+            or _tail(rule.get("url")))
     removed = " (removed from Splunk ESCU)" if rule_license.removed(rule) else ""
     return f"{_SINGLE_LABEL.get(key, key)}: {name}{removed}"
 
 
 def rules_brief(rules: Optional[Dict]) -> List[str]:
     """찾은 공개 탐지 룰 → 지시문 한 줄씩(엔진 · 이름 · SID). 룰 본문은 넘기지 않는다.
-    엔진 칸(Sigma · YARA · Splunk · CrowdSec)마다 첫 룰을 네트워크 룰보다 먼저 적고, 엔진 칸의 나머지 룰은 그 뒤에 적는다 —
+    엔진 칸(Sigma · YARA · Splunk · CrowdSec · SIEM 분석 룰)마다 첫 룰을 네트워크 룰보다 먼저 적고, 엔진 칸의 나머지 룰은 그 뒤에 적는다 —
     VulnCheck 처럼 한 CVE 에 네트워크 룰이 많으면(최대 13개) 상한(_MAX_RULE_LINES) 안에 Sigma · YARA · CrowdSec 줄이 들어가지
     못했고, 엔진 칸도 목록이 되자(12차 — Sigma 최대 14개) 한 엔진이 상한을 다 채울 수 있다."""
     if not isinstance(rules, dict):
         return []
     out: List[str] = []
     rest: List[str] = []
-    for key in ("sigma", "yara", "splunk") + tuple(k for k, _ in _CROWDSEC_BRIEF):
+    for key in ("sigma", "yara", "splunk") + tuple(k for k, _ in _CROWDSEC_BRIEF + _SIEM_BRIEF):
         lines = [_single_line(key, r) for r in rule_license.as_list(rules.get(key))]
         out += lines[:1]
         rest += lines[1:]

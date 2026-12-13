@@ -37,6 +37,18 @@ class TermsTests(unittest.TestCase):
         self.assertEqual(rl.terms({"engine": "splunk"})["license"], "Apache-2.0")
         self.assertTrue(rl.terms({"engine": "nuclei"})["link_only"], "점검 템플릿은 링크만")
 
+    def test_siem_sources(self):
+        # 14차 — 저장소 LICENSE 원문(2026-12-13 확인). 화면 docs/js/context.js RULE_LICENSE · tests/context.test.js 와 같은 값.
+        expect = {"sentinel": ("MIT", "https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE", False),
+                  "secops": ("Apache-2.0", "https://github.com/chronicle/detection-rules/blob/main/LICENSE", False),
+                  "elastic": ("Elastic License 2.0", "https://github.com/elastic/detection-rules/blob/main/LICENSE.txt", True)}
+        for engine, (name, url, link_only) in expect.items():
+            t = rl.terms({"engine": engine})
+            self.assertEqual((t["license"], t["license_url"], t["link_only"]), (name, url, link_only), engine)
+        applied = rl.apply({"engine": "elastic", "source": "Elastic", "code": "[rule]\nname = 'x'", "url": "https://x/y.toml"})
+        self.assertEqual((applied.get("code"), applied.get("link_only")), (None, True), "Elastic 은 본문이 와도 뺀다")
+        self.assertEqual(rl.unit_of({"engine": "elastic", "source": "Elastic"}), "elastic", "출처 하나가 엔진 하나다")
+
     def test_yara_license_comes_from_the_origin_repository(self):
         # 저작권 문구는 BSD · MIT 저장소의 LICENSE 에 적힌 그대로 (DRL 은 작성자 표기, craiu 는 문구 자체가 없음)
         cases = {

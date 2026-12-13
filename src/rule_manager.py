@@ -154,6 +154,9 @@ def _fetch_text(entry: Dict) -> Optional[str]:
 
 # 본문에 판 표시가 없는 룰 — 색인이 적은 판(ver)을 스냅샷에도 남겨 새 판인지 견준다(CrowdSec 은 판을 허브 색인에만 적는다).
 _VER_KEPT = rule_license.CROWDSEC_ENGINES
+# 본문을 싣지 않는 룰의 날짜(만든 날 · 고친 날 중 늦은 날)와 이름 — 날짜로 '새 룰' 알림이 오래된 룰을 거르고(rule_refresh._latest_date),
+# 이름으로 화면 · 알림 · 지시문이 룰을 가른다(14차 Elastic).
+_DATE_KEPT = ("elastic",)
 
 
 def _pack(entry: Dict) -> Dict:
@@ -167,6 +170,10 @@ def _pack(entry: Dict) -> Dict:
     }
     if packed["engine"] in _VER_KEPT and entry.get("ver"):
         packed["ver"] = str(entry["ver"])
+    if packed["engine"] in _DATE_KEPT:
+        for key in ("date", "title"):
+            if entry.get(key):
+                packed[key] = str(entry[key])
     return rule_license.apply(packed)
 
 
@@ -177,7 +184,7 @@ def _choose(entries: List[Dict]) -> Tuple[List[Pick], Dict[str, List[Pick]]]:
     """스냅샷에 실을 색인 항목 — (네트워크 룰, 엔진 칸마다의 룰 목록).
 
     탐지 룰은 색인에 있는 것을 다 싣는다(색인도 상한 없이 담는다 — build_rule_index._limit). 네트워크 룰은 엔진별로 묶어 network
-    목록에, Sigma · Splunk · YARA · CrowdSec 은 엔진 칸마다 목록으로 — 본문을 실을 수 있는 룰이 링크만 둔 룰보다, Splunk 가 지금
+    목록에, Sigma · Splunk · YARA · CrowdSec · SIEM 분석 룰(14차)은 엔진 칸마다 목록으로 — 본문을 실을 수 있는 룰이 링크만 둔 룰보다, Splunk 가 지금
     배포하는 룰이 ESCU 에서 뺀 룰보다 앞서고, 그 안에서는 색인 순서다. 엔진마다 하나만 싣던 때(12차 전)에는 같은 CVE 의 다른 룰이 화면에 나오지 않았다(INVARIANTS §6-2).
     nuclei 점검 템플릿은 하나만 싣는다.
     """
@@ -212,11 +219,13 @@ def rule_key(rule: Dict) -> Tuple[str, str]:
 _REV = re.compile(r"\brev\s*:\s*(\d+)")
 _SIGMA_VER = re.compile(r"^(modified|date)\s*:\s*['\"]?([^'\"\s#]+)", re.M)
 _SPLUNK_VER = re.compile(r"^version\s*:\s*['\"]?([^'\"\s#]+)", re.M)
+_YARAL_VER = re.compile(r"^\s*version\s*=\s*\"([^\"]+)\"", re.M)
 
 
 def version(rule: Dict) -> str:
-    """룰의 판 — Snort · Suricata 는 rev, Sigma 는 modified(없으면 date), Splunk 는 version. 모르면 "".
-    스냅샷은 본문에서 읽고, 본문이 없는 색인 항목(Sigma · Splunk)은 색인이 적어 둔 ver 를 쓴다(build_rule_index.version_of)."""
+    """룰의 판 — Snort · Suricata 는 rev, Sigma 는 modified(없으면 date), Splunk · Sentinel 은 version 칸, SecOps 는 meta 의
+    version. 모르면 "". 스냅샷은 본문에서 읽고, 본문이 없는 색인 항목(Sigma · Splunk)은 색인이 적어 둔 ver 를 쓴다
+    (build_rule_index.version_of). Elastic 은 판을 견주지 않는다(링크만 · 고친 날을 한꺼번에 바꾼다 — 14차)."""
     if not isinstance(rule, dict):
         return ""
     engine = rule.get("engine") or ""
@@ -227,8 +236,11 @@ def version(rule: Dict) -> str:
     if engine == "sigma" and code:
         found = dict(_SIGMA_VER.findall(code))
         return found.get("modified") or found.get("date") or ""
-    if engine == "splunk" and code:
+    if engine in ("splunk", "sentinel") and code:
         m = _SPLUNK_VER.search(code)
+        return m.group(1) if m else ""
+    if engine == "secops" and code:
+        m = _YARAL_VER.search(code)
         return m.group(1) if m else ""
     return str(rule.get("ver") or "")
 
@@ -305,5 +317,8 @@ def missing(cve_id: str, snapshot) -> bool:
             return True
         new_ver, old_ver = version(entry), version(old)
         if new_ver and old_ver and new_ver != old_ver:
+            return True
+        if entry.get("title") and entry.get("title") != old.get("title"):
+            # 이름이 바뀐 Elastic 룰(또는 이름을 적기 전 스냅샷) — 다시 만들어 화면의 이름을 맞춘다(링크만이라 알림은 없다).
             return True
     return any(_overrun(r) for r in singles)

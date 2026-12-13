@@ -26,7 +26,7 @@ from logger import logger
 from rule_manager import rule_key, version
 
 RULE_KEYS = ("network",) + rule_license.SINGLE_ENGINES
-# 탐지 룰 — 로그 · 트래픽 · 파일 · 웹 요청에서 공격을 찾거나 막는 룰(CrowdSec 가상 패치 · 시나리오 포함). nuclei 는 대상에 요청을
+# 탐지 룰 — 로그 · 트래픽 · 파일 · 웹 요청에서 공격을 찾거나 막는 룰(CrowdSec 가상 패치 · 시나리오, SIEM 분석 룰 포함). nuclei 는 대상에 요청을
 # 보내 취약한지 확인하는 점검 템플릿이라 넣지 않는다(화면의 PUBLIC_DETECTION 과 같은 기준, DECISIONS 2026-11-23 '필터 정리').
 # 알림 · 주간 보고가 쓴다. DB 의 has_official_rules 는 예전처럼 룰 색인에서 무엇이든(nuclei 포함) 찾았다는 뜻이고, 이 구분은
 # 저장된 스냅샷으로 한다(DB 를 고치지 않는다).
@@ -232,13 +232,15 @@ _NET_META = re.compile(r"\b(metadata|rev|reference|classtype|msg|target)\s*:\s*(
 _YARA_META = re.compile(r"\bmeta\s*:.*?(?=\bstrings\s*:|\bcondition\s*:)", re.S)
 _DATES = re.compile(r"(?:created_at|updated_at)\s+(\d{4})_(\d{2})_(\d{2})"
                     r"|^(?:date|modified|creation_date|modification_date)\s*:\s*['\"]?(\d{4})[-/](\d{2})[-/](\d{2})"
-                    r"|\b(?:date|modified)\s*=\s*\"(\d{4})[-/](\d{2})[-/](\d{2})", re.M)
+                    r"|\b(?:date|modified|created)\s*=\s*\"(\d{4})[-/](\d{2})[-/](\d{2})", re.M)
+# 본문 없이 색인이 적어 준 날짜(Elastic — rule_manager._DATE_KEPT).
+_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 _YARA_NAME = re.compile(r"^\s*(?:private\s+|global\s+)*rule\s+(\w+)", re.M)
 _SID = re.compile(r"\bsid\s*:\s*(\d+)")
 
 
 def detection_rules(snapshot) -> List[Dict]:
-    """스냅샷의 탐지 룰(네트워크 · Sigma · YARA · Splunk · CrowdSec) — nuclei 점검 템플릿은 뺀다."""
+    """스냅샷의 탐지 룰(네트워크 · Sigma · YARA · Splunk · CrowdSec · SIEM 분석 룰) — nuclei 점검 템플릿은 뺀다."""
     snap = snapshot if isinstance(snapshot, dict) else {}
     out = [r for r in (snap.get("network") or []) if isinstance(r, dict)]
     for key in rule_license.SINGLE_DETECTION_ENGINES:
@@ -270,6 +272,7 @@ def _block(text: str, key: str) -> str:
 
 # CrowdSec 항목에서 탐지 조건이 아닌 최상위 키 — 설명 · 라벨(분류 · 참고 링크).
 _CROWDSEC_META = re.compile(r"^(?:description|labels|references)\s*:.*?(?=^\S|\Z)", re.M | re.S)
+_YARAL_EVENTS = re.compile(r"^[ \t]*events[ \t]*:", re.M)
 
 
 def _core(rule: Dict) -> str:
@@ -285,12 +288,18 @@ def _core(rule: Dict) -> str:
         return _norm(_YARA_META.sub("", code))
     if engine in rule_license.CROWDSEC_ENGINES:
         return _norm(_CROWDSEC_META.sub("", code))
+    if engine == "sentinel":
+        return _block(code, "query")
+    if engine == "secops":
+        # 머리의 저작권 고지와 meta 를 뺀 events 부터가 탐지 조건이다 — 줄 머리의 'events:' 만(설명 글 안의 낱말은 아니다).
+        m = _YARAL_EVENTS.search(code)
+        return _norm(code[m.start():] if m else code)
     return _norm(code)
 
 
 def _latest_date(rule: Dict) -> Optional[datetime.date]:
     found = []
-    for m in _DATES.finditer(rule.get("code") or ""):
+    for m in list(_DATES.finditer(rule.get("code") or "")) + list(_DAY.finditer(str(rule.get("date") or ""))):
         parts = [g for g in m.groups() if g]
         try:
             found.append(datetime.date(*map(int, parts[:3])))
@@ -331,6 +340,9 @@ def _group_key(rule: Dict) -> Tuple[str, ...]:
 
 def _name(rule: Dict) -> str:
     engine = rule.get("engine") or ""
+    if rule.get("title"):
+        # 본문 없이 이름만 둔 룰(Elastic, 14차) — 파일 이름보다 룰 이름이 알아보기 쉽다.
+        return str(rule["title"])
     if engine == "yara":
         m = _YARA_NAME.search(rule.get("code") or "")
         if m:
@@ -339,7 +351,8 @@ def _name(rule: Dict) -> str:
     return os.path.splitext(base)[0] or engine
 
 
-_VER_WORD = {"sigma": "modified", "splunk": "version", "crowdsec_appsec": "version", "crowdsec_scenario": "version"}
+_VER_WORD = {"sigma": "modified", "splunk": "version", "crowdsec_appsec": "version", "crowdsec_scenario": "version",
+             "sentinel": "version", "secops": "version"}
 
 
 def _title(rule: Dict) -> str:
@@ -397,7 +410,8 @@ def _describe(kind: str, pairs: List[Tuple[Optional[Dict], Dict]]) -> Dict:
 def changes(old_snapshot, new_rules, built_at: str = "", quiet=frozenset()) -> List[Dict]:
     """이미 탐지 룰이 있던 CVE 에서 알릴 것 — 같은 룰의 본문이 바뀐 것(갱신)과 스냅샷에 없던 룰(새 룰).
 
-    본문이 없는 룰(라이선스를 확인하지 못해 링크만 싣는 YARA 등)은 견줄 수 없어 알리지 않는다. 사라진 룰도 알리지 않는다.
+    본문이 없는 룰(라이선스를 확인하지 못해 링크만 싣는 YARA 등)은 견줄 수 없어 알리지 않는다 — 색인이 날짜를 적어 준 룰(링크만
+    싣는 Elastic, 14차)은 새 룰만 알린다. 사라진 룰도 알리지 않는다.
     quiet 묶음(새로 넣은 출처, quiet_units)의 룰도 알리지 않는다 — 스냅샷은 그대로 바꾼다.
     """
     old = {ident(r): r for r in detection_rules(old_snapshot)}
@@ -407,9 +421,9 @@ def changes(old_snapshot, new_rules, built_at: str = "", quiet=frozenset()) -> L
             continue
         prev = old.get(ident(rule))
         if prev is None:
-            # 본문이 없는 룰(링크만 싣는 YARA)은 새로 붙어도 알리지 않는다(INVARIANTS §6-2) — 엔진 칸이 목록이 되자(12차) 이런 룰이
-            # 본문을 실은 룰 옆에 함께 실린다.
-            if not rule.get("code") or not _new_enough(rule, built_at):
+            # 본문도 날짜도 없는 룰(링크만 싣는 YARA)은 새로 붙어도 알리지 않는다(INVARIANTS §6-2) — 엔진 칸이 목록이 되자(12차) 이런
+            # 룰이 본문을 실은 룰 옆에 함께 실린다. 새 룰인지(RECENT_DAYS) 가릴 날짜가 없다.
+            if not (rule.get("code") or rule.get("date")) or not _new_enough(rule, built_at):
                 continue
             kind = "added"
         else:

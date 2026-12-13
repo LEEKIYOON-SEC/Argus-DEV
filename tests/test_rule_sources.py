@@ -1,4 +1,5 @@
-"""새 룰 출처(2026-12 11차) — VulnCheck Initial Access Community · CrowdSec Hub.
+"""새 룰 출처 — VulnCheck Initial Access Community · CrowdSec Hub(2026-12 11차) · SIEM 분석 룰(14차: Microsoft Sentinel ·
+Google SecOps · Elastic).
 
 견본은 2026-12-10 에 받은 실제 파일과 같은 꼴로 만들었다(본문은 줄였다): VulnCheck 네트워크 룰은 줄 끝 '\\' 로 이어 쓰고
 파일 하나에 시도 · 성공 룰이 함께 있으며 마지막 줄 뒤에 줄바꿈이 없기도 하다. CrowdSec 허브 색인은 항목마다 본문을 base64 로 싣는다.
@@ -505,42 +506,176 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(len(lines), report._MAX_RULE_LINES)
 
 
-class TrialTests(unittest.TestCase):
-    """시험 출처 — 건수만 잰다(색인에 넣지 않는다). 한 출처가 실패해도 나머지를 잰다"""
+# ── SIEM 분석 룰(14차) — 2026-12-13 에 받은 실제 파일과 같은 꼴(본문은 줄였다) ─────────────────────────────────────
+SENTINEL_RULE = (
+    "id: 2de8abd6-a613-450e-95ed-08e503369fb3\n"
+    "name: Azure WAF matching for Log4j vuln(CVE-2021-44228)\n"
+    "description: |\n"
+    "  'This query will alert on a positive pattern match by Azure WAF for CVE-2021-44228 log4j vulnerability\n"
+    "   exploitation attempt. Related: CVE-2021-45046'\n"
+    "severity: High\n"
+    "tags:\n"
+    "  - CVE-2021-44228\n"
+    "query: |\n"
+    "  AzureDiagnostics\n"
+    "  | where Category == \"ApplicationGatewayFirewallLog\"\n"
+    "version: 1.0.2\n"
+    "kind: Scheduled\n"
+)
+# 옛 폴더에 남은 '옮겨 감' 안내 — 쿼리가 없다(2026-12-13 YAML 5,838개 중 522개).
+SENTINEL_STUB = (
+    "id: 4f971586-9624-429b-80c4-3c0c940c1962\n"
+    "name: Azure WAF matching for Log4j vuln(CVE-2021-44228)\n"
+    "description: |\n"
+    "  'As part of content migration, this file is moved to a new location.'\n"
+    "version: 1.0.2"
+)
+# 설명에 같은 저자의 다른 0-day 들을 나열한다 — 이름의 CVE 만 이 룰의 것이다.
+SENTINEL_POLARBEAR = (
+    "id: 5ce2e9a4-0000-0000-0000-000000000000\n"
+    "name: detect-cve-2019-1069-bearlpe-exploit\n"
+    "description: |\n"
+    "  This query was originally published in the threat analytics report, May 2019 0-day disclosures.\n"
+    "  CVE-2019-0863, CVE-2019-0973, CVE-2019-1053, CVE-2019-1069, CVE-2019-1129\n"
+    "query: |\n"
+    "  DeviceFileEvents | where FileName =~ 'bearlpe.exe'\n"
+)
+SENTINEL_FLASH = (
+    "id: 6f1a7a6c-0000-0000-0000-000000000000\n"
+    "name: Flash-CVE-2018-4848\n"
+    "description: |\n"
+    "  This query was originally published in the threat analytics report, Flash zero-day vulnerability CVE-2018-4878.\n"
+    "query: |\n"
+    "  DeviceProcessEvents | where InitiatingProcessFileName =~ 'excel.exe'\n"
+)
+ELASTIC_RULE = (
+    '[metadata]\ncreation_date = "2025/11/12"\nintegration = ["endpoint"]\nmaturity = "production"\nupdated_date = "2026/09/18"\n\n'
+    '[rule]\nauthor = ["Elastic"]\n'
+    'description = """\nThis rule detects Git CVE-2025-48384 exploitation. See also CVE-2025-48385.\n"""\n'
+    'name = "Potential Git CVE-2025-48384 Exploitation"\n'
+    'references = ["https://nvd.nist.gov/vuln/detail/CVE-2025-48386"]\n'
+    'tags = ["Domain: Endpoint", "Use Case: Vulnerability", "Vuln: CVE-2025-48384"]\n'
+    'query = """\nprocess where event.type == "start"\n"""\n'
+)
+# 일반 룰이 참고 글의 CVE 를 적는다 — 이름 · 태그에 없으면 이 룰의 CVE 가 아니다.
+ELASTIC_GENERIC = (
+    '[metadata]\ncreation_date = "2024/05/01"\nmaturity = "production"\nupdated_date = "2026/09/18"\n\n'
+    '[rule]\nname = "Multiple DHCP Servers Responding to the Same Transaction"\n'
+    'references = ["https://nvd.nist.gov/vuln/detail/CVE-2024-3661"]\ntags = ["Domain: Network"]\n'
+)
+ELASTIC_DEPRECATED = ELASTIC_RULE.replace('maturity = "production"', 'maturity = "deprecated"')
+ELASTIC_HUNT = '[hunt]\nname = "Hunting CVE-2026-20316 on Cisco FMC"\ndescription = "x CVE-2026-1"\nquery = ["from logs"]\n'
+SECOPS_RULE = (
+    "/*\n * Copyright 2025 Google LLC\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n */\n\n"
+    "rule ttp_sharepoint_cve_2025_49706_exploitation {\n\n  meta:\n"
+    "    author = \"Google Cloud Security\"\n"
+    "    rule_name = \"SharePoint CVE-2025-49706 Exploitation\"\n"
+    "    description = \"Detects attempts to exploit CVE-2025-49706. Chained with CVE-2025-49704.\"\n"
+    "    reference = \"https://nvd.nist.gov/vuln/detail/CVE-2025-49706, https://example.com/CVE-2025-53770\"\n"
+    "    version = \"0.01\"\n"
+    "    created = \"2025-07-21\"\n\n"
+    " events:\n    $e.network.http.method = \"POST\"\n\n  condition:\n    $e\n}\n"
+)
 
-    INDEXED = {"CVE-2021-44228": [{"engine": "snort2"}], "CVE-2023-1111": [{"engine": "nuclei"}]}
 
-    def test_measure_counts_against_the_index(self):
-        import rule_trials
-        files = [("Detections/a.yaml", "name: Log4j CVE-2021-44228\nquery: x"),
-                 ("Solutions/S/Analytic Rules/b.yaml", "tags:\n  - CVE-2023-1111\n  - cve-2026-0002"),
-                 ("Hunting Queries/c.yaml", "name: no cve")]
-        got = rule_trials.measure(rule_trials.TRIALS[0], iter(files), self.INDEXED)
-        self.assertEqual({k: got[k] for k in ("files", "files_with_cve", "cves", "not_in_index", "without_detection")},
-                         {"files": 3, "files_with_cve": 2, "cves": 3, "not_in_index": 1, "without_detection": 2})
-        self.assertEqual(got["new_ids"], ["CVE-2026-0002", "CVE-2023-1111"], "nuclei 만 있던 CVE 도 탐지 룰이 없던 것")
-        self.assertEqual(got["sample"][0]["url"],
-                         "https://github.com/Azure/Azure-Sentinel/blob/HEAD/Solutions/S/Analytic Rules/b.yaml")
+def siem_fetch(files, fail=()):
+    """collect_siem 이 부르는 받기 — 저장소마다 (경로, 본문) 목록. fail 에 든 저장소는 git 실패."""
+    import subprocess
 
-    def test_one_failure_does_not_stop_the_others(self):
-        import subprocess
-        import rule_trials
+    def fetch(url, patterns, dest):
+        repo = url.split("github.com/", 1)[1][:-len(".git")]
+        if repo in fail:
+            raise subprocess.CalledProcessError(128, ["git", "clone"], stderr=b"fatal: unable to access")
+        yield from files.get(repo, [])
+    return fetch
 
-        def fetch(url, patterns, dest):
-            if "chronicle" in url:
-                raise subprocess.CalledProcessError(128, ["git", "clone"], stderr=b"fatal: unable to access")
-            yield "rules/x.toml", "CVE-2026-0001"
 
-        got = rule_trials.run_trials(self.INDEXED, fetch=fetch)
-        self.assertEqual(sorted(got), ["elastic", "secops", "sentinel"])
-        self.assertIn("error", got["secops"])
-        self.assertEqual((got["sentinel"]["cves"], got["elastic"]["link_only"]), (1, True))
+class SiemParseTests(unittest.TestCase):
+    """CVE 는 룰의 이름 · 태그에서만 — 설명 · 참고 링크 · 쿼리 본문의 CVE 는 그 룰의 것이 아닐 때가 많다(2026-12-13 검토)"""
+
+    def test_sentinel_name_and_tags_only(self):
+        name, cves = bri.sentinel_rule(SENTINEL_RULE)
+        self.assertEqual((name, cves), ("Azure WAF matching for Log4j vuln(CVE-2021-44228)", {"CVE-2021-44228"}),
+                         "설명의 CVE-2021-45046 은 아니다")
+        self.assertIsNone(bri.sentinel_rule(SENTINEL_STUB), "쿼리 없는 '옮겨 감' 안내 파일은 룰이 아니다")
+        self.assertEqual(bri.sentinel_rule(SENTINEL_POLARBEAR)[1], {"CVE-2019-1069"}, "설명에 나열된 다른 0-day 는 아니다")
+        self.assertEqual(bri.sentinel_rule("name: x\ntags:\n  - Schema: ASimDns\nquery: |\n  x\n")[1], set())
+
+    def test_sentinel_name_typo_points_at_the_flash_cve(self):
+        # 2026-12-13 CVE 레코드 확인 — CVE-2018-4848 은 Siemens SCALANCE 스위치, 룰 설명의 Flash 취약점은 CVE-2018-4878.
+        self.assertEqual(bri.sentinel_rule(SENTINEL_FLASH), ("Flash-CVE-2018-4848", {"CVE-2018-4878"}))
+        self.assertEqual(bri._fixed("elastic", "Flash-CVE-2018-4848", {"CVE-2018-4848"}), {"CVE-2018-4848"}, "출처 · 룰 이름이 같을 때만")
+
+    def test_elastic(self):
+        self.assertEqual(bri.elastic_rule(ELASTIC_RULE),
+                         ("Potential Git CVE-2025-48384 Exploitation", {"CVE-2025-48384"}, "2026-09-18"),
+                         "설명 · 참고 링크의 CVE 는 아니다, 날짜는 만든 날 · 고친 날 중 늦은 날")
+        self.assertEqual(bri.elastic_rule(ELASTIC_GENERIC)[1], set(), "참고 링크에만 CVE 가 있는 일반 룰")
+        self.assertIsNone(bri.elastic_rule(ELASTIC_DEPRECATED), "폐기(maturity deprecated)")
+        self.assertIsNone(bri.elastic_rule("[rule\nname = "), "읽히지 않는 파일")
+        self.assertEqual(bri.elastic_rule(ELASTIC_HUNT), ("Hunting CVE-2026-20316 on Cisco FMC", {"CVE-2026-20316"}, ""),
+                         "헌팅 쿼리([hunt])도 이름에서")
+
+    def test_secops(self):
+        self.assertEqual(bri.secops_rule(SECOPS_RULE), ("SharePoint CVE-2025-49706 Exploitation", {"CVE-2025-49706"}),
+                         "룰 이름(cve_2025_49706) · rule_name 만 — 설명 · 참고의 CVE-2025-49704 · 53770 은 아니다")
+        # rule_name 칸이 없는 룰(2026-12-13 _deprecated 포함 948개 중 602개)은 룰 이름이 유일한 이름이다 — 밑줄 꼴(cve_2024_1234)도 읽는다.
+        bare = ('rule ttp_example_cve_2024_1234_exploit {\n  meta:\n    author = "x"\n'
+                '    description = "Exploitation of CVE-2024-1234, like CVE-2024-9999"\n events:\n    $e.x = 1\n}\n')
+        self.assertEqual(bri.secops_rule(bare), ("ttp_example_cve_2024_1234_exploit", {"CVE-2024-1234"}))
+        self.assertIsNone(bri.secops_rule("/* no rule here */"))
+
+
+class SiemCollectTests(unittest.TestCase):
+    FILES = {
+        "Azure/Azure-Sentinel": [("Detections/AzureDiagnostics/AzureWAFmatching_log4j_vuln.yaml", SENTINEL_STUB),
+                                 ("Solutions/Apache Log4j Vulnerability Detection/Analytic Rules/AzureWAFmatching_log4j_vuln.yaml",
+                                  SENTINEL_RULE),
+                                 ("Hunting Queries/Microsoft 365 Defender/Exploits/Flash-CVE-2018-4848.yaml", SENTINEL_FLASH)],
+        "chronicle/detection-rules": [("rules/community/microsoft/sharepoint/ttp_sharepoint_cve_2025_49706_exploitation.yaral",
+                                       SECOPS_RULE)],
+        "elastic/detection-rules": [("rules/cross-platform/execution_git_exploit_cve_2025_48384.toml", ELASTIC_RULE),
+                                    ("rules/network/credential_access_dhcp_multiple_servers_same_transaction.toml", ELASTIC_GENERIC)],
+    }
+
+    def test_entries(self):
+        index = {}
+        done = bri.collect_siem(index, fetch=siem_fetch(self.FILES))
+        self.assertEqual(done, {"sentinel", "secops", "elastic"})
+        self.assertEqual(sorted(index), ["CVE-2018-4878", "CVE-2021-44228", "CVE-2025-48384", "CVE-2025-49706"])
+        [s] = index["CVE-2021-44228"]
+        self.assertEqual((s["engine"], s["source"], s["license"], s["ver"]), ("sentinel", "Microsoft Sentinel", "MIT", "1.0.2"))
+        self.assertEqual(s["url"], "https://github.com/Azure/Azure-Sentinel/blob/master/Solutions/"
+                                   "Apache Log4j Vulnerability Detection/Analytic Rules/AzureWAFmatching_log4j_vuln.yaml",
+                         "쿼리 없는 옛 폴더 사본이 아니라 Solutions 의 룰")
+        self.assertTrue(s["code"].startswith("id: 2de8abd6"), "본문을 색인에 싣는다(MIT)")
+        [g] = index["CVE-2025-49706"]
+        self.assertEqual((g["engine"], g["license"], g["ver"]), ("secops", "Apache-2.0", "0.01"))
+        self.assertIn("Copyright 2025 Google LLC", g["code"], "파일 머리의 저작권 고지가 본문에 함께 실린다")
+        [e] = index["CVE-2025-48384"]
+        self.assertEqual({k: e.get(k) for k in ("engine", "license", "link_only", "date", "title", "code", "ver")},
+                         {"engine": "elastic", "license": "Elastic License 2.0", "link_only": True, "date": "2026-09-18",
+                          "title": "Potential Git CVE-2025-48384 Exploitation", "code": None, "ver": None},
+                         "Elastic 은 본문 · 판 없이 링크와 날짜 · 이름만")
+        self.assertEqual(e["url"], "https://github.com/elastic/detection-rules/blob/main/rules/cross-platform/"
+                                   "execution_git_exploit_cve_2025_48384.toml")
+
+    def test_one_failure_or_empty_layout_is_carried(self):
+        index = {}
+        done = bri.collect_siem(index, fetch=siem_fetch(dict(self.FILES, **{"elastic/detection-rules": []}),
+                                                        fail=("chronicle/detection-rules",)))
+        self.assertEqual(done, {"sentinel"}, "받지 못한 SecOps · 룰 파일이 하나도 없는 Elastic 은 직전 색인에서 이월")
+        self.assertIn("CVE-2021-44228", index)
+
+    def test_units_and_caps(self):
+        self.assertTrue({"sentinel", "secops", "elastic"} <= bri.ALL_UNITS)
+        self.assertEqual({bri._limit((e, e)) for e in ("sentinel", "secops", "elastic")}, {None}, "탐지 룰이라 상한이 없다")
+        self.assertFalse({"sentinel", "secops", "elastic"} & rr.LEGACY_UNITS, "처음 들어온 색인부터 36시간은 알리지 않는다")
 
     def test_sparse_files_takes_only_rule_files(self):
         import shutil
         import subprocess
         import tempfile
-        import rule_trials
         if not shutil.which("git"):
             self.skipTest("git 없음")
         with tempfile.TemporaryDirectory() as tmp:
@@ -557,8 +692,122 @@ class TrialTests(unittest.TestCase):
             subprocess.run(git + ["-C", src, "add", "-A"], check=True)
             subprocess.run(git + ["-C", src, "commit", "-qm", "x"], check=True)
             subprocess.run(["git", "-C", src, "config", "uploadpack.allowFilter", "true"], check=True)
-            got = dict(rule_trials.sparse_files(f"file://{src}", rule_trials.TRIALS[0]["patterns"], os.path.join(tmp, "dst")))
+            got = dict(bri.sparse_files(f"file://{src}", bri._SIEM[0]["patterns"], os.path.join(tmp, "dst")))
         self.assertEqual(sorted(got), ["Detections/SecurityEvent/a.yaml", "Solutions/Foo Bar/Analytic Rules/b.yaml"])
+
+
+class SiemSnapshotTests(unittest.TestCase):
+    """스냅샷 — Sentinel · SecOps 는 색인의 본문을 싣고(원문을 다시 받지 않는다), Elastic 은 링크와 날짜만"""
+
+    def entries(self):
+        index = {}
+        bri.collect_siem(index, fetch=siem_fetch(SiemCollectTests.FILES))
+        return index
+
+    def search(self, index, cve):
+        with mock.patch.object(rm, "_index", return_value=index), \
+                mock.patch.object(rm.requests, "get", side_effect=AssertionError("본문은 색인에 있다")):
+            return rm.RuleManager().search_public_only(cve)
+
+    def test_snapshot(self):
+        index = self.entries()
+        rules, complete = self.search(index, "CVE-2021-44228")
+        self.assertTrue(complete)
+        self.assertEqual(set(rules), set(rr.RULE_KEYS))
+        self.assertEqual([(r["license"], rm.version(r)) for r in rules["sentinel"]], [("MIT", "1.0.2")])
+        self.assertEqual(rr.found_kind(rules), "detection", "SIEM 분석 룰은 탐지 룰이다")
+        rules, _ = self.search(index, "CVE-2025-48384")
+        [e] = rules["elastic"]
+        self.assertEqual((e.get("link_only"), e.get("date"), e.get("title"), "code" in e),
+                         (True, "2026-09-18", "Potential Git CVE-2025-48384 Exploitation", False))
+        self.assertEqual(rr.found_kind(rules), "detection", "링크만 둬도 탐지 룰이다(T2 detection_rule · 공식 룰 발견)")
+        with mock.patch.object(rm, "_index", return_value=index):
+            self.assertIn("CVE-2025-48384", rm.detection_ids())
+
+    def test_new_sentinel_version_is_seen_again_but_elastic_dates_are_not(self):
+        index = self.entries()
+        rules, _ = self.search(index, "CVE-2021-44228")
+        bumped = {"CVE-2021-44228": [dict(index["CVE-2021-44228"][0],
+                                          code=index["CVE-2021-44228"][0]["code"].replace("version: 1.0.2", "version: 1.0.3"))]}
+        with mock.patch.object(rm, "_index", return_value=bumped):
+            self.assertTrue(rm.missing("CVE-2021-44228", rules))
+        rules, _ = self.search(index, "CVE-2025-48384")
+        moved = {"CVE-2025-48384": [dict(index["CVE-2025-48384"][0], date="2026-12-01")]}
+        with mock.patch.object(rm, "_index", return_value=moved):
+            self.assertFalse(rm.missing("CVE-2025-48384", rules), "Elastic 은 판을 견주지 않는다 — 고친 날을 한꺼번에 바꾼다")
+        renamed = {"CVE-2025-48384": [dict(index["CVE-2025-48384"][0], title="Git CVE-2025-48384 Exploitation")]}
+        with mock.patch.object(rm, "_index", return_value=renamed):
+            self.assertTrue(rm.missing("CVE-2025-48384", rules), "이름이 바뀌면 화면의 이름을 맞추러 다시 만든다")
+
+
+class SiemChangeTests(unittest.TestCase):
+    """'탐지 룰 갱신' — Elastic 은 새 룰만(날짜로 오래된 룰을 거른다), Sentinel · SecOps 는 판 · 탐지 조건을 적는다"""
+
+    BUILT = "2026-12-13T03:40:00+00:00"
+    SIGMA = {"engine": "sigma", "url": "https://x/s.yml", "code": "title: a"}
+    ELASTIC = {"engine": "elastic", "source": "Elastic", "license": "Elastic License 2.0", "link_only": True,
+               "url": "https://github.com/elastic/detection-rules/blob/main/rules/linux/x_cve_2026_3888.toml"}
+
+    def test_new_elastic_rule_is_announced_with_its_link(self):
+        found = rr.changes({"sigma": [self.SIGMA]}, {"sigma": [self.SIGMA], "elastic": [dict(self.ELASTIC, date="2026-12-01")]},
+                           self.BUILT)
+        self.assertEqual([(c["kind"], c["text"]) for c in found], [("added", "Elastic x_cve_2026_3888")])
+        named = rr.changes({"sigma": [self.SIGMA]},
+                           {"sigma": [self.SIGMA], "elastic": [dict(self.ELASTIC, date="2026-12-01",
+                                                                    title="Potential snap-confine Privilege Escalation via CVE-2026-3888")]},
+                           self.BUILT)
+        self.assertEqual([c["text"] for c in named], ["Elastic Potential snap-confine Privilege Escalation via CVE-2026-3888"],
+                         "이름이 있으면 파일 이름 대신 이름")
+        old = rr.changes({"sigma": [self.SIGMA]}, {"sigma": [self.SIGMA], "elastic": [dict(self.ELASTIC, date="2026-09-18")]},
+                         self.BUILT)
+        self.assertEqual(old, [], "만든 날 · 고친 날이 30일보다 앞이면 새 룰로 알리지 않는다")
+        yara = {"engine": "yara", "url": "https://x/r.yar", "link_only": True}
+        self.assertEqual(rr.changes({"sigma": [self.SIGMA]}, {"sigma": [self.SIGMA], "yara": [yara]}, self.BUILT), [],
+                         "본문도 날짜도 없는 링크만 YARA 는 그대로 알리지 않는다")
+        quiet = rr.changes({"sigma": [self.SIGMA]}, {"sigma": [self.SIGMA], "elastic": [dict(self.ELASTIC, date="2026-12-01")]},
+                           self.BUILT, quiet=frozenset({"elastic"}))
+        self.assertEqual(quiet, [], "새로 넣은 출처의 36시간 동안은 알리지 않는다")
+
+    def test_elastic_date_change_is_not_an_update(self):
+        old = {"elastic": [dict(self.ELASTIC, date="2026-09-18")]}
+        self.assertEqual(rr.changes(old, {"elastic": [dict(self.ELASTIC, date="2026-12-10")]}, self.BUILT), [])
+
+    def test_sentinel_and_secops_updates(self):
+        base = {"engine": "sentinel", "source": "Microsoft Sentinel", "url": "https://x/AzureWAFmatching_log4j_vuln.yaml",
+                "code": SENTINEL_RULE}
+        query = dict(base, code=SENTINEL_RULE.replace("version: 1.0.2", "version: 1.0.3")
+                     .replace("ApplicationGatewayFirewallLog", "FrontdoorWebApplicationFirewallLog"))
+        meta = dict(base, code=SENTINEL_RULE.replace("version: 1.0.2", "version: 1.0.3").replace("severity: High", "severity: Medium"))
+        self.assertEqual([c["text"] for c in rr.changes({"sentinel": [base]}, {"sentinel": [query]}, self.BUILT)],
+                         ["Microsoft Sentinel AzureWAFmatching_log4j_vuln version 1.0.2 → 1.0.3 — 탐지 조건 바뀜"])
+        self.assertTrue(rr.changes({"sentinel": [base]}, {"sentinel": [meta]}, self.BUILT)[0]["text"].endswith("메타데이터만 바뀜"))
+        g = {"engine": "secops", "source": "Google SecOps", "url": "https://x/ttp_sharepoint_cve_2025_49706_exploitation.yaral",
+             "code": SECOPS_RULE}
+        g_meta = dict(g, code=SECOPS_RULE.replace("Google Cloud Security", "Google SecOps")
+                      .replace("Chained with CVE-2025-49704.", "Chained with CVE-2025-49704. events: POST"))
+        self.assertTrue(rr.changes({"secops": [g]}, {"secops": [g_meta]}, self.BUILT)[0]["text"].endswith("메타데이터만 바뀜"),
+                        "머리 고지 · meta 만 바뀌면 탐지 조건은 그대로 — 설명 글 안의 'events:' 는 탐지 조건의 시작이 아니다")
+        g_cond = dict(g, code=SECOPS_RULE.replace('$e.network.http.method = "POST"', '$e.network.http.method = "PUT"'))
+        self.assertTrue(rr.changes({"secops": [g]}, {"secops": [g_cond]}, self.BUILT)[0]["text"].endswith("탐지 조건 바뀜"))
+        added = rr.changes({"sigma": [self.SIGMA]}, {"sigma": [self.SIGMA], "secops": [g]}, self.BUILT)
+        self.assertEqual(added, [], "SecOps meta 의 created 날짜(2025-07-21)가 30일보다 앞이라 새 룰로 알리지 않는다")
+
+
+class SiemBriefTests(unittest.TestCase):
+    """분석 지시문의 룰 요약 — SIEM 분석 룰도 엔진 칸마다 첫 룰이 네트워크 룰보다 먼저"""
+
+    def test_lines(self):
+        lines = report.rules_brief({
+            "sentinel": [{"engine": "sentinel", "code": SENTINEL_RULE}],
+            "secops": [{"engine": "secops", "code": SECOPS_RULE}],
+            "elastic": [{"engine": "elastic", "link_only": True, "title": "Potential Git CVE-2025-48384 Exploitation",
+                         "url": "https://github.com/elastic/detection-rules/blob/main/rules/x/execution_git_exploit_cve_2025_48384.toml"},
+                        {"engine": "elastic", "link_only": True,
+                         "url": "https://github.com/elastic/detection-rules/blob/main/rules/x/execution_old.toml"}]})
+        self.assertEqual(lines, ["Microsoft Sentinel (KQL): Azure WAF matching for Log4j vuln(CVE-2021-44228)",
+                                 "Google SecOps (YARA-L): SharePoint CVE-2025-49706 Exploitation",
+                                 "Elastic (link only): Potential Git CVE-2025-48384 Exploitation",
+                                 "Elastic (link only): execution_old.toml"], "이름이 없는 옛 스냅샷은 파일 이름")
 
 
 if __name__ == "__main__":

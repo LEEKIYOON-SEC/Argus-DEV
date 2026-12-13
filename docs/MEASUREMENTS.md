@@ -8,6 +8,42 @@
 
 ---
 
+## 2026-12-13 · 14차 — SIEM 분석 룰(Sentinel · SecOps · Elastic) 켜기 전 검토 (저장소 사본 Sentinel 0309771 · SecOps 4577100 · Elastic 12d3035 · 운영 색인 · 사이트 데이터 12-12)
+
+```
+11차 측정(운영 12-11)  파일 전체에서 CVE 꼴을 찾은 어림 — Sentinel 룰 파일 5,838 · CVE 든 파일 103 · CVE 99 · 탐지 룰 없던 CVE 33,
+                 SecOps 410 · 4 · 2 · 0, Elastic 2,587 · 105 · 97 · 41. 부분 clone 시간 2.2 · 0.9 · 3.2초
+칸별로 가름        룰의 이름 · 태그 · 참고 링크 · 설명 · 쿼리 본문을 갈라(Sentinel YAML 최상위 키 · Elastic TOML · SecOps meta) 기준별로 셈:
+                 기준              룰 링크가 붙는 CVE   처음 탐지 룰이 생기는 CVE
+                 이름 · 태그          87             34 (T0 14 · T1 6 · T2 1 · 사이트에 없던 13)
+                 + 설명 · 참고 링크    146             62 (T0 26 · T1 8 · T2 3 · 사이트에 없던 25)
+                 출처별(이름 · 태그): Sentinel 룰 51 · CVE 29(오타 바로잡은 CVE-2018-4878 포함) · 처음 생김 10, SecOps 3 · 2 · 0,
+                 Elastic 64 · 61 · 24. Elastic 은 취약점 룰에 'Vuln: CVE-…' 태그를 단다(90개)
+잘못 붙는 경우      설명 · 참고 링크 · 본문에서: 같은 저자의 0-day 룰 5개가 설명에 서로의 CVE 6~7개를 나열(Sentinel 'PolarBear'),
+                 일반 룰이 참고 글의 CVE(Elastic DHCP 룰 CVE-2018-5732 · CVE-2024-3661 · CVE-2026-44815, 컨테이너 룰 3개 CVE-2021-25741,
+                 unshare CVE-2022-0185, Thrift CVE-2018-1320), 오타(WinRAR 룰 설명 CVE-2020-20250 = MikroTik RouterOS), 레코드 없는 번호
+                 (참고 링크 CVE-2025-547954 — cvelistV5 404), 취약 소프트웨어 목록 쿼리(Sentinel TVM 'fireeye-red-team-tools' 16 · CISA
+                 AA22-117A 36 CVE)
+이름 · 태그 대조     87개 CVE 를 사이트 제목(73) · cvelistV5 레코드(사이트에 없던 13 + 의심 3)와 대조 — 틀린 것 1: 'Flash-CVE-2018-4848'
+                 (CVE-2018-4848 = Siemens SCALANCE X-200, 같은 룰 설명은 Flash CVE-2018-4878). 사이트에 없던 13개는 모두 레코드가 있고 룰과
+                 같은 제품(Entra ID · Adobe Acrobat 3 · Parallels · AVideo memcached · WPS Office · Print Spooler · Ollama · Zoom · SynLapse ·
+                 Windows Installer · Windows Shell)
+Sentinel 빈 파일    옛 폴더(Detections · Hunting Queries)의 쿼리 없는 YAML 522개('As part of content migration, this file is moved …') —
+                 이름 · 태그에 CVE 가 든 6개는 모두 Solutions 폴더에 실제 사본이 있다(빼도 잃는 CVE 0). 같은 이름의 사본은 id 가 다르다
+라이선스           Sentinel LICENSE MIT(© Microsoft Corporation) — 다른 LICENSE 는 DataConnectors · Tools · Exchange Security 'General
+                 Content' 에만(룰 폴더 아님). SecOps LICENSE Apache-2.0 · NOTICE 없음 · 룰 파일 머리 'Copyright 2025 Google LLC'.
+                 Elastic LICENSE.txt Elastic License 2.0 · NOTICE.txt 'Copyright 2021 Elasticsearch B.V.'(+ MIT 출처 룰 목록)
+Elastic 날짜        CVE 룰 64개의 만든 해: 2020 3 · 2021 5 · 2022 2 · 2023 3 · 2024 8 · 2025 12 · 2026 31(한 달에 2~3개).
+                 고친 날: 2026-09 48 · 10 8 · 11 4 · 12 4 — 한꺼번에 바꾼다(판 비교를 하면 갱신 알림이 몰린다)
+SecOps 이름 칸      rule_name 이 있는 룰 346 / 948(_deprecated 포함) — 나머지는 룰 이름(ttp_…_cve_2025_49706_…)이 유일한 이름
+화면(실데이터)      운영 데이터 사본(13차 확인본)에 세 출처 룰을 스냅샷 · export 길로 넣음(사이트 행 73) → build_context → 상세 '탐지 룰' 칸:
+                 Sentinel MIT · © Microsoft Corporation · 본문, SecOps Apache-2.0 · 본문, Elastic 은 이름 · 라이선스 · 원문 링크 · 본문 없음
+                 안내. CVE-2024-47076(Elastic 5) · CVE-2026-24858(4) 는 이름으로 가른다. browser.test.js 실데이터 4/4(393 · 360 · 320px)
+검사              Python 580 · Node 146(실데이터 1 은 따로 4/4) · 문법 확인 통과. 변이 38개 모두 잡음(CVE 칸 · 빈 파일 · 폐기 · 오타 ·
+                 SecOps 룰 이름 · 날짜 · 이름 · 본문 · 이월 · 링크만 · 판 · 새 룰 알림 · 탐지 조건(SecOps 는 줄 머리 events: 부터) · 지시문 ·
+                 룰 항목 낱말 · 화면 표기 · 검색어)
+```
+
 ## 2026-12-13 · 13차 — AI 분석 2단계를 운영 분석에 대 봄 (운영 export 12-12 11:36 UTC · 원문 cve-facts.json 12-12 12:41 UTC · 수명주기 data/lifecycle.json)
 
 ```

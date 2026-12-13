@@ -400,6 +400,29 @@ test('탐지 룰 목록 — ET Open 은 분류 파일 + SID 위치, Snort Commun
   assert.doesNotMatch(bare, /라이선스|class="rule-open"|rule-body-btn/);
 });
 
+test('탐지 룰 목록 — SIEM 분석 룰(14차): Sentinel MIT · 본문, Elastic 은 이름 · 링크만(본문이 와도 싣지 않는다)', () => {
+  const d = dashboard();
+  const elUrl = 'https://github.com/elastic/detection-rules/blob/main/rules/linux/execution_cupsd_foomatic_rip_shell_execution.toml';
+  const html = d.run(`renderRuleList({ id: 'CVE-2024-47076', rule_engines: ['elastic', 'sentinel'], rules: {
+    elastic: [{ engine: 'elastic', source: 'Elastic', license: 'Elastic License 2.0', link_only: true, date: '2026-09-18',
+                title: 'Cupsd or <Foomatic-rip> Shell Execution', url: ${JSON.stringify(elUrl)} },
+              { engine: 'elastic', source: 'Elastic', license: 'Elastic License 2.0', title: 'Leaked body',
+                url: ${JSON.stringify(elUrl + '2')}, code: '[rule]\\nname = "x"' }],
+    sentinel: [{ engine: 'sentinel', source: 'Microsoft Sentinel', license: 'MIT',
+                 url: 'https://github.com/Azure/Azure-Sentinel/blob/master/Detections/x.yaml', code: 'name: CUPS\\nquery: |\\n  x' }] } })`);
+  const items = html.split('<div class="rule-item">').slice(1);
+  assert.deepEqual(items.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Microsoft Sentinel', 'Elastic', 'Elastic'],
+                   'Sentinel 이 Elastic 보다 앞(ENGINE_ORDER)');
+  assert.match(items[0], /라이선스 <a href="https:\/\/github\.com\/Azure\/Azure-Sentinel\/blob\/master\/LICENSE"[^>]*>MIT ↗<\/a> · © Microsoft Corporation/);
+  assert.match(items[0], /rule-body-btn/, 'Sentinel(MIT)은 본문을 싣는다');
+  assert.doesNotMatch(items[0], /rule-title/, '본문이 있는 룰은 본문이 이름을 보여 준다');
+  assert.match(items[1], /<span class="rule-title">Cupsd or &lt;Foomatic-rip&gt; Shell Execution<\/span>/, '본문 없는 룰은 이름으로 가른다(escape)');
+  assert.match(items[1], /라이선스 <a href="https:\/\/github\.com\/elastic\/detection-rules\/blob\/main\/LICENSE\.txt"[^>]*>Elastic License 2\.0 ↗/);
+  assert.match(items[1], /Elastic License 2\.0 룰이라 본문은 싣지 않습니다/);
+  assert.match(items[1], new RegExp(`href="${elUrl.replace(/[.]/g, '\\.')}"[^>]*>원문 ↗`));
+  assert.doesNotMatch(items[2], /rule-body-btn|<pre|copy-btn/, 'Elastic 은 export 가 본문을 빼지 못한 옛 행이어도 본문을 싣지 않는다');
+});
+
 test('탐지 룰 목록 — VulnCheck 는 Apache-2.0(Snort Community 아님) · 그 룰의 줄 링크, CrowdSec 은 MIT · 본문', () => {
   const d = dashboard();
   const vc = 'alert tcp any any -> any any ( \\\nmsg:"VULNCHECK CVE-2026-0769 Langflow - Attempt"; \\\nsid:12900067; rev:1;)';
@@ -1055,7 +1078,9 @@ test('조건 줄 — 조건 칩은 늘 모두 보이고(접지 않음) 칩에는
   // '필터' 안은 세 묶음 — 출처별 · 탐지 룰 엔진 · 기록 없음 · 미확인. 예전 묶음(has:msf · has:rules)은 없다.
   const terms = id => [...d.el(id).innerHTML.matchAll(/data-term="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(terms('source-chips'), ['has:vulncheck-kev', 'has:ssvc-active', 'has:metasploit', 'has:edb', 'has:poc', 'has:nuclei', 'has:ai']);
-  assert.deepEqual(terms('engine-chips'), ['has:snort', 'has:suricata', 'has:sigma', 'has:yara', 'has:splunk', 'has:crowdsec']);
+  assert.deepEqual(terms('engine-chips'), ['has:snort', 'has:suricata', 'has:sigma', 'has:yara', 'has:splunk', 'has:crowdsec',
+                                           'has:sentinel', 'has:secops', 'has:elastic']);
+  assert.match(d.el('engine-chips').innerHTML, /data-term="has:elastic"\s+title="Elastic 탐지 룰 있음 \(elastic\/detection-rules\)/);
   assert.deepEqual(terms('state-chips'), ['no:patch', 'unknown:eol']);
   assert.match(d.el('engine-chips').innerHTML, /class="q-chip is-source g-defense" data-term="has:snort"\s+title="Snort 2 · Snort 3 탐지 룰 있음 \(ET Open · Snort Community · VulnCheck\) \(검색어 has:snort, 전체 0건\)">\s*<i><\/i>Snort<\/button>/);
   assert.match(d.el('engine-chips').innerHTML, /data-term="has:crowdsec"\s+title="CrowdSec AppSec · CrowdSec 시나리오 탐지 룰 있음 \(CrowdSec Hub\)/);

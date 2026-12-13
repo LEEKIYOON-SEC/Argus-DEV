@@ -863,6 +863,8 @@ table.ev-table { min-width: 0; }
 .rule-src b { font-weight: 600; }
 .rule-src code { margin-left: 6px; font-size: 12px; color: var(--text-muted); }
 .rule-license { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* 본문 없이 링크만 두는 룰의 이름(Elastic — 14차) — 한 CVE 에 여럿이면 이것으로 가른다 */
+.rule-title { display: block; margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
 .rule-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 6px 12px; font-size: 12px; white-space: nowrap; }
 .rule-open { font-weight: 600; color: var(--accent); text-decoration: none; }
 .rule-open:hover { text-decoration: underline; }

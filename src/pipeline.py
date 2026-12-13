@@ -24,7 +24,8 @@ STATE_FIELDS = frozenset({
     "has_poc", "poc_urls", "has_public_exploit",
     "has_metasploit_module", "metasploit_modules",
     "has_nuclei_template", "nuclei_severity",
-    # 공개 탐지 · 차단 룰이 있다(룰 색인 · 스냅샷의 Snort · Suricata · Sigma · YARA · Splunk · CrowdSec) — T2 detection_rule.
+    # 공개 탐지 · 차단 룰이 있다(룰 색인 · 스냅샷의 Snort · Suricata · Sigma · YARA · Splunk · CrowdSec · Sentinel · SecOps · Elastic)
+    # — T2 detection_rule.
     "has_detection_rules",
     "ai_discovered", "ai_program", "ai_detail", "ai_url", "analysis",
     "cvss", "cvss_version", "cvss_scores", "epss", "epss_percentile", "assigner",

@@ -39,6 +39,9 @@
     endoflife: 'https://github.com/endoflife-date/endoflife.date/blob/master/LICENSE',
     vulncheck: 'https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE',
     crowdsec: 'https://github.com/crowdsecurity/hub/blob/master/LICENSE',
+    sentinel: 'https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE',
+    secops: 'https://github.com/chronicle/detection-rules/blob/main/LICENSE',
+    elastic: 'https://github.com/elastic/detection-rules/blob/main/LICENSE.txt',
   };
 
   const SOURCES = {
@@ -105,6 +108,16 @@
     splunk: { provides: ['detection'], name: 'Splunk ESCU', provider: 'Splunk security_content', url: 'https://github.com/splunk/security_content', kind: 'source',
               role: '탐지 룰', cadence: '매일',
               terms: [{ label: 'Apache-2.0', url: URL_LICENSE.apache }] },
+    // SIEM 분석 룰(2026-12 14차) — 룰 이름 · 태그에 CVE 가 적힌 룰만 싣는다.
+    sentinel: { provides: ['detection'], name: 'Microsoft Sentinel', provider: 'Microsoft', url: 'https://github.com/Azure/Azure-Sentinel', kind: 'source',
+                role: 'SIEM 분석 · 헌팅 룰 (KQL)', cadence: '매일',
+                terms: [{ label: 'MIT', url: URL_LICENSE.sentinel }] },
+    secops: { provides: ['detection'], name: 'Google SecOps', provider: 'Google', url: 'https://github.com/chronicle/detection-rules', kind: 'source',
+              role: 'SIEM 탐지 룰 (YARA-L)', cadence: '매일',
+              terms: [{ label: 'Apache-2.0', url: URL_LICENSE.secops }] },
+    elastic: { provides: ['detection'], name: 'Elastic detection-rules', provider: 'Elastic', url: 'https://github.com/elastic/detection-rules', kind: 'source',
+               role: 'SIEM 탐지 룰 (EQL · ES|QL · KQL)', cadence: '매일',
+               terms: [{ label: 'Elastic License 2.0', url: URL_LICENSE.elastic }] },
     yara: { provides: ['detection'], name: 'YARA Forge', provider: '', url: 'https://github.com/YARAHQ/yara-forge', kind: 'source',
             role: '파일 탐지 룰', cadence: '매일',
             terms: [{ label: '룰마다 다름', url: '' }] },
@@ -126,7 +139,8 @@
   const SOURCE_GROUPS = [
     { label: '취약점 정보', ids: ['cve-record', 'cwe', 'attack', 'osv', 'ai-discovery'] },
     { label: '악용 · 위험 신호', ids: ['cisa-kev', 'vulncheck-kev', 'cisa-adp', 'first-epss', 'exploit-db', 'metasploit', 'poc-in-github'] },
-    { label: '공개 탐지 룰', ids: ['sigma', 'et-open', 'snort-community', 'vulncheck-community', 'crowdsec', 'splunk', 'yara', 'nuclei'] },
+    { label: '공개 탐지 룰', ids: ['sigma', 'et-open', 'snort-community', 'vulncheck-community', 'crowdsec', 'splunk',
+                                 'sentinel', 'secops', 'elastic', 'yara', 'nuclei'] },
     { label: '제품 수명주기', ids: ['endoflife'] },
   ];
   const PROVIDES_LABEL = { exploitation: '악용 근거', exploit: '공개 익스플로잇', automation: '자동화', ransomware: '랜섬웨어',

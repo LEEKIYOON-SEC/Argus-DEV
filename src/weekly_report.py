@@ -55,7 +55,7 @@ def build_weekly_body(week_cves: List[Dict], week_label: str,
     kev = [c for c in week_cves if c.get("is_kev")]
     weaponized = [c for c in week_cves if c.get("has_metasploit_module") or c.get("has_public_exploit")]
     poc = [c for c in week_cves if c.get("has_poc")]
-    # 공개 탐지 룰 — Sigma · Snort · Suricata · Splunk · YARA. nuclei 점검 템플릿만 있는 CVE 는 세지 않는다(화면의
+    # 공개 탐지 룰 — Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · SIEM 분석 룰. nuclei 점검 템플릿만 있는 CVE 는 세지 않는다(화면의
     # has:detection 과 같은 기준). 룰이 있다고만 적히고 엔진이 없는 행도 단정하지 않아 세지 않는다.
     ruled = [c for c in week_cves
              if any(e not in rule_refresh.CHECK_KEYS for e in (c.get("rule_engines") or []))]

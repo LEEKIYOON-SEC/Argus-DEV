@@ -231,6 +231,19 @@ class RuleUpdateTests(unittest.TestCase):
         self.assertIn("title: &lt;x&gt;", body)
         self.assertEqual(buttons(payload), [("상세 리포트", "https://example.github.io/Argus/cve.html?cve=CVE-2017-6334")])
 
+    def test_link_only_new_rule_shows_its_link(self):
+        # 14차 — Elastic 은 본문을 싣지 않아(Elastic License 2.0) 새 룰의 원문 링크를 싣는다.
+        change = {"kind": "added", "label": "Elastic x_cve_2026_3888", "text": "Elastic x_cve_2026_3888",
+                  "rule": {"engine": "elastic", "source": "Elastic", "link_only": True,
+                           "url": "https://github.com/elastic/detection-rules/blob/main/rules/linux/x_cve_2026_3888.toml"}}
+        sent = Sent()
+        with mock.patch.object(nt.requests, "post", sent):
+            self.assertTrue(nt.SlackNotifier().send_rule_update("CVE-2026-3888", "snapd LPE", [change]))
+        body = texts(sent.payloads[0])
+        self.assertIn("*새 룰* · Elastic x_cve_2026_3888", body)
+        self.assertIn("*🟢 Elastic x_cve_2026_3888* (Elastic)\n<https://github.com/elastic/detection-rules/blob/main/rules/linux/"
+                      "x_cve_2026_3888.toml|원문 보기>", body)
+
     def test_digest_for_many_cves(self):
         sent = Sent()
         items = [{"id": f"CVE-2026-{1000 + i}", "title": f"제목 {i}", "changes": self.CHANGES if i % 2 else self.CHANGES[:1],

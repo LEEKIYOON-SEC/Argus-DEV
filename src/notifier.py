@@ -490,7 +490,8 @@ class SlackNotifier:
             shown = 0
             for c in changes:
                 rule = c.get("rule")
-                if not isinstance(rule, dict) or not str(rule.get("code") or "").strip():
+                # 본문이 있는 룰은 본문을, 링크만 싣는 룰(Elastic 새 룰 — 14차)은 원문 링크를 싣는다.
+                if not isinstance(rule, dict) or not (str(rule.get("code") or "").strip() or rule.get("link_only")):
                     continue
                 blocks.append({"type": "section", "text": {
                     "type": "mrkdwn", "text": clip(_rule_block(c.get("label") or "", rule), _SECTION_MAX)}})

@@ -72,13 +72,6 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python src/build_rule_index.py
 
-      # 시험 출처(Sentinel · Google SecOps · Elastic) — 색인에 넣지 않고 건수만 잰다(docs/data/rule-trials.json). 주간 · 손으로 돌릴 때만.
-      - name: Measure trial rule sources
-        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '40 3 * * 0') || inputs.task == 'rule-index' }}
-        continue-on-error: true
-        timeout-minutes: 30
-        run: python src/rule_trials.py
-
       - name: Backfill currently exploited (KEV)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'backfill-exploited' }}
         env:
@@ -231,7 +224,7 @@ jobs:
         if: ${{ github.event_name == 'schedule' || inputs.task == 'package-index' || inputs.task == 'rule-index' || inputs.task == 'analysis-trial' }}
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          ARGUS_FRESH_FILES: cve-packages.json,detection-rules.json,rule-trials.json,analysis-trials.json
+          ARGUS_FRESH_FILES: cve-packages.json,detection-rules.json,analysis-trials.json
         run: python src/fetch_published.py
 
       - name: Set up Node

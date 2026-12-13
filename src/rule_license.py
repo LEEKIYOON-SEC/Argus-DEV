@@ -17,6 +17,15 @@
     허락 없는 재게시를 막아 싣지 않는다 — 이 저장소에 올라온 룰만 싣는다.
   - CrowdSec Hub: 저장소 LICENSE — MIT (Copyright (c) 2025 CrowdSecurity). crowdsecurity 이름의 AppSec 룰(가상 패치)과
     시나리오만 싣는다(다른 작성자가 올린 항목은 저작권자가 달라 싣지 않는다).
+
+원문 확인 (2026-12-13, 14차 — 11차에 건수만 재던 시험 출처를 켠다)
+  - Microsoft Sentinel(Azure/Azure-Sentinel): 저장소 LICENSE — MIT (Copyright (c) Microsoft Corporation. All rights reserved.).
+    룰을 읽는 폴더(Detections · Hunting Queries · Solutions/*/Analytic Rules · Hunting Queries)에는 따로 LICENSE 가 없다
+    (다른 LICENSE 는 DataConnectors · Tools · Exchange Security 의 'General Content' 처럼 룰이 아닌 폴더에만 있다).
+  - Google SecOps(chronicle/detection-rules): 저장소 LICENSE — Apache-2.0, NOTICE 파일 없음. 룰 파일마다 머리에
+    'Copyright 2025 Google LLC' 와 Apache 고지가 있어 본문에 함께 실린다.
+  - Elastic(elastic/detection-rules): LICENSE.txt — Elastic License 2.0(호스팅 서비스 제공 제한 · 고지를 지우지 말 것),
+    NOTICE.txt 는 'Copyright 2021 Elasticsearch B.V.'. source-available 이라 본문을 싣지 않고 링크만 둔다(11차 결정).
 """
 import re
 from typing import Dict, List, Optional
@@ -32,7 +41,13 @@ SOURCES = {
     "vulncheck-community": {"license": "Apache-2.0",
                             "license_url": "https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE"},
     "crowdsec": {"license": "MIT", "license_url": "https://github.com/crowdsecurity/hub/blob/master/LICENSE"},
+    "sentinel": {"license": "MIT", "license_url": "https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE"},
+    "secops": {"license": "Apache-2.0", "license_url": "https://github.com/chronicle/detection-rules/blob/main/LICENSE"},
+    "elastic": {"license": "Elastic License 2.0",
+                "license_url": "https://github.com/elastic/detection-rules/blob/main/LICENSE.txt"},
 }
+# 라이선스 때문에 본문 없이 링크만 두는 출처 — 엔진 때문에 링크만 두는 nuclei(LINK_ONLY_ENGINES)와 따로 센다.
+LINK_ONLY_SOURCES = ("elastic",)
 
 # 출처 이름으로 정해지는 곳 — 엔진보다 먼저 본다. 'VulnCheck Community' 는 이름에 community 가 있어도 Snort Community(GPLv2)가
 # 아니고, YARA 룰이어도 YARA Forge 처럼 원 저장소를 따로 확인하지 않는다(저장소 하나 · 라이선스 하나).
@@ -53,18 +68,22 @@ YARA_REPOS = {
 NETWORK_ENGINES = ("snort2", "snort3", "suricata5", "suricata7")
 # CrowdSec — AppSec 룰은 웹 요청을 막는 가상 패치(WAF), 시나리오는 로그에서 공격 행위를 찾아 IP 를 막는다.
 CROWDSEC_ENGINES = ("crowdsec_appsec", "crowdsec_scenario")
+# SIEM 분석 룰(14차) — Microsoft Sentinel(KQL) · Google SecOps(YARA-L) · Elastic(EQL · ES|QL · KQL). 출처 하나가 엔진 하나다.
+SIEM_ENGINES = ("sentinel", "secops", "elastic")
 # 스냅샷에 엔진 이름을 키로 싣는 룰(네트워크 룰은 network 목록). 탐지 룰은 엔진마다 목록이다(12차 — 그 전에는 하나씩이라 옛
 # 스냅샷 · export 행에는 dict 가 남아 있다, as_list 로 읽는다). nuclei 점검 템플릿은 지금도 하나다.
-SINGLE_DETECTION_ENGINES = ("sigma", "yara", "splunk") + CROWDSEC_ENGINES
-SINGLE_ENGINES = ("sigma", "nuclei", "splunk", "yara") + CROWDSEC_ENGINES
+SINGLE_DETECTION_ENGINES = ("sigma", "yara", "splunk") + CROWDSEC_ENGINES + SIEM_ENGINES
+SINGLE_ENGINES = ("sigma", "nuclei", "splunk", "yara") + CROWDSEC_ENGINES + SIEM_ENGINES
 LINK_ONLY_ENGINES = ("nuclei",)
 # 알림 · 분석 근거에 적는 출처 이름(source_of 값 → 이름).
 SOURCE_NAMES = {"et-open": "ET Open", "snort-community": "Snort Community", "vulncheck-community": "VulnCheck",
                 "crowdsec": "CrowdSec", "sigma": "SigmaHQ", "splunk": "Splunk ESCU", "yara": "YARA Forge",
-                "nuclei": "nuclei-templates"}
+                "nuclei": "nuclei-templates", "sentinel": "Microsoft Sentinel", "secops": "Google SecOps",
+                "elastic": "Elastic"}
 # 알림 · 분석 근거에 적는 엔진 이름(화면은 docs/js/context.js ENGINES).
 ENGINE_TITLES = {"sigma": "Sigma", "yara": "YARA", "splunk": "Splunk ESCU", "nuclei": "nuclei",
-                 "crowdsec_appsec": "CrowdSec AppSec", "crowdsec_scenario": "CrowdSec 시나리오"}
+                 "crowdsec_appsec": "CrowdSec AppSec", "crowdsec_scenario": "CrowdSec 시나리오",
+                 "sentinel": "Microsoft Sentinel", "secops": "Google SecOps", "elastic": "Elastic"}
 # 색인을 엔진이 아니라 출처로 세는 곳 — 출처 하나가 여러 엔진의 룰을 싣는다(이월 · 엔진별 상한 · 새 출처 알림).
 SOURCE_UNITS = {"VulnCheck Community": "vulncheck"}
 
@@ -115,7 +134,8 @@ def et_open_sid_ok(sid: Optional[int]) -> bool:
 
 def terms(rule: Dict) -> Dict:
     """룰 하나에 적을 라이선스 — {license, license_url, holder, link_only}. link_only 면 본문을 싣지 않는다.
-    holder 는 YARA 원 저장소의 저작권 문구다(ET Open · Snort Community · VulnCheck · CrowdSec 의 저작권 줄은 화면이 출처로 안다)."""
+    holder 는 YARA 원 저장소의 저작권 문구다(ET Open · Snort Community · VulnCheck · CrowdSec · Sentinel 의 저작권 줄은 화면이
+    출처로 안다 — docs/js/context.js RULE_LICENSE). Elastic 은 라이선스 때문에(LINK_ONLY_SOURCES) 링크만 둔다."""
     engine = rule.get("engine") or ""
     source = source_of(rule)
     if source == "yara":
@@ -129,7 +149,7 @@ def terms(rule: Dict) -> Dict:
         return {"license": str(rule.get("license") or ""), "license_url": str(rule.get("license_url") or ""),
                 "holder": "", "link_only": engine in LINK_ONLY_ENGINES}
     return {"license": base["license"], "license_url": base["license_url"], "holder": "",
-            "link_only": engine in LINK_ONLY_ENGINES}
+            "link_only": engine in LINK_ONLY_ENGINES or source in LINK_ONLY_SOURCES}
 
 
 def apply(rule: Dict) -> Dict:

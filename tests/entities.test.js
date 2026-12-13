@@ -169,6 +169,14 @@ test('뷰 모델 — 출처 표는 외부 출처만 묶음별로 한 번씩, 주
   assert.deepEqual(rowOf('vulncheck-community').terms.map(t => [t.label, t.url]),
                    [['Apache-2.0', 'https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE']]);
   assert.deepEqual(rowOf('crowdsec').terms.map(t => [t.label, t.url]), [['MIT', 'https://github.com/crowdsecurity/hub/blob/master/LICENSE']]);
+  // SIEM 분석 룰(14차) — 저장소 LICENSE 원문(2026-12-13 확인)과 같은 이름 · 링크. src/rule_license.py SOURCES 와 같다.
+  assert.deepEqual(['sentinel', 'secops', 'elastic'].map(id => rowOf(id).terms.map(t => [t.label, t.url])[0]),
+                   [['MIT', 'https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE'],
+                    ['Apache-2.0', 'https://github.com/chronicle/detection-rules/blob/main/LICENSE'],
+                    ['Elastic License 2.0', 'https://github.com/elastic/detection-rules/blob/main/LICENSE.txt']]);
+  assert.deepEqual(groups.find(g => g.label === '공개 탐지 룰').rows.map(r => r.id),
+                   ['sigma', 'et-open', 'snort-community', 'vulncheck-community', 'crowdsec', 'splunk', 'sentinel', 'secops', 'elastic',
+                    'yara', 'nuclei']);
   // 이용 조건 설명 — 이름과 링크만으로 알 수 없는 조건만 명사로 짧게 (표준 라이선스는 이름 · 링크로 충분)
   const notes = VM.sources(EN, null, {}).flatMap(g => g.rows).flatMap(r => r.terms.filter(t => t.note).map(t => [r.id, t.note]));
   assert.deepEqual(notes, [['cve-record', '저작권 표기 · 약관 문구 필요'], ['cve-record', 'NVD 고지 문구 필요'],
@@ -184,7 +192,7 @@ test('뷰 모델 — 출처 표는 외부 출처만 묶음별로 한 번씩, 주
     'cisa-kev': '매시', 'vulncheck-kev': '6시간마다', 'cisa-adp': '5분마다 (CVE 레코드와 함께)', 'first-epss': '6시간마다',
     'exploit-db': '매일', metasploit: '매일', 'poc-in-github': '매시',
     sigma: '매일', 'et-open': '매일', 'snort-community': '매일', 'vulncheck-community': '매일', crowdsec: '매일',
-    splunk: '매일', yara: '매일', nuclei: '매일',
+    splunk: '매일', sentinel: '매일', secops: '매일', elastic: '매일', yara: '매일', nuclei: '매일',
     endoflife: '매일',
   });
 });

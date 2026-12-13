@@ -44,10 +44,14 @@
     suricata7: { label: 'Suricata 7', kind: 'detect', source: 'ET Open · VulnCheck' },
     crowdsec_appsec: { label: 'CrowdSec AppSec', kind: 'detect', source: 'CrowdSec Hub' },
     crowdsec_scenario: { label: 'CrowdSec 시나리오', kind: 'detect', source: 'CrowdSec Hub' },
+    // SIEM 분석 룰(14차) — Microsoft Sentinel(KQL) · Google SecOps(YARA-L) · Elastic(EQL · ES|QL · KQL, 라이선스 때문에 링크만).
+    sentinel: { label: 'Microsoft Sentinel', kind: 'detect', source: 'Azure-Sentinel' },
+    secops: { label: 'Google SecOps', kind: 'detect', source: 'chronicle/detection-rules' },
+    elastic: { label: 'Elastic', kind: 'detect', source: 'elastic/detection-rules' },
     nuclei: { label: 'nuclei', kind: 'check', source: 'nuclei-templates' },
   };
   const ENGINE_ORDER = ['sigma', 'suricata7', 'suricata5', 'snort3', 'snort2', 'crowdsec_appsec', 'crowdsec_scenario',
-                        'splunk', 'yara', 'nuclei'];
+                        'splunk', 'sentinel', 'secops', 'elastic', 'yara', 'nuclei'];
   const NETWORK = new Set(['snort2', 'snort3', 'suricata5', 'suricata7']);
   const engineInfo = e => ENGINES[e] || { label: e, kind: 'detect', source: e };
   const isCheck = e => engineInfo(e).kind === 'check';
@@ -60,6 +64,9 @@
     { key: 'yara', label: 'YARA', engines: ['yara'] },
     { key: 'splunk', label: 'Splunk', engines: ['splunk'] },
     { key: 'crowdsec', label: 'CrowdSec', engines: ['crowdsec_appsec', 'crowdsec_scenario'] },
+    { key: 'sentinel', label: 'Sentinel', engines: ['sentinel'] },
+    { key: 'secops', label: 'SecOps', engines: ['secops'] },
+    { key: 'elastic', label: 'Elastic', engines: ['elastic'] },
   ];
 
   /* ---------- 신호 정의 (코드 · 질문 · 정의 · 검색어) ---------- */
@@ -86,7 +93,7 @@
       def: 'OSV에 이 CVE의 수정 버전이 하나 이상 있는 경우. OSV 기록은 있는데 수정 버전이 없으면 없음, OSV 기록이 없으면 미확인입니다' },
     { code: 'PUBLIC_DETECTION', group: 'detection', short: '탐지 룰', key: 'detection',
       question: '공개된 탐지 룰이 있는가',
-      def: 'Sigma · Snort · Suricata · Splunk · YARA · CrowdSec 룰 중 하나 이상. Argus가 색인하는 공개 저장소 기준입니다. nuclei 점검 템플릿은 대상에 요청을 보내 취약한지 확인하는 템플릿이라 넣지 않습니다' },
+      def: 'Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · Microsoft Sentinel · Google SecOps · Elastic 룰 중 하나 이상. Argus가 색인하는 공개 저장소 기준입니다. nuclei 점검 템플릿은 대상에 요청을 보내 취약한지 확인하는 템플릿이라 넣지 않습니다' },
     { code: 'HIGH_EPSS', group: 'scores', short: 'EPSS 상위 5%', key: 'high-epss',
       question: '악용 확률 예측이 높은가',
       def: 'EPSS 백분위 95 이상(백분위가 없으면 확률 9.3% 이상, 알림 판정과 같은 기준). 예측값이며 악용이 확인됐다는 뜻은 아닙니다' },
@@ -324,7 +331,8 @@
                 Metasploit: 'metasploit', 'PoC-in-GitHub': 'poc-in-github', OSV: 'osv', '공개 룰 색인': 'rule-index' };
   const ENGINE_SID = { sigma: 'sigma', splunk: 'splunk', yara: 'yara', snort2: 'et-open', snort3: 'et-open',
                        suricata5: 'et-open', suricata7: 'et-open', nuclei: 'nuclei',
-                       crowdsec_appsec: 'crowdsec', crowdsec_scenario: 'crowdsec' };
+                       crowdsec_appsec: 'crowdsec', crowdsec_scenario: 'crowdsec',
+                       sentinel: 'sentinel', secops: 'secops', elastic: 'elastic' };
   // 출처 이름으로 정해지는 곳 — 엔진보다 먼저 본다(src/rule_license.py NAMED_SOURCES). 'VulnCheck Community' 는 이름에
   // community 가 있어도 Snort Community 가 아니고, YARA 룰이어도 YARA Forge 처럼 원 저장소 라이선스를 따로 보지 않는다.
   const NAMED_SOURCES = { 'VulnCheck Community': 'vulncheck-community' };
@@ -332,7 +340,8 @@
   /* ---------- 탐지 룰 라이선스 ----------
    * export(src/rule_license.py)가 룰마다 license · link_only 를, YARA 는 license_url · holder(저작권 문구)까지 적는다. 화면은 그 값을 쓰되,
    * 출처가 정해진 룰은 아래 표로 표기한다 — 옛 색인이 남긴 표기(ET Open 'MIT', YARA '룰별 상이')를 바로잡기 위해서다.
-   * body: 룰 본문을 실어도 되는가. nuclei 는 점검 템플릿이라 늘 링크만, YARA 는 원 저장소에 LICENSE 가 있을 때만. */
+   * body: 룰 본문을 실어도 되는가. nuclei 는 점검 템플릿이라 늘 링크만, YARA 는 원 저장소에 LICENSE 가 있을 때만,
+   * Elastic 은 Elastic License 2.0 이라 늘 링크만(src/rule_license.py LINK_ONLY_SOURCES). */
   const RULE_LICENSE = {
     sigma: { license: 'DRL 1.1', url: 'https://github.com/SigmaHQ/Detection-Rule-License' },
     splunk: { license: 'Apache-2.0', url: 'https://github.com/splunk/security_content/blob/develop/LICENSE' },
@@ -343,7 +352,11 @@
     'vulncheck-community': { license: 'Apache-2.0', url: 'https://github.com/vulncheck-oss/initial-access-community/blob/main/LICENSE',
                              holder: '© 2026 VulnCheck Inc.' },
     crowdsec: { license: 'MIT', url: 'https://github.com/crowdsecurity/hub/blob/master/LICENSE', holder: '© 2025 CrowdSecurity' },
+    sentinel: { license: 'MIT', url: 'https://github.com/Azure/Azure-Sentinel/blob/master/LICENSE', holder: '© Microsoft Corporation' },
+    secops: { license: 'Apache-2.0', url: 'https://github.com/chronicle/detection-rules/blob/main/LICENSE' },
+    elastic: { license: 'Elastic License 2.0', url: 'https://github.com/elastic/detection-rules/blob/main/LICENSE.txt' },
   };
+  const LINK_ONLY_SOURCES = new Set(['elastic']);
   const LEGACY_LICENSE = new Set(['룰별 상이']);
   const httpUrl = u => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
 
@@ -367,11 +380,11 @@
     }
     const base = RULE_LICENSE[sid] || {};
     return { sid, license: base.license || stored, licenseUrl: base.url || httpUrl(r.license_url), holder: base.holder || '',
-             body: !r.link_only && r.engine !== 'nuclei', ruleUrl: httpUrl(r.url) };
+             body: !r.link_only && r.engine !== 'nuclei' && !LINK_ONLY_SOURCES.has(sid), ruleUrl: httpUrl(r.url) };
   }
 
   /* ---------- 탐지 룰 원문 링크 ----------
-   * Sigma · Splunk · YARA · nuclei · CrowdSec 는 원 저장소에 룰마다 파일이 있어 색인이 준 url 을 쓴다. VulnCheck 는 CVE 폴더의
+   * Sigma · Splunk · YARA · nuclei · CrowdSec · Sentinel · SecOps · Elastic 은 원 저장소에 룰마다 파일이 있어 색인이 준 url 을 쓴다. VulnCheck 는 CVE 폴더의
    *   룰 파일 링크에 그 룰의 줄 범위(#L1-L12)를 붙여 준다.
    * ET Open · Snort Community 는 룰을 묶음 파일로만 배포해 룰마다 된 주소가 없다 — 색인은 url 을 비워 두고, 화면이 룰 본문으로 만든다.
    *   Snort Community: snort.org 룰 문서 /rule-docs/<gid>-<sid>. 2026-09-30 실측으로 데이터의 SID 22개 중 20개에 문서가 있고,
@@ -580,7 +593,7 @@
         ? row('공개 룰 색인', 'unknown', '어떤 룰인지 기록 없음', { kind: 'detect', basis: 'CVE ID',
             detail: '공개 룰이 있다고만 기록돼 있고 엔진과 룰 내용이 남아 있지 않습니다. nuclei 점검 템플릿일 수도 있어 탐지 룰로 세지 않습니다' })
         : row('공개 룰 색인', 'miss', '색인된 공개 룰 없음',
-              { kind: 'detect', basis: 'CVE ID', detail: 'Sigma · ET/Snort · Suricata · Splunk · YARA · VulnCheck · CrowdSec · nuclei에서 찾음' }));
+              { kind: 'detect', basis: 'CVE ID', detail: 'Sigma · ET/Snort · Suricata · Splunk · YARA · VulnCheck · CrowdSec · Sentinel · SecOps · Elastic · nuclei에서 찾음' }));
     }
     return rows;
   }
@@ -956,9 +969,10 @@
 
   // 룰 칸에 엔진 이름을 키로 싣는 탐지 룰(src/rule_license.py SINGLE_DETECTION_ENGINES) — 칸마다 목록(12차, 옛 행은 dict 하나 —
   // asList 로 읽는다). 네트워크 룰은 network 목록.
-  const SINGLE_RULE_KEYS = ['sigma', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario'];
+  const SINGLE_RULE_KEYS = ['sigma', 'splunk', 'yara', 'crowdsec_appsec', 'crowdsec_scenario', 'sentinel', 'secops', 'elastic'];
 
-  // 룰이 온 곳(sigma · splunk · yara · et-open · snort-community · vulncheck-community · crowdsec) — 출처 화면 건수용.
+  // 룰이 온 곳(sigma · splunk · yara · et-open · snort-community · vulncheck-community · crowdsec · sentinel · secops · elastic)
+  // — 출처 화면 건수용.
   function ruleSourcesOf(cve) {
     const r = (cve && cve.rules) || {};
     const seen = new Set();

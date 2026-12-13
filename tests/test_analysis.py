@@ -840,6 +840,15 @@ class SecondStageFieldsTests(unittest.TestCase):
             self.assertTrue(ac.is_rule_item(item), item)
         for item in ("WAF 또는 IPS 에서 공격 경로를 막는다", "관리 인터페이스 접근 제한", "Splunkd 서비스를 재시작한다"):
             self.assertFalse(ac.is_rule_item(item), item)
+        # 14차 SIEM 분석 룰 — 룰 요약의 'Microsoft Sentinel (KQL) …' · 'Google SecOps (YARA-L) …' · 'Elastic (link only) …' 을 옮겨
+        # 적은 항목은 탐지 방법이다. Elastic 은 제품 업데이트(우회책)와 갈라 룰을 뜻하는 말이 뒤따를 때만.
+        for item in ("Microsoft Sentinel 분석 룰 'Azure WAF matching for Log4j' 를 배포한다", "Google SecOps 룰을 등록한다",
+                     "KQL 헌팅 쿼리로 공격 흔적을 찾는다", "Elastic Security 룰 'Potential Git Exploitation' 을 켠다",
+                     "Elastic 탐지 룰을 활성화한다", "YARA-L 룰을 SecOps 에 등록한다"):
+            self.assertTrue(ac.is_rule_item(item), item)
+        for item in ("Elastic Stack 을 8.15 이상으로 업데이트한다", "Elasticsearch 를 최신 판으로 올린다",
+                     "SentinelOne 에이전트를 최신 판으로 올린다"):
+            self.assertFalse(ac.is_rule_item(item), item)
 
     def test_rule_item_is_filled_only_for_real_rules(self):
         nuclei_only = "[Public detection rules found]\n- nuclei template: CVE-2026-0001.yaml\n"
