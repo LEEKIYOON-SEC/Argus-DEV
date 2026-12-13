@@ -74,6 +74,10 @@ class ArgusConfig:
         # 하루 한도(두 모델 합 1,000회 중). 평소 새 고위험 알림은 하루 10~60건이다(MEASUREMENTS 2026-12-08).
         "analysis_refresh_per_run": 20,
         "analysis_refresh_reserve": 300,
+        # 예전 판 분석(판이 analysis_check.ANALYSIS_RULE 보다 낮은 것)도 다시 만드는가 — 끄면 근거가 바뀐 분석만 다시 만든다.
+        # 13차(판 9) 반영 때는 꺼 둔다: 다시 만들기가 1차 분석 모델 한도를 먼저 써서 생각 설정 시험(analysis_trial)이 돌지 못한다.
+        # 시험 결과로 생각 설정을 정한 다음 반영에서 켜, 예전 판을 한 번만 다시 만든다(결정 기록 2026-12-13).
+        "analysis_refresh_old": False,
         "max_rule_recheck": 400,
         "max_rule_refresh": 400,
 

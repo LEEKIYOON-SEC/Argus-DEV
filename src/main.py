@@ -840,7 +840,8 @@ _REFRESH_COUNT_CAP = 1000
 
 
 def refresh_reports(db: Store, deadline_ts: float) -> int:
-    """AI 분석 다시 만들기(10차) — 근거가 바뀐 분석 → 예전 판 분석, 그 안에서 KEV → T0 → T1.
+    """AI 분석 다시 만들기(10차) — 근거가 바뀐 분석 → 예전 판 분석, 그 안에서 KEV → T0 → T1. 예전 판은 analysis_refresh_old 가
+    켜져 있을 때만 — 끄면 근거가 바뀐 분석(analysis_rule 0)만 본다(13차 반영 때는 꺼 둔다, 생각 설정 시험 뒤 켠다).
 
     분석 없는 행(backfill_reports) 다음에 돈다. 새 알림이 쓸 하루 한도(analysis_refresh_reserve)를 남긴 만큼만,
     회차당 analysis_refresh_per_run 건까지만 — 번역 시간을 뺏지 않는다. 다시 만들지 못한 분석은 실패 횟수를 적고
@@ -856,19 +857,24 @@ def refresh_reports(db: Store, deadline_ts: float) -> int:
                     f"({perf['analysis_refresh_reserve']}회)만 남아 이번 회차는 쉰다")
         return 0
     cap = _REFRESH_COUNT_CAP
+    # 판이 이 값보다 낮은 분석을 고른다 — 예전 판을 끄면 1(근거가 바뀐 분석 0 만)
+    old_on = bool(perf.get("analysis_refresh_old", True))
+    upto = analysis_check.ANALYSIS_RULE if old_on else 1
+    paused = "" if old_on else " · 예전 판 다시 만들기는 꺼 둠(analysis_refresh_old)"
     try:
-        rows = db.get_analysis_refresh_candidates(limit=room, rule=analysis_check.ANALYSIS_RULE)
-        left = db.count_analysis_refresh(analysis_check.ANALYSIS_RULE, cap=cap) if rows else {}
+        rows = db.get_analysis_refresh_candidates(limit=room, rule=upto)
+        left = db.count_analysis_refresh(upto, cap=cap) if rows else {}
     except Exception as e:
         logger.warning(f"분석 다시 만들기 대상을 읽지 못했다 — 이번 회차는 쉰다: {e}")
         return 0
     if not rows:
-        logger.info("📝 분석 다시 만들기: 대상 없음")
+        logger.info(f"📝 분석 다시 만들기: 대상 없음{paused}")
         return 0
 
     stale, old = left.get('stale', 0), left.get('old', 0)
     more = "건 이상" if stale + old >= cap else "건"
-    logger.info(f"📝 분석 다시 만들기 대상 {len(rows)}건 (사이트에 보이는 행 — 근거 바뀜 {stale:,}건 · 예전 판 {old:,}{more} 남음)")
+    rest = f"근거 바뀜 {stale:,}건 · 예전 판 {old:,}{more} 남음" if old_on else f"근거 바뀜 {stale:,}{more} 남음{paused}"
+    logger.info(f"📝 분석 다시 만들기 대상 {len(rows)}건 (사이트에 보이는 행 — {rest})")
     made = failed_in_row = 0
     for row in rows:
         if time.time() > deadline_ts:

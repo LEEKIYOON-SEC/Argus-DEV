@@ -1412,6 +1412,9 @@ class RefreshLaneTests(unittest.TestCase):
         self.headroom = mock.patch.object(main.rate_limit_manager, "daily_headroom", return_value=500)
         self.headroom.start()
         self.addCleanup(self.headroom.stop)
+        old_on = mock.patch.dict(main.config.PERFORMANCE, {"analysis_refresh_old": True})  # 아래 검사는 예전 판까지 다시 만든다
+        old_on.start()
+        self.addCleanup(old_on.stop)
 
     def run_lane(self, answer):
         def fake(state, reason):
@@ -1489,6 +1492,27 @@ class RefreshLaneTests(unittest.TestCase):
         with mock.patch.object(self.db, "get_analysis_refresh_candidates", side_effect=StoreError("no such column")):
             self.assertEqual(self.run_lane(lambda st: ({"scenario": "n"}, None)), 0)
         self.assertEqual(self.calls, [])
+
+    def test_old_rule_regeneration_can_be_switched_off(self):
+        """13차 반영 — 예전 판 다시 만들기를 끄면 근거가 바뀐 분석만 다시 만든다(생각 설정 시험이 1차 모델 한도를 쓸 수 있게)."""
+        _put(self.db, "CVE-4", "T1", analysis={"scenario": "old", "rule": 2, "stale": True})
+        _put(self.db, "CVE-5", "T0", analysis={"scenario": "new", "rule": ac.ANALYSIS_RULE, "basis": [], "stale": True})
+        with mock.patch.dict(main.config.PERFORMANCE, {"analysis_refresh_old": False}), \
+                self.assertLogs("Argus", level="INFO") as logs:
+            made = self.run_lane(lambda st: self.ok(st, f"new {st['id']}"))
+        self.assertEqual((made, sorted(self.calls)), (2, ["CVE-4", "CVE-5"]), "근거가 바뀐 분석은 판과 상관없이 다시 만든다")
+        self.assertEqual([self.analysis(c)["scenario"] for c in ("CVE-1", "CVE-2", "CVE-3")], ["old", "old", "old"], "예전 판은 그대로")
+        self.assertIn("근거 바뀜 2건 남음 · 예전 판 다시 만들기는 꺼 둠(analysis_refresh_old)", "\n".join(logs.output))
+        with mock.patch.dict(main.config.PERFORMANCE, {"analysis_refresh_old": False}), \
+                self.assertLogs("Argus", level="INFO") as logs:
+            self.assertEqual(self.run_lane(self.ok), 0)
+        self.assertIn("대상 없음 · 예전 판 다시 만들기는 꺼 둠", "\n".join(logs.output), "남은 것은 예전 판뿐 — 이번 회차는 쉰다")
+
+
+class RefreshSettingTests(unittest.TestCase):
+    def test_deployed_setting_keeps_old_rule_regeneration_off(self):
+        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 생각 설정을 정한 뒤 다음 반영에서 켠다(결정 기록 2026-12-13)."""
+        self.assertIs(main.config.PERFORMANCE["analysis_refresh_old"], False)
 
 
 class AnalysisTrialTests(unittest.TestCase):
