@@ -97,7 +97,7 @@ def real_runs(previous: Optional[Dict]) -> List[Dict]:
             if isinstance(r, dict) and r.get("model") and r.get("status") in _REAL]
 
 
-def latest_by_model(runs: List[Dict]) -> Dict[str, Dict]:
+def newest_by_model(runs: List[Dict]) -> Dict[str, Dict]:
     """모델마다 가장 늦게 만든 시험 하나."""
     kept: Dict[str, Dict] = {}
     for r in runs:
@@ -200,7 +200,7 @@ def run(db, dry_run: bool = False, per_group: int = PER_GROUP, budget_s: int = B
     result = _trial(db, dry_run, per_group, budget_s, clock, model, earlier)
     # 이번이 실제 시험이면 같은 모델의 지난 시험은 이번 것으로 바뀐다 — dry-run · 건너뜀이면 지난 실제 시험을 그대로 남긴다
     replaced = result["status"] in _REAL
-    result["other_runs"] = latest_by_model([r for r in earlier if not (replaced and r["model"] == model)])
+    result["other_runs"] = newest_by_model([r for r in earlier if not (replaced and r["model"] == model)])
     return result
 
 
