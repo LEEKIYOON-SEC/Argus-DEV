@@ -19,7 +19,7 @@ function readJson(file, fallback) {
 }
 
 function facts(data, aliases, input) {
-  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(input.today || '')) ? input.today : LC.localToday(new Date());
+  const today = /^\d{4}-\d{2}-\d{2}$/.exec(String(input.today || '')) ? input.today : LC.localToday(new Date());
   const products = data.products || {};
   const matcher = LC.createMatcher(data, aliases);
   const result = matcher.forCve(input.affected || [], input.packages || {});
