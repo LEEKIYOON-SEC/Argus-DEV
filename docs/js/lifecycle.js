@@ -21,7 +21,7 @@
     cycle_not_found: '제품명이 가리키는 릴리스가 제조사 일정에 없음',
   };
   const VIA = {
-    override: '수동 지정', cpe: 'CPE', purl: 'PURL', vendor_product: '벤더+제품명', pattern: '제품명 규칙',
+    override: '수동 지정', cpe: 'CPE', purl: 'PURL', vendor_product: '제조사 · 제품 이름', pattern: '제품명 규칙',
   };
   const LANG_PURL = {
     pypi: 'pypi', npm: 'npm', maven: 'maven', go: 'golang', nuget: 'nuget', rubygems: 'gem',

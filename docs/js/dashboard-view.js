@@ -78,9 +78,7 @@ function renderDashMeta(src) {
   if (asof) asof.textContent = when ? `${when} 기준 · 추적 중 CVE ${fmt(total)}건` : '';
   const el = byId('dash-meta');
   if (!el) return;
-  const how = !src ? '집계를 준비하는 중'
-    : src.live ? `브라우저에서 계산 (${contextValid ? 'CI가 만든 제품 연결 사용' : 'CI 결과가 없거나 달라 제품을 직접 연결'})`
-    : 'CI 사전 계산 값 (전체 데이터를 받으면 다시 계산)';
+  const how = !src ? '집계를 준비하는 중' : src.live ? '브라우저에서 계산' : '미리 계산한 값';
   el.innerHTML = `CVE 기준 <b>${escapeHtml(when || '-')}</b> · 수명주기 기준일 <b>${escapeHtml(src ? src.asOf : '-')}</b> · ${escapeHtml(how)}`;
 }
 
@@ -121,8 +119,8 @@ function todayCards() {
   return [
     {
       key: 'kev', title: 'KEV 신규 등재', span: '최근 7일', query: 'kev:7d', order: '등재일 순',
-      wait: !kevReady ? '등재일 정보를 받는 중…'
-        : detailFiles.evidence === null ? 'KEV 등재일 정보(cve-evidence.json)를 받지 못해 셀 수 없습니다.' : '',
+      wait: !kevReady ? '등재일 정보를 불러오는 중…'
+        : detailFiles.evidence === null ? 'KEV 등재일 정보를 불러오지 못해 셀 수 없습니다.' : '',
       fallback: { query: 'has:cisa-kev', text: 'CISA KEV 전체 보기' },
       sort: (a, b) => kevAddedOf(b).localeCompare(kevAddedOf(a)) || byCvssDesc(a, b),
       // KEV 조치 기한은 미국 연방 민간기관의 기한이라 줄마다 적지 않는다(등재일만). 머리 링크는 누구의 기한인지 이름에 적는다.
@@ -140,7 +138,7 @@ function todayCards() {
     },
     {
       key: 'exp', title: '공개 익스플로잇이 나온 새 CVE', span: '최근 7일', query: 'published:7d has:exploit', order: 'CVSS 순',
-      wait: CTX ? '' : '판단 모듈(context.js)을 불러오지 못해 셀 수 없습니다.', sort: byCvssDesc,
+      wait: CTX ? '' : '신호 판단 기준을 불러오지 못해 셀 수 없습니다.', sort: byCvssDesc,
       basis: () => `최근 7일 공개 ${fmt(dashQuery('published:7d').length)}건 중 · Exploit-DB · Metasploit · PoC`,
       right: (c, r) => `<span class="t-opt">${threatChips(r, 'weapon')}</span><span class="t-key">공개 ${escapeHtml(shortDay(c.published) || '-')}</span>`,
       empty: '최근 7일 안에 공개된 CVE 중에는 없습니다.',

@@ -177,11 +177,11 @@ class SlackTests(unittest.TestCase):
         texts = "\n".join(b["text"]["text"] for b in blocks if b.get("type") == "section")
         bodies = [b for b in blocks if b.get("type") == "section" and "🟢" in b["text"]["text"]]
         self.assertEqual(len(bodies), nt.SlackNotifier._FOUND_BODIES)
-        self.assertIn("Splunk ESCU (Splunk 가 제거한 룰)", texts, "엔진마다 첫 룰이 먼저 — 제거한 룰은 그렇게 적는다")
+        self.assertIn("Splunk ESCU (Splunk가 뺀 룰)", texts, "엔진마다 첫 룰이 먼저 — 제거한 룰은 그렇게 적는다")
         self.assertIn("*🟢 SURICATA7*", texts)
         self.assertIn(f"외 {304 - nt.SlackNotifier._FOUND_BODIES}개", texts)
         context = [e["text"] for b in blocks if b.get("type") == "context" for e in b["elements"]]
-        self.assertIn("엔진 3개 · 공식 룰 304개 발견", context[0])
+        self.assertIn("엔진 3개 · 탐지 룰 304개 발견", context[0])
 
 
 class ExportAndLicenseTests(unittest.TestCase):

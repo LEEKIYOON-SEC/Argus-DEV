@@ -53,7 +53,7 @@
         <input type="text" class="search-input" id="search-input" autocomplete="off" spellcheck="false"
                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-pop"
                aria-label="CVE 검색. 입력하면 결과를 미리 보여 주고, Enter를 누르면 목록으로 이동합니다"
-               placeholder="CVE ID · 제품 · 벤더 검색">
+               placeholder="CVE ID · 제품 · 제조사 검색">
         <kbd class="kbd" aria-hidden="true">/</kbd>
         <button type="button" class="syntax-help" id="syntax-help" aria-label="검색 문법 보기" aria-expanded="false" title="검색 문법">?</button>
         <div class="search-pop" id="search-pop" hidden>
@@ -72,20 +72,20 @@
       <div class="syntax-grid">
         <code>cvss:&gt;=9</code><span>CVSS 9.0 이상 (<code>&gt;</code> <code>&lt;</code> <code>&lt;=</code> <code>=</code>도 쓸 수 있습니다)</span>
         <code>epss:&gt;=10</code><span>악용 확률 10% 이상. 상위 5%는 <code>has:high-epss</code></span>
-        <code>sev:critical</code><span>심각도 (critical · high · medium · low · none)</span>
-        <code>vendor:microsoft</code><span>벤더 이름에 포함 · <code>product:exchange</code> 제품 이름에 포함 · <code>cwe:502</code> 취약점 유형</span>
-        <code>has:cisa-kev</code><span>해당 정보가 있는 CVE. <code>kev</code> 악용 근거(CISA KEV · VulnCheck · SSVC active) · <code>cisa-kev</code> · <code>vulncheck-kev</code> · <code>ssvc-active</code> · <code>exploit</code> 공개 익스플로잇(EDB · MSF · PoC) · <code>weaponized</code> 무기화(MSF · EDB) · <code>metasploit</code> · <code>edb</code> · <code>poc</code> · <code>auto</code> · <code>ransom</code> · <code>patch</code> · <code>detection</code> 탐지 룰(Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · Sentinel · SecOps · Elastic) · <code>high-epss</code> · <code>critical</code> · <code>eol</code> · <code>ai</code> · <code>conflict</code></span>
-        <code>has:snort</code><span>엔진별 탐지 룰. <code>snort</code> · <code>suricata</code> · <code>sigma</code> · <code>yara</code> · <code>splunk</code> · <code>crowdsec</code>(AppSec 가상 패치 · 시나리오) · <code>sentinel</code> · <code>secops</code> · <code>elastic</code>(SIEM 분석 룰). nuclei 점검 템플릿은 탐지 룰에 넣지 않고 <code>has:nuclei</code>로 따로 찾습니다. 예: <code>has:nuclei no:detection</code> nuclei만 있고 탐지 룰은 없는 CVE</span>
+        <code>sev:critical</code><span>심각도: <code>critical</code> <code>high</code> <code>medium</code> <code>low</code> <code>none</code></span>
+        <code>vendor:microsoft</code><span>제조사 이름에 포함 · <code>product:exchange</code> 제품 이름에 포함 · <code>cwe:502</code> 취약점 유형</span>
+        <code>has:cisa-kev</code><span>해당 정보가 있는 CVE. 자주 쓰는 값은 <code>kev</code> 악용 근거, <code>exploit</code> 공개 익스플로잇, <code>weaponized</code> 무기화, <code>detection</code> 탐지 룰, <code>patch</code> 수정 버전, <code>eol</code> 지원 종료입니다. 검색창에 <code>has:</code>를 입력하면 값 전체가 나옵니다</span>
+        <code>has:snort</code><span>엔진별 탐지 룰: <code>snort</code> <code>suricata</code> <code>sigma</code> <code>yara</code> <code>splunk</code> <code>crowdsec</code> <code>sentinel</code> <code>secops</code> <code>elastic</code>. nuclei 점검 템플릿은 탐지 룰이 아니어서 <code>has:nuclei</code>로 따로 찾습니다</span>
         <code>no:patch</code><span>출처가 '없음'으로 기록한 CVE. 예: OSV에 영향 패키지는 있지만 수정 버전 기록이 없음</span>
-        <code>unknown:eol</code><span>출처에 정보가 없어 미확인인 CVE. <code>no:</code>와 <code>unknown:</code>은 kev · cisa-kev · exploit · auto · ransom · eol · patch · detection · high-epss · critical에 씁니다</span>
-        <code>corr:kev_eol</code><span>신호 조합. kev_eol · kev_public_exploit · kev_automatable · kev_ransomware · high_epss_kev · critical_public_exploit · critical_eol · patch_exploited · exploit_no_fix · eol_no_fix</span>
-        <code>conflict:exploitation</code><span>출처 간 차이. exploitation(KEV와 SSVC) · exploit(공개 목록과 SSVC) · cvss(버전별 등급) · any</span>
-        <code>lifecycle:eol</code><span>영향 버전의 지원 상태. eol · extended · security · active · unknown</span>
+        <code>unknown:eol</code><span>출처에 정보가 없어 미확인인 CVE. <code>no:</code>와 <code>unknown:</code>에 쓰는 값도 검색창에서 고를 수 있습니다</span>
+        <code>corr:kev_eol</code><span>신호 조합. 예: <code>kev_eol</code> KEV × EOL. 값 전체는 검색창에 <code>corr:</code>를 입력하면 나옵니다</span>
+        <code>conflict:exploitation</code><span>출처 간 차이: <code>exploitation</code> KEV와 SSVC, <code>exploit</code> 공개 목록과 SSVC, <code>cvss</code> 버전별 등급, <code>any</code> 하나라도</span>
+        <code>lifecycle:eol</code><span>영향 버전의 지원 상태: <code>eol</code> <code>extended</code> <code>security</code> <code>active</code> <code>unknown</code></span>
         <code>eol:&lt;90d</code><span>EOL까지 90일 미만 남은 버전 · <code>release:windows/10-22h2</code> 특정 릴리스</span>
         <code>recent:24h</code><span>최근 24시간(또는 <code>7d</code>) 안에 알림을 보냈거나 CVE 레코드가 갱신된 CVE</span>
         <code>published:7d</code><span>최근 7일 안에 공개된 CVE</span>
         <code>kev:7d</code><span>최근 7일 안에 CISA KEV에 등재된 CVE · <code>due:3d</code> KEV의 미 연방기관 기한(미국 연방 민간기관의 조치 기한)이 3일 안에 돌아오는 CVE</span>
-        <code>tier:t0</code><span>알림 등급. t0 관측된 악용 · t1 악용 임박 · t2 관찰 · t3 신호 없음</span>
+        <code>tier:t0</code><span>알림 등급: <code>t0</code> 관측된 악용, <code>t1</code> 악용 임박, <code>t2</code> 관찰, <code>t3</code> 신호 없음</span>
       </div>
       <p class="syntax-eg">예: <code>has:cisa-kev lifecycle:eol</code> CISA KEV에 있으면서 영향 버전이 EOL인 CVE · <code>has:exploit no:patch</code> 공개 익스플로잇이 있는데 수정 버전 기록이 없는 CVE</p>
     </div>
@@ -162,7 +162,7 @@
           <ol class="recent-list" id="dash-recent"></ol>
         </div>
         <div class="panel fold-body" id="fold-hot" hidden>
-          <div class="panel-head"><h2>화제 CVE</h2><span class="panel-note">공개 90일 이내 CVE를 공개 PoC 저장소(PoC-in-GitHub)가 많은 순으로 보여 줍니다. 화제 정도이며 악용 근거는 아닙니다. 별칭은 PoC 저장소 · 탐지 템플릿 이름에서 모았습니다.</span></div>
+          <div class="panel-head"><h2>화제 CVE</h2><span class="panel-note">공개 90일 안의 CVE를 공개 PoC 저장소(PoC-in-GitHub)가 많은 순으로 보여 줍니다. 화제일 뿐 악용 근거는 아닙니다.</span></div>
           <ol class="recent-list" id="dash-hot"></ol>
         </div>
       </section>
@@ -187,7 +187,7 @@
           <summary>내보내기</summary>
           <div class="menu-list">
             <button type="button" class="export-btn" data-action="export" data-format="csv" title="지금 목록을 CSV로 저장">CSV</button>
-            <button type="button" class="export-btn" data-action="export" data-format="json" title="지금 목록을 JSON으로 저장 — 목록 칸만(AI 분석 · 탐지 룰 · 참고 링크는 빠짐)">JSON</button>
+            <button type="button" class="export-btn" data-action="export" data-format="json" title="지금 목록을 JSON으로 저장 (목록 칸만)">JSON</button>
             <button type="button" class="export-btn" data-action="export" data-format="stix" title="지금 목록을 STIX 2.1로 저장">STIX 2.1</button>
             <button type="button" class="export-btn" data-action="export-high" title="선택한 기간의 Critical · High만 CSV로 저장">고위험만 CSV</button>
             <p class="menu-note">JSON은 목록 칸만 담습니다. AI 분석 · 탐지 룰 · 참고 링크까지 전체가 필요하면
@@ -198,12 +198,12 @@
       </section>
       <div class="help-card" id="list-help" hidden>
         <ul>
-          <li>기본 정렬은 CVE 번호순(최신 번호 먼저)이고, CVE 번호 아래 날짜는 CVE 공개일입니다. '갱신 최신순'으로 정렬하면 그 자리에 CVE 레코드 갱신일이 나옵니다. 마우스를 올리면 둘 다 보입니다.</li>
-          <li>정렬에서 알림 등급을 고르면 관측된 악용 → 악용 임박 → 관찰 → 신호 없음 순서로 놓고, 같은 등급 안은 CISA KEV 먼저, 그다음 공개일 최신 · EPSS 높은 순입니다. 등급이 바뀌는 곳에 구분 줄이 있습니다.</li>
+          <li>기본 정렬은 CVE 번호순(최신 번호 먼저)이고, 번호 아래 날짜는 CVE 공개일입니다. '갱신 최신순'으로 정렬하면 레코드 갱신일로 바뀝니다.</li>
+          <li>알림 등급순은 관측된 악용 → 악용 임박 → 관찰 → 신호 없음 순이고, 같은 등급 안에서는 CISA KEV를 먼저, 그다음 최근 공개 · 높은 EPSS 순으로 놓습니다.</li>
           <li>제목 아래 줄은 취약점 유형 · 영향 제품 · 요약 앞부분입니다. 유형에 마우스를 올리면 한 줄 풀이가 보입니다.</li>
           <li>빈칸은 정보가 없거나 미확인인 경우입니다. 출처별 상태는 상세에서 볼 수 있습니다.</li>
           <li>제목과 요약은 AI가 번역·요약한 글입니다. 원문은 상세의 기술 정보에 있습니다.</li>
-          <li>넓은 화면에서는 행을 누르면 오른쪽에 상세가 열립니다. 행에서 ↑ ↓ 키로 다음 CVE로 넘어갈 수 있습니다.</li>
+          <li>넓은 화면에서는 CVE를 누르면 오른쪽에 상세가 열리고, ↑ ↓ 키로 다음 CVE로 넘어갑니다.</li>
         </ul>
       </div>
 
@@ -252,11 +252,11 @@
           <div class="filter-group">
             <span class="filter-legend">범위</span>
             <div class="filter-row">
-              <select class="filter-select" id="vendor-filter" title="벤더로 좁히기"><option value="">전체 벤더</option></select>
+              <select class="filter-select" id="vendor-filter" title="제조사로 좁히기"><option value="">전체 제조사</option></select>
               <select class="filter-select" id="product-filter" title="제품으로 좁히기"><option value="">전체 제품</option></select>
               <select class="filter-select" id="month-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 월"><option value="">전체 기간</option></select>
               <select class="filter-select" id="day-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 날짜 (월을 고르면 그 달의 날짜만)"><option value="">전체 일자</option></select>
-              <select class="filter-select" id="kernel-filter" title="Linux 커널 CVE는 제품이 모두 Linux로만 적혀 있어 구분이 안 됩니다. 커널은 CVE마다가 아니라 패키지를 한 번 올려서 고치므로, 나머지를 훑어볼 때는 빼고 보는 편이 편합니다.">
+              <select class="filter-select" id="kernel-filter" title="Linux 커널 CVE는 제품이 모두 Linux로 적혀 구분되지 않고, 커널 업데이트로 함께 고쳐집니다. 다른 CVE를 훑어볼 때는 빼고 보면 편합니다.">
                 <option value="">커널 포함</option>
                 <option value="hide">커널 제외</option>
                 <option value="only">커널만</option>
@@ -277,7 +277,7 @@
                 <th class="h-sum">요약 · 영향 제품 <span class="th-note" title="제목과 요약은 AI가 번역·요약한 글입니다. 원문은 상세의 기술 정보에 있습니다">AI 번역</span></th>
                 <th class="h-score"><button type="button" class="th-sort" data-sort="cvss">CVSS</button><span class="th-sep">·</span><button type="button" class="th-sort" data-sort="epss">EPSS</button></th>
                 <th class="h-threat" title="악용 근거 · 공개 익스플로잇 · 자동화 가능. 출처에서 확인된 것만 표시합니다. 영향 버전의 지원 상태(endoflife.date)를 알면 함께 적습니다">위협 신호</th>
-                <th class="h-def" title="공개 탐지 룰 · 점검 템플릿과 OSV 수정 버전">탐지 · 수정</th>
+                <th class="h-def" title="탐지 룰 · nuclei 점검 템플릿 · OSV 수정 버전">탐지 · 수정</th>
               </tr>
             </thead>
             <tbody id="cve-table-body"></tbody>
@@ -336,7 +336,7 @@
       <div class="help-card" id="lc-help" hidden>
         <ul>
           <li><a href="https://endoflife.date/" target="_blank" rel="noopener noreferrer">endoflife.date</a>가 다루는 제품 전체의 버전별 지원 일정입니다. 날짜와 단계 이름은 그대로 옮기고, 값이 없으면 '-'로 둡니다.</li>
-          <li>상태는 오늘 날짜로 계산합니다. ACTIVE 기본 지원 · SECURITY 보안 지원 · EXTENDED EOL 뒤 확장 지원(유료 포함) · EOL 지원 종료 · UNKNOWN 날짜가 없거나 제조사 단계 이름으로 정할 수 없음.</li>
+          <li>상태는 오늘 기준입니다. ACTIVE는 기본 지원, SECURITY는 보안 지원, EXTENDED는 EOL 뒤 확장 지원(유료 포함), EOL은 지원 종료, UNKNOWN은 날짜나 단계 정보가 없어 정할 수 없는 경우입니다.</li>
           <li>"90일 안에 EOL"은 EOL 날짜가 내일부터 90일 안에 오는 버전이 있는 제품입니다. 오늘이 EOL인 버전은 이미 EOL로 봅니다.</li>
           <li>CVE와 연결한 지원 상태는 CVE 상세에서 보여 줍니다.</li>
         </ul>
@@ -368,18 +368,18 @@
       <div class="help-card" id="src-help" hidden>
         <ul>
           <li>'기록 있는 CVE'는 추적 중인 CVE 가운데 그 출처에 기록이 있는 건수입니다. 출처에 기록이 없는 CVE는 '없음'이 아니라 '미확인'으로 봅니다.</li>
-          <li>'예약 주기'는 Argus가 출처에서 데이터를 다시 받도록 걸어 둔 주기입니다. CVE 목록과 대시보드의 데이터는 매시 18분에 예약된 작업이 내보낼 때 바뀝니다.</li>
-          <li>익스플로잇 원문(Exploit-DB · PoC)과 점검 템플릿(nuclei)은 싣지 않고 링크만 둡니다. Elastic 탐지 룰도 라이선스(Elastic License 2.0) 때문에 링크만 둡니다. 탐지 룰 본문은 룰마다 작성자와 라이선스를 함께 적습니다.</li>
+          <li>'예약 주기'는 Argus가 출처를 다시 확인하는 주기입니다. 목록과 대시보드는 매시 18분 작업이 끝나면 바뀝니다.</li>
+          <li>익스플로잇(Exploit-DB · PoC), nuclei 점검 템플릿, Elastic 룰(Elastic License 2.0)은 본문 없이 링크만 둡니다. 다른 탐지 룰은 룰마다 작성자와 라이선스를 함께 적습니다.</li>
         </ul>
       </div>
       <section class="panel src-panel">
         <div class="table-scroll"><table class="src-reg" id="src-registry"></table></div>
-        <p class="src-foot">예약은 GitHub Actions 기준이라 GitHub 부하에 따라 늦게 시작하거나 건너뛸 수 있어, 실제 간격은 이보다 깁니다. 화면에 반영된 시각은 제목 옆 '기준' 시각입니다.</p>
+        <p class="src-foot">예약 작업은 GitHub Actions에서 돌아 늦게 시작하거나 건너뛸 때가 있어 실제 간격은 이보다 깁니다. 화면에 반영된 시각은 제목 옆 '기준' 시각입니다.</p>
       </section>
       <section class="panel" id="src-terms">
         <div class="panel-head"><h2>약관 원문</h2></div>
         <div class="terms-item" id="terms-cve">
-          <h3>CVE Program 이용약관 · <a href="https://www.cve.org/Legal/TermsOfUse" target="_blank" rel="noopener noreferrer">cve.org ↗</a></h3>
+          <h3>CVE 이용약관 · <a href="https://www.cve.org/Legal/TermsOfUse" target="_blank" rel="noopener noreferrer">cve.org ↗</a></h3>
           <p lang="en">Copyright © 1999-2026, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation.</p>
           <blockquote lang="en">CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Common Vulnerabilities and Exposures (CVE™). Any copy you make for such purposes is authorized provided that you reproduce MITRE's copyright designation and this license in any such copy.</blockquote>
         </div>

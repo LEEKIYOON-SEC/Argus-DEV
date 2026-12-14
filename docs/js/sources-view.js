@@ -47,7 +47,7 @@ function cweSourceCount() {
 function renderRegistry(src) {
   const box = document.getElementById('src-registry');
   if (!box) return;
-  if (!EN || !VM) { box.innerHTML = '<tbody><tr><td class="dash-wait">출처 정보 모듈(entities.js)을 불러오지 못했습니다.</td></tr></tbody>'; return; }
+  if (!EN || !VM) { box.innerHTML = '<tbody><tr><td class="dash-wait">출처 정보를 불러오지 못했습니다.</td></tr></tbody>'; return; }
   const groups = VM.sources(EN, src ? src.stats : null, Object.assign(ruleSourceCounts(), cweSourceCount()));
   const named = (url, text) => (isSafeUrl(url) ? linkHtml(url, text) : escapeHtml(text));
   box.innerHTML = `<thead><tr><th>출처</th><th>주는 정보</th>

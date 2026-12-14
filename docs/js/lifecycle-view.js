@@ -179,7 +179,7 @@ function lcUnresolvedName(slug) {
 function renderLifecycleSection(cve, d) {
   if (!LC) return '';
   if (!lifecycleData) {
-    return '<p class="lc-empty">수명주기 데이터(data/lifecycle.json)를 불러오지 못해 영향 제품을 모두 UNKNOWN으로 둡니다.</p>';
+    return '<p class="lc-empty">수명주기 데이터를 불러오지 못해 영향 제품을 모두 UNKNOWN으로 둡니다.</p>';
   }
   const r = cveLifecycle(cve);
   const groups = new Map();
@@ -332,8 +332,8 @@ function lcPickHtml(p, m, words) {
     ? `<span class="lc-dday">D-${near.days}</span>`
     : p.allEol ? '<span class="lc-gone">전체 EOL</span>' : '';
   const tip = near
-    ? `${p.name} — 90일 안에 EOL: ${p.soon.map(s => `${s.rel.cycle} ${s.rel.eol_date} (D-${s.days})`).join(', ')}`
-    : p.allEol ? `${p.name} — 모든 버전이 EOL` : '';
+    ? `${p.name} · 90일 안에 EOL: ${p.soon.map(s => `${s.rel.cycle} ${s.rel.eol_date} (D-${s.days})`).join(', ')}`
+    : p.allEol ? `${p.name} · 모든 버전이 EOL` : '';
   return `<button type="button" class="lc-pick" data-slug="${escapeHtml(p.slug)}"${tip ? ` title="${escapeHtml(tip)}"` : ''} aria-expanded="${open}"${
     open ? ` aria-controls="lc-d-${escapeHtml(p.slug)}"` : ''}><span class="lc-pick-main"><span class="lc-pick-name">${
     words.length ? lcMark(p.name, words) : escapeHtml(p.name)}</span>${sub ? `<span class="lc-pick-sub">${sub}</span>` : ''}</span>${chip}</button>`;
@@ -449,7 +449,7 @@ function renderLifecycleView() {
   if (!idx) {
     if (lcCatalog.state === 'idle') loadLifecycleCatalog();
     box.innerHTML = lcCatalog.state === 'error'
-      ? `<p class="empty-state">제품 수명주기 목록(data/lifecycle_catalog.json)을 불러오지 못했습니다.
+      ? `<p class="empty-state">제품 수명주기 목록을 불러오지 못했습니다.
           <button type="button" class="lc-toggle" data-lc-retry>다시 불러오기</button></p>`
       : '<p class="empty-state">제품 수명주기 목록을 불러오는 중…</p>';
     if (count) count.textContent = '';
@@ -483,7 +483,7 @@ function renderLifecycleView() {
     asof.innerHTML = `endoflife.date 제품 <b>${idx.products.length.toLocaleString()}</b>개 · 버전 <b>${releases.toLocaleString()}</b>개의 지원 일정 · 상태 기준일 ${escapeHtml(lcToday)}`;
   }
   const meta = document.getElementById('lc-meta');
-  if (meta) meta.textContent = `endoflife.date API v1 · 매일 확인하고 바뀐 날만 새로 씁니다 · 마지막 변경 ${lcFetched(idx.data.generated_at)}`;
+  if (meta) meta.textContent = `endoflife.date · 매일 확인 · 마지막 변경 ${lcFetched(idx.data.generated_at)}`;
   const soonN = document.getElementById('lc-soon-n');
   if (soonN) soonN.textContent = soonProducts.length.toLocaleString();
   const soonBtn = document.getElementById('lc-soon');

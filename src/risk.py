@@ -31,29 +31,29 @@ class Trigger:
 
 
 _TRIGGERS: Tuple[Trigger, ...] = (
-    Trigger("kev_ransomware", T0, "CISA KEV 등재 — 랜섬웨어 캠페인에 사용 확인"),
-    Trigger("kev", T0, "CISA KEV 등재 — 실제 악용 확인"),
-    Trigger("vulncheck_kev", T0, "VulnCheck KEV 등재 — 악용 근거 확보"),
-    Trigger("ssvc_active", T0, "CISA SSVC Exploitation=active — 악용 진행형"),
+    Trigger("kev_ransomware", T0, "CISA KEV 등재, 랜섬웨어 캠페인 사용 확인"),
+    Trigger("kev", T0, "CISA KEV 등재, 실제 악용 확인"),
+    Trigger("vulncheck_kev", T0, "VulnCheck KEV 등재, 악용 근거 있음"),
+    Trigger("ssvc_active", T0, "CISA SSVC 판정 악용 진행 중(active)"),
 
     # Metasploit 모듈은 공격 코드가 공개됐다는 뜻이고 악용이 관측됐다는 뜻은 아니다 — T1(악용 임박)이다(2026-11 T0 에서 옮김).
     # T0 · T1 모두 즉시 알림이라 알림 시점은 같고, 이미 알린 행은 발화 이력이 그대로라 다시 알리지 않는다.
-    Trigger("metasploit", T1, "Metasploit 모듈 공개 — 무기화됨"),
-    Trigger("nuclei", T1, "nuclei 템플릿 공개 — 대량 스캔·검증 가능"),
+    Trigger("metasploit", T1, "Metasploit 모듈 공개(무기화)"),
+    Trigger("nuclei", T1, "nuclei 점검 템플릿 공개, 대량 스캔 가능"),
     Trigger("exploitdb", T1, "Exploit-DB 공개 익스플로잇 등재"),
-    Trigger("epss_critical", T1, "EPSS 상위 1% (p99+) — 악용 확률 최상위"),
-    Trigger("ai_discovered", T1, "AI가 발견한 취약점 공개 — 상세가 함께 공개됨"),
+    Trigger("epss_critical", T1, "EPSS 상위 1%, 악용 확률 최상위"),
+    Trigger("ai_discovered", T1, "AI가 찾은 취약점 공개, 상세 내용도 공개됨"),
 
-    Trigger("cvss_critical_remote", T2, "CVSS 9.0+ · 사전인증 원격 · 무기화 쉬운 유형"),
-    Trigger("weaponizable_cwe", T2, "사전인증 원격 + 무기화 비율 높은 취약점 유형(CWE)"),
-    Trigger("ssvc_high", T2, "CISA SSVC 자동화 대량 공격 가능 + 완전 장악"),
-    Trigger("epss_high", T2, "EPSS 상위 5% (p95+)"),
-    Trigger("poc", T2, "PoC 공개 확인"),
+    Trigger("cvss_critical_remote", T2, "CVSS 9.0 이상, 인증과 사용자 관여 없이 원격 공격 가능"),
+    Trigger("weaponizable_cwe", T2, "인증 없이 원격 공격 가능, 공격 코드가 자주 나오는 취약점 유형(CWE)"),
+    Trigger("ssvc_high", T2, "CISA SSVC 판정 자동화 가능, 완전 장악(total)"),
+    Trigger("epss_high", T2, "EPSS 상위 5%"),
+    Trigger("poc", T2, "PoC 공개"),
     # 공개 탐지 · 차단 룰(Snort · Suricata · Sigma · YARA · Splunk · CrowdSec · Sentinel · SecOps · Elastic — nuclei 점검 템플릿은
     # 아님)이 있다 — 룰을 만들
     # 만큼 공격 모양이 알려졌고 바로 탐지 · 차단할 수 있다는 뜻이다. 알림 등급은 아니다(2026-12 11차, DECISIONS).
-    Trigger("detection_rule", T2, "공개 탐지 · 차단 룰 확보 — 바로 탐지 · 차단 가능"),
-    Trigger("unscored_major_cna", T2, "주요 벤더 신규 CVE · 점수 미부여 — 재평가 대기"),
+    Trigger("detection_rule", T2, "탐지 룰 공개"),
+    Trigger("unscored_major_cna", T2, "주요 제조사 신규 CVE, 점수 아직 없음"),
 )
 
 TRIGGERS: Dict[str, Trigger] = {t.key: t for t in _TRIGGERS}

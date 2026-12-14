@@ -189,7 +189,7 @@ test('필터 정리 — 지운 예전 값은 안내하고, 같은 뜻의 새 검
   assert.deepEqual(unknown(d, 'has:snort no:detection unknown:eol has:kev cvss:>=9 windows'), [], '아는 조건은 안내하지 않는다');
   // 조건 줄 — 예전 신호 버튼 대신 검색어로 건 상태
   filterIds(d, "activeFilters.cvssMin = 7; activeFilters.search = 'windows has:kev'; activeFilters.vendor = 'microsoft';");
-  assert.match(d.el('active-chips').innerHTML, /검색 &quot;windows has:kev&quot;[\s\S]*CVSS ≥ 7[\s\S]*벤더 microsoft/);
+  assert.match(d.el('active-chips').innerHTML, /검색 &quot;windows has:kev&quot;[\s\S]*CVSS ≥ 7[\s\S]*제조사 microsoft/);
   assert.equal(d.el('filter-count').textContent, '1');
   // 판단 모듈이 없으면 신호 키를 몰라 안내하지 않는다
   const core = dashboard({ files: CORE, lifecycle: false });
@@ -223,7 +223,7 @@ test('엔진별 탐지 룰 — has:snort · suricata · sigma · yara · splunk,
   const cell = id => (html.split('<tr ').find(r => r.includes(`data-id="${id}"`)).match(/<td class="c-def"[^>]*>([\s\S]*?)<\/td>/) || [])[1];
   const tags = id => [...cell(id).matchAll(/class="df (df-\w+)"[^>]*>([^<]+)</g)].map(m => `${m[1]}:${m[2]}`);
   assert.deepEqual(tags(cve(3)), ['df-det:Snort', 'df-det:Suricata']);
-  assert.match(cell(cve(3)), /title="공개 탐지 룰: Suricata 5 · Suricata 7\./, '판은 설명에');
+  assert.match(cell(cve(3)), /title="탐지 룰: Suricata 5 · Suricata 7\./, '판은 설명에');
   assert.deepEqual(tags(cve(4)), ['df-det:Snort', 'df-chk:nuclei']);
   assert.deepEqual(tags(cve(6)), ['df-det:Snort', 'df-det:Suricata', 'df-det:Sigma', 'df-more:외 2']);
   assert.match(cell(cve(6)), /class="df df-more" title="다른 탐지 룰: YARA · Splunk">외 2</);
@@ -490,8 +490,8 @@ test('탐지 룰 목록 — Sigma · Splunk · YARA 도 엔진마다 다 싣고(
   assert.deepEqual(shown.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Sigma', 'Sigma', 'Sigma', 'Sigma', 'Sigma', 'Splunk ESCU', 'YARA'],
                    '근거 표와 같은 엔진 순서 · Sigma 는 5개만 펼침');
   assert.match(html, /data-action="rule-more" data-group="g0" data-more="2"[^>]*>나머지 2개 보기</);
-  assert.match(shown[5], /class="rule-eng">Splunk ESCU<small>Splunk 가 뺀 룰<\/small>/);
-  assert.match(shown[5], /Splunk 가 ESCU 에서 뺀 탐지입니다\(저장소 removed\/detections, status: removed\)/);
+  assert.match(shown[5], /class="rule-eng">Splunk ESCU<small>Splunk가 뺀 룰<\/small>/);
+  assert.match(shown[5], /Splunk가 ESCU에서 뺀 탐지입니다\. 지금 배포되는 ESCU에는 없어 참고용으로 싣습니다/);
   assert.doesNotMatch(shown[0], /Splunk 가 뺀/, '다른 룰에는 적지 않는다');
   assert.match(shown[6], /rule y \{\}/, '엔진마다 하나 싣던 때의 dict 도 그린다');
 });
@@ -507,7 +507,7 @@ test('대시보드 — 전체 데이터 전에 CI 사전 계산으로 먼저 그
   const early = withFixture(loadDashboard(FULL));
   early.ctx.__ctx = ctx;
   early.run('allCves = []; dataReady = false; setContext(__ctx); renderDashboard();');
-  assert.match(early.el('dash-meta').innerHTML, /CI 사전 계산/);
+  assert.match(early.el('dash-meta').innerHTML, /미리 계산한 값/);
   const earlyCorr = early.el('dash-corr').innerHTML;
   const nums = html => [...html.matchAll(/corr-n">([\d,]+)</g)].map(m => m[1]);
   assert.deepEqual(nums(earlyCorr), nums(liveCorr));
@@ -556,7 +556,7 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
                    ['99.9', '99.99', '100.0', '12.34'], '1 미만 확률을 100% 로 반올림하지 않는다');
   assert.match(row(cve(8)), /class="df df-fix"[^>]*>수정 버전</, 'OSV 수정 버전');
   assert.doesNotMatch(row(cve(3)), /df-fix/, '수정 기록 없음은 빈칸 (상세에 기록 없음으로)');
-  assert.match(row(cve(1)), /class="df df-det" title="공개 탐지 룰: Sigma\.[^"]*">Sigma<\/span>/, '탐지 룰은 엔진 이름으로');
+  assert.match(row(cve(1)), /class="df df-det" title="탐지 룰: Sigma\.[^"]*">Sigma<\/span>/, '탐지 룰은 엔진 이름으로');
   assert.doesNotMatch(row(cve(1)), />탐지 룰</, "엔진을 가리지 않는 '탐지 룰' 태그 하나는 없다");
   assert.match(row(cve(2)), /class="df df-chk" title="nuclei 점검 템플릿[^"]*">nuclei<\/span>/, 'nuclei 는 점검 템플릿 모양으로 따로');
   assert.doesNotMatch(row(cve(2)), /df-det/, 'nuclei 만 있으면 탐지 룰 태그는 없다');
@@ -588,7 +588,7 @@ test('목록 — 알림 등급 정렬이면 등급이 바뀌는 곳과 쪽 맨 �
   const descOf = tier => (html.match(new RegExp(`grp-${tier}"><td[^>]*>[^]*?<span class="grp-desc">([^<]*)<`)) || [])[1];
   assert.equal(descOf('T0'), 'CISA KEV · VulnCheck KEV · SSVC active에서 악용이 보고된 CVE (바로 알림) · CISA KEV 먼저, 그다음 공개일 최신 · EPSS 높은 순',
                'Metasploit 은 T0 설명에 없다 (T1 으로 옮김)');
-  assert.match(descOf('T1'), /^악용 보고는 아직 없지만 Metasploit · Exploit-DB · nuclei 템플릿 · AI 발견으로 공격 방법이 공개됐거나 EPSS 상위 1%인 CVE \(바로 알림\)/);
+  assert.match(descOf('T1'), /^악용 보고는 아직 없지만 Metasploit · Exploit-DB · nuclei 점검 템플릿이 공개됐거나, AI가 찾은 취약점이거나, EPSS 상위 1%인 CVE \(바로 알림\)/);
   // 구분 줄 바로 다음 행이 그 등급의 첫 행
   for (const [tier] of groups) {
     const after = html.slice(html.indexOf(`grp-${tier}`));
@@ -775,14 +775,14 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.match(sec('d-lifecycle'), /Microsoft Windows Server[\s\S]*<b>2019<\/b>/);
   assert.match(sec('d-lifecycle'), /사유: 수명주기를 추적하지 않는 제품/);
   assert.match(sec('d-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10<\/summary>/, '누구의 기한인지 이름에 — 등재일 파일 전에는 등재 후 며칠을 모른다');
-  assert.match(sec('d-remedy'), /기한은 CISA가 연방기관 지침\(BOD 22-01, 2026-06-10부터 BOD 26-04\)에 따라 정한 미국 연방 민간기관의 조치 기한으로, 다른 기관 · 기업의 의무 기한은 아닙니다/);
+  assert.match(sec('d-remedy'), /기한은 CISA가 미국 연방 민간기관에 정한 조치 기한\(BOD 22-01, 2026-06-10부터 BOD 26-04\)이며, 다른 기관 · 기업의 의무 기한은 아닙니다/);
   assert.doesNotMatch(sec('d-remedy'), /남음|지남|위 문장은 CISA 원문/, "'N일 지남'은 없고, 원문이 없으면 원문이라고 하지 않는다");
   assert.match(sec('d-evidence'), /EXPLOITATION_CONFIRMED=yes/);
   assert.match(sec('d-evidence'), /RANSOMWARE=yes/);
   assert.match(sec('d-evidence'), /KEV_RANSOMWARE/);
   assert.match(sec('d-evidence'), /endoflife\.date/);
-  assert.match(sec('d-evidence'), /신호별 관측 시각은 저장하지 않습니다/);
-  assert.match(sec('d-tech'), /원문 파일\(cve-facts\.json\)을 받는 중/, '원문을 아직 못 받았으면 받는 중이라고 적는다');
+  assert.match(sec('d-evidence'), /수집 시각은 그 값을 담은 데이터를 만든 시각입니다/);
+  assert.match(sec('d-tech'), /원문을 불러오는 중/, '원문을 아직 못 받았으면 받는 중이라고 적는다');
   assert.match(sec('d-ai'), /AI 작성 · 참고용/);
   assert.match(sec('d-ai'), /AI-ROOT-CAUSE-TEXT/);
   const beforeAi = body.slice(0, body.indexOf('id="d-ai"'));
@@ -861,8 +861,8 @@ test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아�
   // 룰이 있다고만 기록되고 어떤 룰인지 없으면 미확인 — 목록 대신 출처 표에 사유
   d.run("showDetail('CVE-2026-0009')");
   const official = detailSec(d.el('modal-body').innerHTML, 'd-threat');
-  assert.match(official, /data-panel="detection"[^>]*class="st-chip st-unknown" title="공개 룰이 있다고만 기록되고 어떤 룰인지 남아 있지 않음[^"]*">탐지 룰 <b>미확인<\/b>/);
-  assert.match(official, /id="d-panel-detection" hidden>[\s\S]*?<table class="ev-table">[\s\S]*?공개 룰 색인[\s\S]*?어떤 룰인지 기록 없음/);
+  assert.match(official, /data-panel="detection"[^>]*class="st-chip st-unknown" title="룰이 있다고만 기록되고 어떤 룰인지 남아 있지 않음[^"]*">탐지 룰 <b>미확인<\/b>/);
+  assert.match(official, /id="d-panel-detection" hidden>[\s\S]*?<table class="ev-table">[\s\S]*?공개 룰 저장소[\s\S]*?어떤 룰인지 기록 없음/);
   assert.doesNotMatch(official, /class="rule-list"/);
   // 탐지 룰과 점검 템플릿이 함께 있으면 — 확인된 줄에는 탐지 룰 출처만, 템플릿은 뒤에 따로
   d.run(`Object.assign(allCves.find(c => c.id === 'CVE-2026-0001'), { has_nuclei_template: true }); ctxCache.clear(); showDetail('CVE-2026-0001')`);
@@ -952,7 +952,7 @@ test('상세 — 원문(cve-facts) · 원 출처 날짜(cve-evidence)가 있으�
   assert.match(detailSec(body, 'd-threat'), /exploit\/windows\/http\/example_rce<\/code> · 등급 excellent · check 지원 · 취약점 공개일 2026-08-30/);
   assert.match(detailSec(body, 'd-remedy'), /Apply mitigations per vendor instructions\./);
   assert.match(detailSec(body, 'd-evidence'), /2026-09-01<small>KEV 등재일<\/small>/, '원 출처 날짜 칸');
-  assert.match(detailSec(body, 'd-evidence'), /cve-evidence\.json 생성 시각/);
+  assert.match(detailSec(body, 'd-evidence'), /출처 날짜 생성 시각/);
   assert.match(detailSec(body, 'd-tech'), /lang="en">Windows RCE original title<\/span><span class="origin-tag is-source"/);
   assert.match(detailSec(body, 'd-tech'), /CNA \(발급 기관\)<\/span><span class="detail-value">microsoft/);
   assert.match(d.el('modal-summary').innerHTML, />AI 번역·요약</);
@@ -960,12 +960,12 @@ test('상세 — 원문(cve-facts) · 원 출처 날짜(cve-evidence)가 있으�
   const b2 = d.el('modal-body').innerHTML;
   assert.match(detailSec(b2, 'd-threat'), /EDB-51234 ↗<\/a> · 공개 2026-09-10 · 검증됨 · remote\/windows/);
   assert.match(detailSec(b2, 'd-evidence'), /2026-09-10<small>Exploit-DB 공개일 \(가장 이른 항목\)<\/small>/);
-  assert.match(detailSec(b2, 'd-tech'), /이 CVE는 원문 파일에 아직 없습니다/, '파일은 받았지만 이 CVE 는 없음');
+  assert.match(detailSec(b2, 'd-tech'), /이 CVE의 원문은 아직 없습니다/, '파일은 받았지만 이 CVE 는 없음');
   d.run("showDetail('CVE-2026-0003')");
   assert.match(d.el('modal-summary').innerHTML, />제목 원문 · 요약 AI 번역</);
   d.run('detailFiles.facts = null;');
   d.run("showDetail('CVE-2026-0001')");
-  assert.match(detailSec(d.el('modal-body').innerHTML, 'd-tech'), /원문 파일\(cve-facts\.json\)을 받지 못했습니다/);
+  assert.match(detailSec(d.el('modal-body').innerHTML, 'd-tech'), /원문을 불러오지 못했습니다/);
 });
 
 test('출처 간 차이 — 어느 쪽도 지우지 않고 목록 · 상세 · 검색어가 같은 판단', () => {
@@ -980,11 +980,11 @@ test('출처 간 차이 — 어느 쪽도 지우지 않고 목록 · 상세 · �
   d.run("showDetail('CVE-2026-0010')");
   const body = d.el('modal-body').innerHTML;
   const threat = detailSec(body, 'd-threat');
-  assert.match(threat, /class="d-flag"><b>출처 간 차이<\/b> KEV에는 있는데 CISA SSVC 판정은 Exploitation: active가 아님 <button type="button" class="link-btn" data-panel="exploitation"/,
+  assert.match(threat, /class="d-flag"><b>출처 간 차이<\/b> KEV에는 있는데 CISA SSVC는 악용 진행 중\(active\)으로 판정하지 않음 <button type="button" class="link-btn" data-panel="exploitation"/,
                "악용 근거 차이는 접지 않고 보이고, '자세히'는 실제 악용 칸을 연다");
   // 차이의 두 쪽은 관련 신호 칸(실제 악용) 안에 — 칸 밖의 다른 신호 칸에는 넣지 않는다
   const panel = threat.slice(threat.indexOf('id="d-panel-exploitation"'), threat.indexOf('</div><div class="yes-row', threat.indexOf('id="d-panel-exploitation"')));
-  assert.match(panel, /출처 간 차이: 악용 근거[\s\S]*?CISA KEV 등재[\s\S]*?CISA SSVC Exploitation: none/);
+  assert.match(panel, /출처 간 차이: 악용 근거[\s\S]*?CISA KEV 등재[\s\S]*?CISA SSVC 판정: 악용 · 공개 PoC 없음\(none\)/);
   assert.match(panel, /data-query="conflict:exploitation"/);
   assert.equal((threat.match(/출처 간 차이: 악용 근거/g) || []).length, 1);
   assert.doesNotMatch(threat, /출처 간 차이: CVSS/, 'CVSS 버전 차이는 위협 신호 칸에 두지 않는다');
@@ -1099,7 +1099,7 @@ test('조건 줄 — 조건 칩은 늘 모두 보이고(접지 않음) 칩에는
   assert.equal(agg.signals.RANSOMWARE.no, 0, "랜섬웨어는 출처가 '있음'만 적어 판단한 CVE = 있음");
   assert.doesNotMatch(quick, /data-term="has:kev"[^>]*출처가 판단한/, '미확인이 없는 신호에는 적지 않는다');
   // VulnCheck KEV 는 CISA KEV 항목도 싣는다 — 악용 근거 · VulnCheck KEV 칩 설명에
-  assert.match(quick, /data-term="has:kev"[^>]*title="[^"]*VulnCheck KEV는 CISA KEV 항목도 함께 싣습니다 \(검색어 has:kev,/);
+  assert.match(quick, /data-term="has:kev"[^>]*title="[^"]*실제 악용 보고를 근거로 합니다 \(검색어 has:kev,/);
   assert.match(src, /data-term="has:vulncheck-kev"[^>]*title="VulnCheck KEV 등재\. VulnCheck KEV는 CISA KEV 항목도 함께 싣습니다/);
   // '필터' 숫자 = 필터 안에 들어 있는 조건만 — 검색어와 조건 줄에 늘 보이는 CVSS · EPSS 는 세지 않는다(나란히 보기도 같다)
   d.run("activeFilters.cvssMin = 7; activeFilters.vendor = 'Microsoft'; renderChips();");
@@ -1235,7 +1235,7 @@ test('대시보드 최근 동향 — 카드 숫자 = 그 검색어로 연 목록
   edit(d, { 2: { published: '2026-09-21' }, 4: { published: '2026-09-27' }, 5: { published: '2026-09-25' },
             15: { severity: 'Critical', cvss: 9.1 }, 10: { kev_due_date: '2026-09-27' } });
   d.run('renderDashboard()');
-  assert.match(d.el('dash-today').innerHTML, /KEV 신규 등재[\s\S]*?등재일 정보를 받는 중/, '등재일 파일 전');
+  assert.match(d.el('dash-today').innerHTML, /KEV 신규 등재[\s\S]*?등재일 정보를 불러오는 중/, '등재일 파일 전');
   assert.match(d.el('dash-kpis').innerHTML, /id="stat-kev">2<\/span>\s*<span class="kpi-sub">악용 근거 전체 3건</, '변화를 셀 수 없으면 출처 건수');
   d.run(`detailFiles.evidence = { schema: 1, kev: { 'CVE-2026-0001': ['2026-09-22', '2026-10-10'], 'CVE-2026-0010': ['2026-09-26', '2026-09-27'] } };
     renderDashboard();`);
@@ -1267,7 +1267,7 @@ test('대시보드 최근 동향 — 카드 숫자 = 그 검색어로 연 목록
   assert.match(kpis, /id="stat-ai">1<\/span>\s*<span class="kpi-sub"><b class="kpi-up">\+1<\/b> 최근 7일 공개/);
   assert.equal(search(d, 'published:7d has:ai').length, 1);
   d.run('detailFiles.evidence = null; renderDashboard();');
-  assert.match(d.el('dash-today').innerHTML, /받지 못해 셀 수 없습니다[\s\S]*?data-query="has:cisa-kev"[^>]*>CISA KEV 전체 보기/,
+  assert.match(d.el('dash-today').innerHTML, /불러오지 못해 셀 수 없습니다[\s\S]*?data-query="has:cisa-kev"[^>]*>CISA KEV 전체 보기/,
                '등재일 파일을 못 받으면 0 대신 셀 수 없다고');
 });
 
@@ -1333,7 +1333,7 @@ test('제품 수명주기 — 분류는 처음에 접혀 있고, 제품 수 · 9
   assert.deepEqual([...soon], ['kubernetes']);
   assert.equal(d.el('lc-soon-n').textContent, String(soon.size));
   assert.match(d.el('lc-asof').innerHTML, /endoflife\.date 제품 <b>7<\/b>개 · 버전 <b>23<\/b>개의 지원 일정 · 상태 기준일 2026-09-27/);
-  assert.match(d.el('lc-meta').textContent, /매일 확인하고 바뀐 날만 새로 씁니다 · 마지막 변경 2026-09-27 12:00 UTC/);
+  assert.match(d.el('lc-meta').textContent, /^endoflife\.date · 매일 확인 · 마지막 변경 2026-09-27 12:00 UTC$/);
   assert.equal(d.el('lc-count').innerHTML, '', '거르지 않으면 건수 줄이 없다');
   assert.doesNotMatch(html + d.el('lc-asof').innerHTML, /CVE|data-query|release:/, 'CVE 연결은 이 화면에 싣지 않는다');
 });
@@ -1342,7 +1342,7 @@ test('제품 수명주기 — 분류를 펴면 이름 격자, 제품을 누르�
   const { view } = lifecyclePage();
   let html = view("LC_PAGE.open.add('server-app')");
   assert.deepEqual(picks(html), ['kubernetes', 'nginx'], '이름순(대소문자 무시)');
-  assert.match(html, /data-slug="kubernetes" title="Kubernetes — 90일 안에 EOL: 1\.34 2026-10-27 \(D-30\)"[^>]*>[\s\S]*?<span class="lc-dday">D-30<\/span>/);
+  assert.match(html, /data-slug="kubernetes" title="Kubernetes · 90일 안에 EOL: 1\.34 2026-10-27 \(D-30\)"[^>]*>[\s\S]*?<span class="lc-dday">D-30<\/span>/);
   assert.doesNotMatch(html, /lc-detail/, '제품을 누르기 전에는 표가 없다');
   html = view("LC_PAGE.open.add('server-app'); LC_PAGE.product = 'kubernetes'");
   assert.match(html, /data-slug="kubernetes"[^>]*aria-expanded="true" aria-controls="lc-d-kubernetes"/);
@@ -1368,7 +1368,7 @@ test('제품 수명주기 — 분류를 펴면 이름 격자, 제품을 누르�
   const old = lifecyclePage(cat);
   html = old.view("LC_PAGE.open.add('database'); LC_PAGE.product = 'redis'");
   assert.deepEqual(rowsOf(html).map(r => r.hidden), [false, true, true]);
-  assert.match(html, /data-slug="redis"[^>]*title="Redis — 모든 버전이 EOL"[\s\S]*?<span class="lc-gone">전체 EOL<\/span>/);
+  assert.match(html, /data-slug="redis"[^>]*title="Redis · 모든 버전이 EOL"[\s\S]*?<span class="lc-gone">전체 EOL<\/span>/);
 });
 
 test('제품 수명주기 — 검색: 이름 · 별칭 · 제조사 태그(통째로) · 버전, 맞는 분류만 펼침', () => {

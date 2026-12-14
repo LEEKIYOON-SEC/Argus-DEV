@@ -196,7 +196,7 @@ class SlackNotifier:
         if cve_data.get('has_metasploit_module'):
             bits.append("Metasploit 모듈")
         if cve_data.get('has_nuclei_template'):
-            bits.append("nuclei 템플릿")
+            bits.append("nuclei 점검 템플릿")
         if cve_data.get('ai_discovered'):
             bits.append(f"AI 발견({cve_data.get('ai_program', 'AI')})")
         if cve_data.get('has_public_exploit'):
@@ -371,8 +371,8 @@ class SlackNotifier:
     def send_official_rule_update(self, cve_id: str, title: str, rules_info: Dict, dashboard_url: Optional[str] = None) -> bool:
         try:
             blocks = [
-                {"type": "header", "text": {"type": "plain_text", "text": clip(f"✅ 공식 룰 발견: {cve_id}", _HEADER_MAX)}},
-                {"type": "section", "text": {"type": "mrkdwn", "text": f"*{esc(clip(title, 300))}*\n\n이전 리포트에 공개 탐지 룰이 없던 취약점에 대해 *공식 검증된 룰*이 새로 발견되었습니다."}},
+                {"type": "header", "text": {"type": "plain_text", "text": clip(f"✅ 탐지 룰 발견: {cve_id}", _HEADER_MAX)}},
+                {"type": "section", "text": {"type": "mrkdwn", "text": f"*{esc(clip(title, 300))}*\n\n탐지 룰이 없던 취약점에 새 탐지 룰이 나왔습니다."}},
                 {"type": "divider"}
             ]
 
@@ -382,7 +382,7 @@ class SlackNotifier:
             found: List[Tuple[str, str, Dict]] = []
             for key in rule_license.SINGLE_DETECTION_ENGINES:
                 for rule in rule_license.as_list(rules_info.get(key)):
-                    gone = " (Splunk 가 제거한 룰)" if rule_license.removed({**rule, "engine": key}) else ""
+                    gone = " (Splunk가 뺀 룰)" if rule_license.removed({**rule, "engine": key}) else ""
                     found.append((key, rule_license.ENGINE_TITLES.get(key, key) + gone, rule))
             for net_rule in (rules_info.get('network') or []):
                 if not isinstance(net_rule, dict) or not net_rule.get('code'):
@@ -410,7 +410,7 @@ class SlackNotifier:
             blocks.append({"type": "divider"})
             blocks.append({
                 "type": "context",
-                "elements": [{"type": "mrkdwn", "text": f"엔진 {len(engines)}개 · 공식 룰 {rule_count}개 발견. 위 룰을 복사하여 보안 장비에 등록하세요."}]
+                "elements": [{"type": "mrkdwn", "text": f"엔진 {len(engines)}개 · 탐지 룰 {rule_count}개 발견. 위 룰을 복사해 보안 장비에 등록하세요."}]
             })
 
             if dashboard_url:
@@ -436,7 +436,7 @@ class SlackNotifier:
         if not items:
             return True
         try:
-            lines = [f"*공개 탐지 룰이 처음 생긴 CVE {len(items)}건* — 한 번에 많아 하나씩 보내지 않고 묶었습니다"]
+            lines = [f"*탐지 룰이 처음 생긴 CVE {len(items)}건* (한 번에 많아 묶어 보냅니다)"]
             rows = []
             for i in items[:_ITEMS_SHOWN]:
                 engines = " · ".join(i.get("engines") or [])
@@ -447,12 +447,12 @@ class SlackNotifier:
                 rows.append(f"  … 외 {len(items) - _ITEMS_SHOWN}건 — 대시보드에서 확인")
 
             blocks = [
-                {"type": "header", "text": {"type": "plain_text", "text": clip(f"✅ 공식 룰 발견 {len(items)}건 (묶음)", _HEADER_MAX)}},
+                {"type": "header", "text": {"type": "plain_text", "text": clip(f"✅ 탐지 룰 발견 {len(items)}건 (묶음)", _HEADER_MAX)}},
                 {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(lines), _SECTION_MAX)}},
                 {"type": "divider"},
                 {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(rows), _SECTION_MAX)}},
                 {"type": "context", "elements": [{"type": "mrkdwn", "text":
-                 "룰 본문 · 출처 · 라이선스는 CVE 마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
+                 "룰 본문 · 출처 · 라이선스는 CVE마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
             ] + self._dashboard_button(dashboard_url)
 
             ok = self._send_slack_with_retry({"blocks": blocks}, "공식 룰 발견 묶음")
@@ -542,7 +542,7 @@ class SlackNotifier:
                 {"type": "divider"},
                 {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(rows), _SECTION_MAX)}},
                 {"type": "context", "elements": [{"type": "mrkdwn", "text":
-                 "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 룰 본문은 CVE 마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
+                 "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 룰 본문은 CVE마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
             ] + self._dashboard_button(dashboard_url)
 
             ok = self._send_slack_with_retry({"blocks": blocks}, "탐지 룰 갱신 묶음")

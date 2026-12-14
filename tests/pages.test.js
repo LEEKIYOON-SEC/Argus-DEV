@@ -187,8 +187,8 @@ test('목록에서 상세 — 조각을 못 받으면 있는 것으로 그리고
   const files = siteFiles({ [`data/${CTX.detailShardFile(CTX.detailShardOf(id))}`]: undefined });
   const list = await open('cve.html?view=cves', files);
   const body = await detailBody(list, id);
-  assert.match(body, /상세 조각\(data\/detail\/\d{3}\.json\)을 받지 못해/);
-  assert.match(body, /상세 조각을 받지 못해 원문을 보여 드리지 못합니다/);
+  assert.match(body, /상세 정보 일부\(AI 분석 · 탐지 룰 · 참고 링크 · 원문\)를 불러오지 못했습니다/);
+  assert.match(body, /<span class="lc-na">원문을 불러오지 못했습니다<\/span>/);
   assert.match(body, /id="d-threat"/, '목록 행으로 그릴 수 있는 칸은 그린다');
 });
 
@@ -203,7 +203,7 @@ test('알림 링크 — 조각 하나와 작은 파일만 받아 상세를 그�
   const full = await open('cve.html?view=cves', siteFiles({ [`data/${LIST_FILE}`]: undefined, [`data/${PACKAGES_LIST_FILE}`]: undefined }));
   const want = await detailBody(full, id);
   for (const sec of SECS.filter(s => s !== 'd-evidence')) assert.equal(section(body, sec), section(want, sec), sec);
-  assert.match(section(body, 'd-evidence'), /cve-facts\.json \(원문 · export\) <b>/, '받지 않은 파일(제품 · 사전 계산)만 데이터 판 목록에서 빠진다');
+  assert.match(section(body, 'd-evidence'), /<span>원문 <b>/, '받지 않은 파일(제품 · 사전 계산)만 데이터 판 목록에서 빠진다');
   assert.match(body, /Fixture original description/);
   assert.equal(page.d.el('modal-title').textContent, full.d.el('modal-title').textContent);
   assert.equal(page.d.el('modal-scores').innerHTML, full.d.el('modal-scores').innerHTML);
