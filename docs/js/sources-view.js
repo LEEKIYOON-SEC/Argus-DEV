@@ -51,7 +51,7 @@ function renderRegistry(src) {
   const groups = VM.sources(EN, src ? src.stats : null, Object.assign(ruleSourceCounts(), cweSourceCount()));
   const named = (url, text) => (isSafeUrl(url) ? linkHtml(url, text) : escapeHtml(text));
   box.innerHTML = `<thead><tr><th>출처</th><th>주는 정보</th>
-      <th class="num" title="추적 중인 CVE 가운데 이 출처에 기록이 있는 건수">기록 있는 CVE</th><th title="Argus가 출처를 다시 확인하는 주기입니다. 실제 실행은 늦어질 수 있습니다">예약 주기</th><th>이용 조건</th></tr></thead>
+      <th class="num" title="추적 중인 CVE 가운데 이 출처에 기록이 있는 건수입니다.">기록 있는 CVE</th><th title="Argus가 출처를 다시 확인하는 주기입니다. 실제 실행은 늦어질 수 있습니다.">예약 주기</th><th>이용 조건</th></tr></thead>
     ${groups.map(g => `<tbody>
       <tr class="src-group"><th colspan="5" scope="colgroup">${escapeHtml(g.label)}</th></tr>
       ${g.rows.map(r => `<tr id="src-${escapeHtml(r.id)}">

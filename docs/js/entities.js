@@ -152,13 +152,13 @@
   /* ---------- Evidence Type (§6) — 출처와 섞지 않는다 ---------- */
 
   const EVIDENCE_TYPES = {
-    exploitation: { label: '악용 근거', signal: 'EXPLOITATION_CONFIRMED', note: '실제 악용이 보고됐다는 근거' },
-    exploit: { label: '공개 익스플로잇', signal: 'PUBLIC_EXPLOIT', note: '공개 익스플로잇 · PoC. 실제 공격이 있었다는 뜻은 아닙니다' },
-    automation: { label: '자동화', signal: 'AUTOMATABLE', note: 'CISA SSVC 자동화 판정. 악용이 확인됐다는 뜻은 아닙니다' },
-    ransomware: { label: '랜섬웨어', signal: 'RANSOMWARE', note: 'CISA KEV의 랜섬웨어 캠페인 사용 표기' },
-    detection: { label: '탐지 룰', signal: 'PUBLIC_DETECTION', note: '공개된 탐지 룰. 같은 칸에 싣는 nuclei 점검 템플릿은 탐지 룰 근거로 세지 않습니다' },
-    remediation: { label: '조치', signal: 'PATCH_AVAILABLE', note: '수정 버전 · 필요 조치' },
-    lifecycle: { label: '수명주기', signal: 'EOL_AFFECTED', note: '영향 버전의 지원 상태. 심각도가 아닙니다' },
+    exploitation: { label: '악용 근거', signal: 'EXPLOITATION_CONFIRMED', note: '실제 악용이 보고됐다는 근거입니다.' },
+    exploit: { label: '공개 익스플로잇', signal: 'PUBLIC_EXPLOIT', note: '공개 익스플로잇과 PoC입니다. 실제 공격이 있었다는 뜻은 아닙니다.' },
+    automation: { label: '자동화', signal: 'AUTOMATABLE', note: 'CISA SSVC의 자동화 판정입니다. 악용이 확인됐다는 뜻은 아닙니다.' },
+    ransomware: { label: '랜섬웨어', signal: 'RANSOMWARE', note: 'CISA KEV의 랜섬웨어 캠페인 사용 표기입니다.' },
+    detection: { label: '탐지 룰', signal: 'PUBLIC_DETECTION', note: '공개된 탐지 룰입니다. 같은 칸에 싣는 nuclei 점검 템플릿은 탐지 룰 근거로 세지 않습니다.' },
+    remediation: { label: '조치', signal: 'PATCH_AVAILABLE', note: '수정 버전과 필요 조치입니다.' },
+    lifecycle: { label: '수명주기', signal: 'EOL_AFFECTED', note: '영향 버전의 지원 상태입니다. 심각도가 아닙니다.' },
   };
   const GROUP_TYPE = { exploitation: 'exploitation', weaponization: 'exploit', automation: 'automation',
                        ransomware: 'ransomware', detection: 'detection', remediation: 'remediation', lifecycle: 'lifecycle' };
@@ -295,7 +295,7 @@
     ];
     for (const t of texts) t.source = t.origin === 'ai' ? 'gemma' : t.origin === 'argus' ? 'argus' : t.origin === 'source' ? 'cve-record' : null;
     const ORIGIN_TEXT = { ai: 'AI 작성 (Gemma 번역 · 요약)', argus: 'Argus가 만든 문구', source: '원문 (CVE 레코드)',
-                          generated: '한국어로 만든 글 (AI 번역 또는 Argus 문구, 원문 아님)' };
+                          generated: '한국어로 만든 글' };
     for (const t of texts) t.originLabel = ORIGIN_TEXT[t.origin] || '';
     if (facts && facts.title) texts.push({ id: 'text:title:original', kind: 'title', lang: 'en', value: facts.title, origin: 'source', source: 'cve-record' });
     if (facts && facts.description) texts.push({ id: 'text:description:original', kind: 'description', lang: 'en', value: facts.description, origin: 'source', source: 'cve-record' });
@@ -323,7 +323,7 @@
       const src = facts && (facts.productSources || []).find(p => sameProduct(p, a));
       return { id: `prod:${i}`, kind: 'affected', vendor: a.vendor || '', product: a.product || '', versions: a.versions || '',
                key: normKey(a.vendor, a.product), source: src ? src.source : null,
-               sourceNote: src ? `${src.source} 표기로 채운 제품` : (facts ? 'CVE 레코드 (옛 레코드는 NVD CPE로 보충했을 수 있음)' : ''),
+               sourceNote: src ? `${src.source} 표기로 채운 제품` : '',
                ranges: rg.ranges, unaffectedFrom: rg.unaffectedFrom, rangesParsed: rg.parsed, lifecycle: lifecycleOf(matchItems[i]) };
     });
     // OSV 패키지(PURL)로 이어진 릴리스 — 영향 제품 항목이 아니라 패키지에서 나온 연결이라 따로 둔다.

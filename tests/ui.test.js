@@ -99,11 +99,13 @@ test('하단은 늘 보이는 고지만, 출처별 이용 조건은 데이터 �
   assert.match(sources, /rules\.emergingthreats\.net ↗<\/a> · SID 2000000–2799999 룰에 적용<\/p>/);
   assert.ok(!sources.includes('사본에 함께 실어야') && !sources.includes('Argus가 싣는'), '약관 원문 칸의 설명 문장은 뺐다');
   // 예약 주기는 GitHub Actions 예약 기준 — 실제로는 늦어지거나 건너뛸 수 있다는 안내와 실제 반영 시각을 함께 둔다
-  const foot = (sources.match(/<p class="src-foot">([\s\S]*?)<\/p>/) || [])[1] || '';
+  // 19차 2차: 표 아래 늘 보이던 문단을 '설명' 칸으로 옮겼다
+  const foot = (sources.match(/<div class="help-card" id="src-help" hidden>([\s\S]*?)<\/div>/) || [])[1] || '';
   assert.match(foot, /GitHub Actions/);
   assert.match(foot, /늦게 시작하거나 건너뛸 때가 있어/);
   assert.match(foot, /'기준' 시각/);
-  assert.match(sources, /매시 18분 작업이 끝나면 바뀝니다/, '화면 데이터가 바뀌는 때');
+  assert.match(sources, /매시 18분 작업이 끝나면 바뀌고/, '화면 데이터가 바뀌는 때');
+  assert.ok(!sources.includes('class="src-foot"'), '표 아래 문단은 없앴다');
   for (const gone of ['id="dash-coverage"', 'id="src-conflicts"', 'id="dash-quality"', 'source-license', 'openLicense', 'src-table']) {
     assert.ok(!HTML.includes(gone), `없앤 칸: ${gone}`);
   }

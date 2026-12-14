@@ -125,7 +125,7 @@ function todayCards() {
       sort: (a, b) => kevAddedOf(b).localeCompare(kevAddedOf(a)) || byCvssDesc(a, b),
       // KEV 조치 기한은 미국 연방 민간기관의 기한이라 줄마다 적지 않는다(등재일만). 머리 링크는 누구의 기한인지 이름에 적는다.
       basis: () => `CISA 등재일 기준 · <button type="button" class="t-link" data-query="due:3d"
-          title="미국 연방 민간기관의 KEV 조치 기한이 데이터 기준일부터 3일 안인 CVE. 다른 기관 · 기업의 의무 기한은 아닙니다">미 연방기관 기한 3일 안 ${fmt(dashQuery('due:3d').length)}건</button>`,
+          title="미국 연방 민간기관의 KEV 조치 기한이 데이터 기준일부터 3일 안인 CVE입니다. 다른 기관 · 기업의 의무 기한은 아닙니다.">미 연방기관 기한 3일 안 ${fmt(dashQuery('due:3d').length)}건</button>`,
       right: c => `<span class="t-key">등재 ${escapeHtml(shortDay(kevAddedOf(c)))}</span>`,
       empty: '최근 7일 안에 새로 등재된 CVE가 없습니다.',
     },
@@ -245,7 +245,7 @@ function renderCorrelations(src) {
   box.innerHTML = list.map(c => {
     const scope = c.share !== null ? `${c.scopeText} ${pctShort(c.n, c.scope)}` : c.scopeText;
     return `<li><button type="button" class="corr-card${c.n ? '' : ' is-zero'}" data-query="${escapeHtml(c.query)}"
-      title="${escapeHtml(`${c.label}. ${c.scopeTitle ? `${c.scopeTitle}. ` : ''}누르면 목록이 열립니다 (${c.query})`)}">
+      title="${escapeHtml(`${c.label}입니다. ${c.scopeTitle ? `${c.scopeTitle} ` : ''}누르면 목록이 열립니다 (${c.query})`)}">
     <span class="corr-parts">${partLabel(c.parts[0])}<em>×</em>${partLabel(c.parts[1])}</span>
     <span class="corr-track" aria-hidden="true"><span style="width:${(c.n / max * 100).toFixed(1)}%"></span></span>
     <span class="corr-n">${fmt(c.n)}</span>
@@ -283,7 +283,7 @@ function renderOverview(src) {
     ['Critical', 'High', 'Medium', 'Low', 'None'].map(k => `<td>${fmt(d[k])}</td>`).join('')}</tr>`).reverse().join('');
   box.innerHTML = `
     <p class="ov-sum">합계 <b>${fmt(ov.sum)}</b>건 · 하루 최대 <b>${fmt(ov.totals[peak])}</b>건(${escapeHtml(md(ov.days[peak].date))}) · 최근 7일 <b>${fmt(ov.last7)}</b>건</p>
-    <div class="ov-chart" role="img" aria-label="${escapeHtml(`최근 30일 CVE 공개일별 건수. 합계 ${fmt(ov.sum)}건, 하루 최대 ${fmt(ov.totals[peak])}건. 날짜별 숫자는 아래 표로 보기에 있습니다`)}">
+    <div class="ov-chart" role="img" aria-label="${escapeHtml(`최근 30일 CVE 공개일별 건수입니다. 합계 ${fmt(ov.sum)}건, 하루 최대 ${fmt(ov.totals[peak])}건이고, 날짜별 숫자는 아래 '표로 보기'에 있습니다.`)}">
       <svg class="ov-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
         <line class="ov-base" x1="0" x2="${W}" y1="${H - PAD}" y2="${H - PAD}"/>
         <path class="ov-area" d="${area}"/><path class="ov-line" d="${line}"/>
@@ -433,7 +433,7 @@ function renderMatrix(src) {
         : `<td><span class="mx-cell mx-0" title="${escapeHtml(label)}">0</span></td>`;
     }).join('')}</tr>`).join('');
   const ranges = edges.map((e, k) => [k === 0 ? 1 : edges[k - 1] + 1, e]).filter(([lo, hi]) => lo <= hi);
-  box.innerHTML = `<p class="mx-hint">옆으로 밀면 나머지 칸이 보입니다</p><table class="matrix"><thead>${head}</thead><tbody>${body}</tbody></table>
+  box.innerHTML = `<p class="mx-hint">옆으로 밀면 나머지 칸이 보입니다.</p><table class="matrix"><thead>${head}</thead><tbody>${body}</tbody></table>
     <div class="mx-legend"><span>색이 진할수록 많음</span>${
       ranges.map(([lo, hi]) => `<span><i class="mx-${edges.indexOf(hi) + 1}"></i>${fmt(lo)}${hi > lo ? `–${fmt(hi)}` : ''}</span>`).join('')}</div>`;
   bindQueries(box);

@@ -163,7 +163,7 @@
   // 칩 · 칸에 마우스를 올렸을 때 — '이름 — 풀이 (번호 공식 이름)'
   function titleOf(t) {
     if (!t) return '';
-    const note = t.explain || (t.category ? 'MITRE 분류 번호(구체적인 약점이 아님)' : '');
+    const note = t.explain || (t.category ? '구체적인 약점이 아닌 MITRE 분류 번호' : '');
     return `${t.name}${note ? ` — ${note}` : ''} (${t.id}${t.en && t.en !== t.name ? ` ${t.en}` : ''})`;
   }
 

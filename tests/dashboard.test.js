@@ -223,7 +223,7 @@ test('엔진별 탐지 룰 — has:snort · suricata · sigma · yara · splunk,
   const cell = id => (html.split('<tr ').find(r => r.includes(`data-id="${id}"`)).match(/<td class="c-def"[^>]*>([\s\S]*?)<\/td>/) || [])[1];
   const tags = id => [...cell(id).matchAll(/class="df (df-\w+)"[^>]*>([^<]+)</g)].map(m => `${m[1]}:${m[2]}`);
   assert.deepEqual(tags(cve(3)), ['df-det:Snort', 'df-det:Suricata']);
-  assert.match(cell(cve(3)), /title="탐지 룰: Suricata 5 · Suricata 7\./, '판은 설명에');
+  assert.match(cell(cve(3)), /title="Suricata 5 · Suricata 7 탐지 룰이 있습니다\./, '판은 설명에');
   assert.deepEqual(tags(cve(4)), ['df-det:Snort', 'df-chk:nuclei']);
   assert.deepEqual(tags(cve(6)), ['df-det:Snort', 'df-det:Suricata', 'df-det:Sigma', 'df-more:외 2']);
   assert.match(cell(cve(6)), /class="df df-more" title="다른 탐지 룰: YARA · Splunk">외 2</);
@@ -556,7 +556,7 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
                    ['99.9', '99.99', '100.0', '12.34'], '1 미만 확률을 100% 로 반올림하지 않는다');
   assert.match(row(cve(8)), /class="df df-fix"[^>]*>수정 버전</, 'OSV 수정 버전');
   assert.doesNotMatch(row(cve(3)), /df-fix/, '수정 기록 없음은 빈칸 (상세에 기록 없음으로)');
-  assert.match(row(cve(1)), /class="df df-det" title="탐지 룰: Sigma\.[^"]*">Sigma<\/span>/, '탐지 룰은 엔진 이름으로');
+  assert.match(row(cve(1)), /class="df df-det" title="Sigma 탐지 룰이 있습니다\.[^"]*">Sigma<\/span>/, '탐지 룰은 엔진 이름으로');
   assert.doesNotMatch(row(cve(1)), />탐지 룰</, "엔진을 가리지 않는 '탐지 룰' 태그 하나는 없다");
   assert.match(row(cve(2)), /class="df df-chk" title="nuclei 점검 템플릿[^"]*">nuclei<\/span>/, 'nuclei 는 점검 템플릿 모양으로 따로');
   assert.doesNotMatch(row(cve(2)), /df-det/, 'nuclei 만 있으면 탐지 룰 태그는 없다');
@@ -571,7 +571,7 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
   assert.match(row(cve(1)), /<span class="c-type"[^>]*>Out-of-bounds Write<\/span>/);
   assert.match(row(cve(6)), /Oracle Java SE<span class="c-ver"> · 8u112<\/span>/, '단일 버전');
   assert.doesNotMatch(row(cve(6)), /c-type/, 'CWE 가 없으면 유형 칩 없음');
-  assert.match(row(cve(1)), /class="c-date" title="CVE 공개일 2026-09-19 · CVE 레코드 갱신 미확인\. Argus가 알림을 보낸 CVE는 알림 시각이 상세의 기술 정보에 있습니다"><span class="c-date-k">공개 <\/span>2026-09-19<\/span>/,
+  assert.match(row(cve(1)), /class="c-date" title="CVE 공개일 2026-09-19 · CVE 레코드 갱신 미확인\. Argus가 알림을 보낸 CVE는 알림 시각이 상세의 기술 정보에 있습니다\."><span class="c-date-k">공개 <\/span>2026-09-19<\/span>/,
                "CVE 번호 아래 날짜는 알림 시각이 아니라 CVE 공개일 ('공개' 글자는 카드에서만 보인다, 갱신 시각을 모르면 미확인)");
   assert.doesNotMatch(html, /badge-kev|badge-msf/, '예전 위협 배지 스타일을 쓰지 않는다');
   filterIds(d, "activeFilters.search = 'nomatch';");
@@ -582,13 +582,13 @@ test('목록 — 알림 등급 정렬이면 등급이 바뀌는 곳과 쪽 맨 �
   const d = dashboard();
   filterIds(d, '');
   const html = d.el('cve-table-body').innerHTML;
-  const groups = [...html.matchAll(/<tr class="grp-row grp-(T\d)"><td colspan="5">[^]*?<b>([^<]+)<\/b><span class="grp-n">(\d+)건<\/span><span class="grp-desc">([^<]+)<\/span><\/td><\/tr>/g)]
-    .map(m => [m[1], m[2], Number(m[3]), m[4].endsWith(' · CISA KEV 먼저, 그다음 최근 공개 · 높은 EPSS 순')]);
+  const groups = [...html.matchAll(/<tr class="grp-row grp-(T\d)"><td colspan="5">[^]*?<b>([^<]+)<\/b><span class="grp-n">(\d+)건<\/span><button type="button" class="info-tip" data-action="info-tip" data-tip="([^"]+)"[^>]*>i<\/button><\/td><\/tr>/g)]
+    .map(m => [m[1], m[2], Number(m[3]), m[4].endsWith(' 같은 등급 안에서는 CISA KEV를 먼저, 그다음 최근 공개 · 높은 EPSS 순으로 놓습니다.')]);
   assert.deepEqual(groups, [['T0', '관측된 악용', 3, true], ['T1', '악용 임박', 5, true], ['T2', '관찰', 6, true], ['T3', '신호 없음', 2, true]]);
-  const descOf = tier => (html.match(new RegExp(`grp-${tier}"><td[^>]*>[^]*?<span class="grp-desc">([^<]*)<`)) || [])[1];
-  assert.equal(descOf('T0'), 'CISA KEV · VulnCheck KEV · CISA SSVC가 악용을 보고한 CVE (바로 알림) · CISA KEV 먼저, 그다음 최근 공개 · 높은 EPSS 순',
+  const descOf = tier => (html.match(new RegExp(`grp-${tier}"><td[^>]*>[^]*?data-tip="([^"]*)"`)) || [])[1];
+  assert.equal(descOf('T0'), 'CISA KEV · VulnCheck KEV · CISA SSVC가 악용을 보고한 CVE입니다. 바로 알림을 보냅니다. 같은 등급 안에서는 CISA KEV를 먼저, 그다음 최근 공개 · 높은 EPSS 순으로 놓습니다.',
                'Metasploit 은 T0 설명에 없다 (T1 으로 옮김)');
-  assert.match(descOf('T1'), /^악용 보고는 아직 없지만 Metasploit · Exploit-DB · nuclei 점검 템플릿이 공개됐거나, AI가 찾은 취약점이거나, EPSS 상위 1%인 CVE \(바로 알림\)/);
+  assert.match(descOf('T1'), /^악용 보고는 아직 없지만 Metasploit · Exploit-DB · nuclei 점검 템플릿이 공개됐거나, AI가 찾은 취약점이거나, EPSS 상위 1%인 CVE입니다\. 바로 알림을 보냅니다\./);
   // 구분 줄 바로 다음 행이 그 등급의 첫 행
   for (const [tier] of groups) {
     const after = html.slice(html.indexOf(`grp-${tier}`));
@@ -773,15 +773,16 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.match(sec('d-product'), /microsoft:windows_server_2019/, '정규화 키(CPE 형식) — CPE 원문이 아님을 밝힌다');
   assert.match(sec('d-product'), /<summary>제품 1개 더 보기<\/summary>/, '셋이 넘으면 접는다');
   assert.match(sec('d-lifecycle'), /Microsoft Windows Server[\s\S]*<b>2019<\/b>/);
-  assert.match(sec('d-lifecycle'), /사유: 수명주기를 추적하지 않는 제품/);
-  assert.match(sec('d-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10<\/summary>/, '누구의 기한인지 이름에 — 등재일 파일 전에는 등재 후 며칠을 모른다');
-  assert.match(sec('d-remedy'), /기한은 CISA가 미국 연방 민간기관에 정한 조치 기한\(BOD 22-01, 2026-06-10부터 BOD 26-04\)이며, 다른 기관 · 기업의 의무 기한은 아닙니다/);
-  assert.doesNotMatch(sec('d-remedy'), /남음|지남|위 문장은 CISA 원문/, "'N일 지남'은 없고, 원문이 없으면 원문이라고 하지 않는다");
+  assert.match(sec('d-lifecycle'), /사유: endoflife\.date에 없는 제품/);
+  assert.match(sec('d-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10<button type="button" class="info-tip"[^>]*>i<\/button><\/summary>/, '누구의 기한인지 이름에 — 등재일 파일 전에는 등재 후 며칠을 모른다');
+  assert.match(sec('d-remedy'), /data-tip="CISA가 미국 연방 민간기관에 정한 조치 기한입니다\(BOD 22-01, 2026-06-10부터 BOD 26-04\)\. 다른 기관 · 기업의 의무 기한은 아니며/);
+  assert.doesNotMatch(sec('d-remedy'), /남음|지남|>CISA 원문</, "'N일 지남'은 없고, 원문이 없으면 원문이라고 하지 않는다");
   assert.match(sec('d-evidence'), /EXPLOITATION_CONFIRMED=yes/);
   assert.match(sec('d-evidence'), /RANSOMWARE=yes/);
   assert.match(sec('d-evidence'), /KEV_RANSOMWARE/);
   assert.match(sec('d-evidence'), /endoflife\.date/);
-  assert.match(sec('d-evidence'), /수집 시각은 그 값을 담은 데이터를 만든 시각입니다/);
+  assert.match(sec('d-evidence'), /출처 날짜와 수집 시각<\/small><button type="button" class="info-tip"[^>]*data-tip="출처 날짜는 출처가 준 날짜입니다[^"]*수집 시각은 그 값을 담은 데이터를 만든 시각입니다\."/, '설명은 i 아이콘에(19차 2차) — 휴대폰에서는 표 머리글이 숨으므로 칸 제목 옆에');
+  assert.doesNotMatch(sec('d-evidence'), /<p class="d-note">출처 날짜는/, '표 아래 늘 보이던 설명 문단은 없앴다');
   assert.match(sec('d-tech'), /원문을 불러오는 중/, '원문을 아직 못 받았으면 받는 중이라고 적는다');
   assert.match(sec('d-ai'), /AI 작성 · 참고용/);
   assert.match(sec('d-ai'), /AI-ROOT-CAUSE-TEXT/);
@@ -789,7 +790,7 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.doesNotMatch(beforeAi, /AI-ROOT-CAUSE-TEXT|AI-STEP/, 'AI 분석은 사실 · 판정 칸에 섞이지 않는다');
   assert.match(d.el('modal-sev-badge').innerHTML, /Argus · 관측된 악용/, '알림 등급은 Argus 판정으로 표기');
   assert.match(d.el('modal-sev-badge').innerHTML,
-               /<details class="tier-menu"><summary class="badge badge-tier tier-T0"[^>]*>Argus · 관측된 악용<span class="tier-caret"[^]*<div class="tier-pop"><b>알림 등급 근거<\/b><ul><li>CISA KEV<\/li><\/ul><small>알림을 보낼지 정하는 기준이며 점수가 아닙니다<\/small><\/div><\/details>/,
+               /<details class="tier-menu"><summary class="badge badge-tier tier-T0"[^>]*>Argus · 관측된 악용<span class="tier-caret"[^]*<div class="tier-pop"><b>알림 등급 근거<\/b><ul><li>CISA KEV<\/li><\/ul><small>알림을 보낼지 정하는 기준이며 점수가 아닙니다\.<\/small><\/div><\/details>/,
                '등급 배지를 누르면 근거');
   assert.equal(d.el('modal-title').textContent, '테스트 취약점 1', '제목 칸에는 제목 글자만');
   assert.equal(d.el('modal-type').hidden, false);
@@ -861,7 +862,7 @@ test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아�
   // 룰이 있다고만 기록되고 어떤 룰인지 없으면 미확인 — 목록 대신 출처 표에 사유
   d.run("showDetail('CVE-2026-0009')");
   const official = detailSec(d.el('modal-body').innerHTML, 'd-threat');
-  assert.match(official, /data-panel="detection"[^>]*class="st-chip st-unknown" title="룰이 있다고만 기록되고 어떤 룰인지 남아 있지 않음[^"]*">탐지 룰 <b>미확인<\/b>/);
+  assert.match(official, /data-panel="detection"[^>]*class="st-chip st-unknown" title="[^"]*어떤 룰인지 기록 없음[^"]*">탐지 룰 <b>미확인<\/b>/);
   assert.match(official, /id="d-panel-detection" hidden>[\s\S]*?<table class="ev-table">[\s\S]*?공개 룰 저장소[\s\S]*?어떤 룰인지 기록 없음/);
   assert.doesNotMatch(official, /class="rule-list"/);
   // 탐지 룰과 점검 템플릿이 함께 있으면 — 확인된 줄에는 탐지 룰 출처만, 템플릿은 뒤에 따로
@@ -944,9 +945,9 @@ test('상세 — 원문(cve-facts) · 원 출처 날짜(cve-evidence)가 있으�
   d.run("showDetail('CVE-2026-0001')");
   const body = d.el('modal-body').innerHTML;
   assert.match(d.el('modal-scores').innerHTML, /CISA KEV 등재<\/span><span class="vl">2026-09-01<\/span><span class="sub">26일 전<\/span>/, '등재 후 며칠 — 데이터 기준일(09-27) 기준');
-  assert.match(detailSec(body, 'd-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10 <span class="d-muted">\(등재 후 39일\)<\/span><\/summary>/,
+  assert.match(detailSec(body, 'd-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10 <span class="d-muted">\(등재 후 39일\)<\/span><button type="button" class="info-tip"[^>]*>i<\/button><\/summary>/,
                '등재 후 며칠을 줬는지 = CISA 가 본 급한 정도');
-  assert.match(detailSec(body, 'd-remedy'), /<p class="d-note">위 문장은 CISA 원문입니다\. 기한은/);
+  assert.match(detailSec(body, 'd-remedy'), /Apply mitigations per vendor instructions\.<span class="origin-tag is-source">CISA 원문<\/span>/);
   assert.match(detailSec(body, 'd-threat'), /KEV 등재일 <b>2026-09-01<\/b>/);
   assert.match(detailSec(body, 'd-threat'), /필요 조치 \(CISA 원문\): Apply mitigations per vendor instructions\./);
   assert.match(detailSec(body, 'd-threat'), /exploit\/windows\/http\/example_rce<\/code> · 등급 excellent · 점검\(check\) 지원 · 취약점 공개일 2026-08-30/);
@@ -1080,17 +1081,17 @@ test('조건 줄 — 조건 칩은 늘 모두 보이고(접지 않음) 칩에는
   assert.deepEqual(terms('source-chips'), ['has:vulncheck-kev', 'has:ssvc-active', 'has:metasploit', 'has:edb', 'has:poc', 'has:nuclei', 'has:ai']);
   assert.deepEqual(terms('engine-chips'), ['has:snort', 'has:suricata', 'has:sigma', 'has:yara', 'has:splunk', 'has:crowdsec',
                                            'has:sentinel', 'has:secops', 'has:elastic']);
-  assert.match(d.el('engine-chips').innerHTML, /data-term="has:elastic"\s+title="Elastic 탐지 룰 있음 \(elastic\/detection-rules\)/);
+  assert.match(d.el('engine-chips').innerHTML, /data-term="has:elastic"\s+title="Elastic 탐지 룰이 있는 CVE입니다\. 룰 출처는 elastic\/detection-rules입니다\./);
   assert.deepEqual(terms('state-chips'), ['no:patch', 'unknown:eol']);
-  assert.match(d.el('engine-chips').innerHTML, /class="q-chip is-source g-defense" data-term="has:snort"\s+title="Snort 2 · Snort 3 탐지 룰 있음 \(ET Open · Snort Community · VulnCheck\) \(검색어 has:snort, 전체 0건\)">\s*<i><\/i>Snort<\/button>/);
-  assert.match(d.el('engine-chips').innerHTML, /data-term="has:crowdsec"\s+title="CrowdSec AppSec · CrowdSec 시나리오 탐지 룰 있음 \(CrowdSec Hub\)/);
+  assert.match(d.el('engine-chips').innerHTML, /class="q-chip is-source g-defense" data-term="has:snort"\s+title="Snort 2 · Snort 3 탐지 룰이 있는 CVE입니다\. 룰 출처는 ET Open · Snort Community · VulnCheck입니다\. \(검색어 has:snort, 전체 0건\)">\s*<i><\/i>Snort<\/button>/);
+  assert.match(d.el('engine-chips').innerHTML, /data-term="has:crowdsec"\s+title="CrowdSec AppSec · CrowdSec 시나리오 탐지 룰이 있는 CVE입니다\. 룰 출처는 CrowdSec Hub입니다\./);
   assert.match(d.el('engine-chips').innerHTML, /data-term="has:sigma"[^>]*전체 1건\)">\s*<i><\/i>Sigma</, '건수는 검색어로 센 값');
-  assert.match(src, /data-term="has:nuclei"[^>]*title="nuclei 점검 템플릿 있음\. [^"]*탐지 룰에는 넣지 않습니다/);
+  assert.match(src, /data-term="has:nuclei"[^>]*title="nuclei 점검 템플릿이 있는 CVE입니다\. [^"]*탐지 룰에는 넣지 않습니다\./);
   // 출처가 판단하지 못한 CVE 가 많은 칩 — 출처가 판단한 CVE 수 · 비율 · 미확인 수를 지금 데이터로 세어 설명에
   const agg = d.run('liveAggregate()');
   for (const [term, code] of [['has:auto', 'AUTOMATABLE'], ['has:ransom', 'RANSOMWARE'], ['lifecycle:eol', 'EOL_AFFECTED'], ['has:patch', 'PATCH_AVAILABLE']]) {
     const judged = agg.signals[code].yes + agg.signals[code].no;
-    const note = `출처가 판단한 CVE는 ${judged}건(추적 중인 CVE의 ${(judged / 16 * 100).toFixed(1)}%)이고, 나머지 ${16 - judged}건은 미확인입니다 (검색어 ${term},`;
+    const note = `출처가 판단한 CVE는 ${judged}건(추적 중인 CVE의 ${(judged / 16 * 100).toFixed(1)}%)이고, 나머지 ${16 - judged}건은 미확인입니다. (검색어 ${term},`;
     assert.ok(unesc(quick.match(new RegExp(`data-term="${term}"[^>]*title="([^"]*)"`))[1]).includes(`. ${note}`), `${term}: ${note}`);
   }
   const fxRows = d.run('__fx.cves');
@@ -1099,8 +1100,8 @@ test('조건 줄 — 조건 칩은 늘 모두 보이고(접지 않음) 칩에는
   assert.equal(agg.signals.RANSOMWARE.no, 0, "랜섬웨어는 출처가 '있음'만 적어 판단한 CVE = 있음");
   assert.doesNotMatch(quick, /data-term="has:kev"[^>]*출처가 판단한/, '미확인이 없는 신호에는 적지 않는다');
   // VulnCheck KEV 는 CISA KEV 항목도 싣는다 — 악용 근거 · VulnCheck KEV 칩 설명에
-  assert.match(quick, /data-term="has:kev"[^>]*title="[^"]*실제 악용 보고를 근거로 합니다 \(검색어 has:kev,/);
-  assert.match(src, /data-term="has:vulncheck-kev"[^>]*title="VulnCheck KEV 등재\. VulnCheck KEV는 CISA KEV 항목도 함께 싣습니다/);
+  assert.match(quick, /data-term="has:kev"[^>]*title="[^"]*실제 악용 보고를 근거로 합니다\. \(검색어 has:kev,/);
+  assert.match(src, /data-term="has:vulncheck-kev"[^>]*title="VulnCheck KEV에 등재된 CVE입니다\. VulnCheck KEV는 CISA KEV 항목도 함께 싣습니다/);
   // '필터' 숫자 = 필터 안에 들어 있는 조건만 — 검색어와 조건 줄에 늘 보이는 CVSS · EPSS 는 세지 않는다(나란히 보기도 같다)
   d.run("activeFilters.cvssMin = 7; activeFilters.vendor = 'Microsoft'; renderChips();");
   assert.equal(d.el('filter-count').textContent, '1');
@@ -1292,7 +1293,7 @@ test('상세 — 미확인의 사유 (점수 없음 · 추적 밖 제품 · endo
   assert.match(d.el('modal-scores').innerHTML, /점수 없음<\/span><\/span><span class="sub">0점이 아니라 미확인/);
   const b5 = d.el('modal-body').innerHTML;
   assert.match(b5, /class="none-card"[\s\S]*?확인된 위협 신호 없음[\s\S]*?7개 항목 중 없음 3 · 미확인 4/);
-  assert.match(b5, /st-chip st-unknown" title="수명주기를 추적하지 않는 제품이 있음[^"]*">EOL <b>미확인<\/b>/, '미확인은 사유를 붙인다');
+  assert.match(b5, /st-chip st-unknown" title="[^"]*endoflife\.date에 없는 제품이 있음[^"]*">EOL <b>미확인<\/b>/, '미확인은 사유를 붙인다');
   assert.doesNotMatch(d.el('modal-signals').innerHTML, /c-none|lc-none/, '머리글에는 확인된 것만');
   d.run("showDetail('CVE-2026-0012')");
   assert.match(d.el('modal-body').innerHTML, /lc-unresolved[\s\S]*OpenSSH[\s\S]*사유: endoflife\.date에 없는 제품/);
@@ -1351,7 +1352,7 @@ test('제품 수명주기 — 분류를 펴면 이름 격자, 제품을 누르�
   assert.match(html, /data-kind="지난 버전">지난 버전 1개 더 보기</);
   assert.match(html, /<td data-label="EOL" class="lc-eol">2026-10-27<span class="lc-dday" title="EOL까지 30일">D-30<\/span>/);
   assert.match(html, /lc-UNKNOWN[\s\S]*?<span class="lc-phase">제조사 단계: Maintenance Support<\/span>/, 'UNKNOWN 은 제조사 단계 이름을 함께');
-  assert.match(html, /<th>버전<\/th><th>상태<\/th><th>출시<\/th><th title="제조사의 'Active Support' 단계가 끝나는 날">기본 지원 종료<\/th><th title="[^"]*">EOL<\/th><th>최신 버전<\/th>/,
+  assert.match(html, /<th>버전<\/th><th>상태<\/th><th>출시<\/th><th title="제조사의 'Active Support' 단계가 끝나는 날입니다\.">기본 지원 종료<\/th><th title="[^"]*">EOL<\/th><th>최신 버전<\/th>/,
                '제품에 있는 단계만 칸으로(Kubernetes 는 확장 지원 없음)');
   assert.doesNotMatch(html, /보안 지원 종료|릴리스/);
   assert.match(html, /별칭 k8s/);
@@ -1519,7 +1520,7 @@ test('별칭 · 화제도 — 목록 배지 · 별칭 검색 · poc: 검색어 �
   filterIds(d, '');
   const html = d.el('cve-table-body').innerHTML;
   const row = id => html.split('<tr ').find(r => r.includes(`data-id="${id}"`));
-  assert.match(row(cve(2)), /<span class="tag-name" title="별칭: [^"]*공개 PoC 저장소 55개[^"]*악용 근거는 아닙니다">Java4Shell<\/span>/);
+  assert.match(row(cve(2)), /<span class="tag-name" title="별칭: [^"]*공개 PoC 저장소 55개[^"]*악용 근거는 아닙니다\.">Java4Shell<\/span>/);
   assert.match(row(cve(3)), /다른 이름 HTTP2Shell[^"]*">PHP2Shell</);
   assert.doesNotMatch(row(cve(1)), /tag-name/, '별칭이 없으면 배지도 없다');
   // 상세 — 머리글 배지, PoC 행은 저장소 수(링크는 판정 때 실은 앞 몇 개)

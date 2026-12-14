@@ -74,31 +74,31 @@
   const SIGNALS = [
     { code: 'EXPLOITATION_CONFIRMED', group: 'exploitation', short: '악용 근거', key: 'kev',
       question: '실제 악용 근거가 있는가',
-      def: 'CISA KEV · VulnCheck KEV에 등재됐거나 CISA SSVC가 악용 진행 중(active)으로 판정한 경우입니다. 셋 다 실제 악용 보고를 근거로 합니다' },
+      def: 'CISA KEV · VulnCheck KEV에 등재됐거나 CISA SSVC가 악용 진행 중(active)으로 판정한 경우입니다. 셋 다 실제 악용 보고를 근거로 합니다.' },
     { code: 'CISA_KEV', group: 'exploitation', short: 'CISA KEV', key: 'cisa-kev',
-      question: 'CISA KEV에 등재됐는가', def: 'CISA의 악용 확인 취약점 목록(KEV) 등재 여부' },
+      question: 'CISA KEV에 등재됐는가', def: 'CISA의 악용 확인 취약점 목록(KEV)에 등재된 경우입니다.' },
     { code: 'PUBLIC_EXPLOIT', group: 'weaponization', short: '공개 익스플로잇', key: 'exploit',
       question: '공개된 익스플로잇이 있는가',
-      def: 'Exploit-DB 항목, Metasploit 모듈, 공개 PoC 저장소 중 하나 이상이 있는 경우입니다. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다' },
+      def: 'Exploit-DB 항목, Metasploit 모듈, 공개 PoC 저장소 중 하나 이상이 있는 경우입니다. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다.' },
     { code: 'AUTOMATABLE', group: 'automation', short: '자동화 가능', key: 'auto',
-      question: '자동화된 대량 공격이 가능한가', def: 'CISA SSVC가 자동화 가능(yes)으로 판정한 경우입니다. 판정이 없으면 미확인입니다' },
+      question: '자동화된 대량 공격이 가능한가', def: 'CISA SSVC가 자동화 가능(yes)으로 판정한 경우입니다. 판정이 없으면 미확인입니다.' },
     { code: 'RANSOMWARE', group: 'ransomware', short: '랜섬웨어', key: 'ransom',
       question: '랜섬웨어 캠페인에 쓰였는가',
-      def: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됨(Known)으로 적힌 경우입니다. KEV가 확인하지 못했거나(Unknown) KEV에 없으면 미확인입니다' },
+      def: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됨(Known)으로 적힌 경우입니다. KEV가 확인하지 못했거나(Unknown) KEV에 없으면 미확인입니다.' },
     { code: 'EOL_AFFECTED', group: 'lifecycle', short: 'EOL 포함', key: 'eol',
       question: '영향 버전 중 지원이 끝난(EOL) 것이 있는가',
-      def: '영향 버전 중 하나 이상이 오늘 기준 지원 종료(EOL)인 경우입니다(endoflife.date 기준). 취약점 심각도가 아니라 제품의 지원 상태입니다' },
+      def: '영향 버전 중 하나 이상이 오늘 기준 지원 종료(EOL)인 경우입니다(endoflife.date 기준). 취약점 심각도가 아니라 제품의 지원 상태입니다.' },
     { code: 'PATCH_AVAILABLE', group: 'remediation', short: '수정 버전', key: 'patch',
       question: '수정 버전이 있는가',
-      def: 'OSV에 이 CVE의 수정 버전이 하나 이상 있는 경우입니다. OSV 기록은 있는데 수정 버전이 없으면 없음, OSV 기록이 없으면 미확인입니다' },
+      def: 'OSV에 이 CVE의 수정 버전이 하나 이상 있는 경우입니다. OSV 기록은 있는데 수정 버전이 없으면 없음, OSV 기록이 없으면 미확인입니다.' },
     { code: 'PUBLIC_DETECTION', group: 'detection', short: '탐지 룰', key: 'detection',
       question: '공개된 탐지 룰이 있는가',
-      def: 'Argus가 모으는 공개 저장소에 Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · Microsoft Sentinel · Google SecOps · Elastic 룰이 하나 이상 있는 경우입니다. nuclei 점검 템플릿은 넣지 않습니다' },
+      def: 'Argus가 모으는 공개 저장소에 Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · Microsoft Sentinel · Google SecOps · Elastic 룰이 하나 이상 있는 경우입니다. nuclei 점검 템플릿은 넣지 않습니다.' },
     { code: 'HIGH_EPSS', group: 'scores', short: 'EPSS 상위 5%', key: 'high-epss',
       question: '악용 확률 예측이 높은가',
-      def: 'EPSS 백분위 95 이상인 경우입니다(백분위가 없으면 확률 9.3% 이상). 예측값이며 악용이 확인됐다는 뜻은 아닙니다' },
+      def: 'EPSS 백분위 95 이상인 경우입니다(백분위가 없으면 확률 9.3% 이상). 예측값이며 악용이 확인됐다는 뜻은 아닙니다.' },
     { code: 'CRITICAL_CVSS', group: 'scores', short: 'CVSS 9+', key: 'critical',
-      question: 'CVSS 기본 점수가 9.0 이상인가', def: 'CVSS 기본 점수가 9.0 이상인 경우입니다. 점수가 없으면 미확인입니다' },
+      question: 'CVSS 기본 점수가 9.0 이상인가', def: 'CVSS 기본 점수가 9.0 이상인 경우입니다. 점수가 없으면 미확인입니다.' },
   ];
   const SIGNAL = Object.fromEntries(SIGNALS.map(s => [s.code, s]));
   const SIGNAL_BY_KEY = Object.fromEntries(SIGNALS.map(s => [s.key, s.code]));
@@ -108,25 +108,25 @@
   // 신호 조합 — 두 신호가 모두 yes 일 때만 만든다. '!' 는 명시적 no (unknown 은 해당 없음).
   const CORRELATIONS = [
     { code: 'KEV_EOL', parts: ['CISA_KEV', 'EOL_AFFECTED'], short: 'KEV × EOL',
-      label: 'CISA KEV에 있고 영향 버전 중 EOL이 있음', query: 'has:cisa-kev lifecycle:eol' },
+      label: 'CISA KEV에 있고 영향 버전 중 EOL이 있는 CVE', query: 'has:cisa-kev lifecycle:eol' },
     { code: 'KEV_PUBLIC_EXPLOIT', parts: ['CISA_KEV', 'PUBLIC_EXPLOIT'], short: 'KEV × 공개 익스플로잇',
-      label: 'CISA KEV에 있고 공개 익스플로잇도 있음', query: 'has:cisa-kev has:exploit' },
+      label: 'CISA KEV에 있고 공개 익스플로잇도 있는 CVE', query: 'has:cisa-kev has:exploit' },
     { code: 'KEV_AUTOMATABLE', parts: ['CISA_KEV', 'AUTOMATABLE'], short: 'KEV × 자동화',
-      label: 'CISA KEV에 있고 SSVC가 자동화 가능으로 판정', query: 'has:cisa-kev has:auto' },
+      label: 'CISA KEV에 있고 SSVC가 자동화 가능으로 판정한 CVE', query: 'has:cisa-kev has:auto' },
     { code: 'KEV_RANSOMWARE', parts: ['CISA_KEV', 'RANSOMWARE'], short: 'KEV × 랜섬웨어',
-      label: 'CISA KEV에 있고 랜섬웨어 캠페인 사용이 확인됨', query: 'has:cisa-kev has:ransom' },
+      label: 'CISA KEV에 있고 랜섬웨어 캠페인 사용이 확인된 CVE', query: 'has:cisa-kev has:ransom' },
     { code: 'HIGH_EPSS_KEV', parts: ['HIGH_EPSS', 'CISA_KEV'], short: 'EPSS 상위 5% × KEV',
-      label: 'EPSS 상위 5%이면서 CISA KEV에 있음', query: 'has:high-epss has:cisa-kev' },
+      label: 'EPSS 상위 5%이면서 CISA KEV에 있는 CVE', query: 'has:high-epss has:cisa-kev' },
     { code: 'CRITICAL_PUBLIC_EXPLOIT', parts: ['CRITICAL_CVSS', 'PUBLIC_EXPLOIT'], short: 'CVSS 9+ × 공개 익스플로잇',
-      label: 'CVSS 9.0 이상이고 공개 익스플로잇도 있음', query: 'cvss:>=9 has:exploit' },
+      label: 'CVSS 9.0 이상이고 공개 익스플로잇도 있는 CVE', query: 'cvss:>=9 has:exploit' },
     { code: 'CRITICAL_EOL', parts: ['CRITICAL_CVSS', 'EOL_AFFECTED'], short: 'CVSS 9+ × EOL',
-      label: 'CVSS 9.0 이상이고 영향 버전 중 EOL이 있음', query: 'cvss:>=9 lifecycle:eol' },
+      label: 'CVSS 9.0 이상이고 영향 버전 중 EOL이 있는 CVE', query: 'cvss:>=9 lifecycle:eol' },
     { code: 'PATCH_EXPLOITED', parts: ['PATCH_AVAILABLE', 'EXPLOITATION_CONFIRMED'], short: '수정 버전 × 악용 근거',
-      label: '악용 근거가 있고 수정 버전도 나와 있음 (바로 적용할 대상)', query: 'has:patch has:kev' },
+      label: '악용 근거가 있고 수정 버전도 나와 있는 CVE', query: 'has:patch has:kev' },
     { code: 'EXPLOIT_NO_FIX', parts: ['PUBLIC_EXPLOIT', '!PATCH_AVAILABLE'], short: '공개 익스플로잇 × 수정 기록 없음',
-      label: '공개 익스플로잇이 있는데 OSV에 수정 버전 기록이 없음', query: 'has:exploit no:patch' },
+      label: '공개 익스플로잇이 있는데 OSV에 수정 버전 기록이 없는 CVE', query: 'has:exploit no:patch' },
     { code: 'EOL_NO_FIX', parts: ['EOL_AFFECTED', '!PATCH_AVAILABLE'], short: 'EOL × 수정 기록 없음',
-      label: '영향 버전 중 EOL이 있고 OSV에 수정 버전 기록이 없음', query: 'lifecycle:eol no:patch' },
+      label: '영향 버전 중 EOL이 있고 OSV에 수정 버전 기록이 없는 CVE', query: 'lifecycle:eol no:patch' },
   ];
   const CORRELATION = Object.fromEntries(CORRELATIONS.map(c => [c.code, c]));
 
@@ -136,17 +136,17 @@
 
   const REASON = {
     cvss_unscored: 'CVSS 점수 없음',
-    epss_unscored: 'EPSS 미채점 (새 CVE는 아직 채점 전일 수 있음)',
+    epss_unscored: 'EPSS 미채점',
     ssvc_missing: 'CISA SSVC 판정 없음',
     kev_unknown: 'KEV가 랜섬웨어 사용을 확인하지 못함(Unknown)',
     not_in_kev: 'KEV에 없어 랜섬웨어 사용 여부 미확인',
-    no_osv_record: 'OSV 기록 없음 (OSV가 다루지 않는 제품이거나 아직 수집 전)',
+    no_osv_record: 'OSV 기록 없음',
     no_affected: '영향 제품 정보 없음',
-    untracked: '수명주기를 추적하지 않는 제품이 있음 (endoflife.date에 연결 안 됨)',
+    untracked: 'endoflife.date에 없는 제품이 있음',
     unresolved: '제품은 찾았지만 영향 버전이 어느 릴리스인지 정하지 못함',
     status_unknown: '제조사 일정에 보안·확장 지원 단계가 없어 상태를 정하지 못함',
     lifecycle_unloaded: '수명주기 데이터를 불러오지 못함',
-    rules_unlisted: '룰이 있다고만 기록되고 어떤 룰인지 남아 있지 않음 (nuclei 점검 템플릿일 수 있음)',
+    rules_unlisted: '어떤 룰인지 기록 없음',
   };
 
   /* ---------- 기본 판정 (목록·검색·통계가 쓰는 빠른 경로) ---------- */
@@ -284,13 +284,13 @@
   const CONFLICTS = [
     { code: 'EXPLOITATION_SSVC', key: 'exploitation', subject: '악용 근거',
       label: 'KEV에는 있는데 CISA SSVC는 악용 진행 중(active)으로 판정하지 않음',
-      rule: '한 출처라도 악용을 보고하면 악용 근거가 있는 것으로 봅니다' },
+      rule: '한 출처라도 악용을 보고하면 악용 근거가 있는 것으로 봅니다.' },
     { code: 'EXPLOIT_SSVC', key: 'exploit', subject: '공개 익스플로잇',
       label: 'CISA SSVC는 공개 PoC 없음(none)으로 판정했는데 Exploit-DB · Metasploit · PoC 목록에 있음',
-      rule: '공개 목록에 있으면 공개 익스플로잇이 있는 것으로 봅니다. SSVC 판정 뒤에 공개됐을 수 있습니다' },
+      rule: '공개 목록에 있으면 공개 익스플로잇이 있는 것으로 봅니다. SSVC 판정 뒤에 공개됐을 수 있습니다.' },
     { code: 'CVSS_VERSIONS', key: 'cvss', subject: 'CVSS',
       label: 'CVSS 버전(4.0 · 3.x)마다 심각도 등급이 다름',
-      rule: '대표값은 가장 높은 점수입니다(같으면 4.0 → 3.1 → 3.0 순). 다른 버전 점수도 함께 보여 줍니다' },
+      rule: '대표값은 가장 높은 점수입니다(같으면 4.0 → 3.1 → 3.0 순). 다른 버전 점수도 함께 보여 줍니다.' },
   ];
   const CONFLICT = Object.fromEntries(CONFLICTS.map(c => [c.code, c]));
 
@@ -438,7 +438,7 @@
     const id = ruleSid(r);
     if (ruleSource(r) === 'snort-community') {
       return id ? { url: `https://www.snort.org/rule-docs/${id.gid}-${id.sid}`, text: '룰 설명', size: null,
-                    title: "snort.org 룰 문서. 문서가 아직 없는 룰은 '문서 없음' 화면이 열립니다" } : null;
+                    title: "snort.org 룰 문서입니다. 문서가 아직 없는 룰은 '문서 없음' 화면이 열립니다." } : null;
     }
     const dir = ET_DIR[r.engine];
     const files = dir ? ET_FILES[dir] : null;
@@ -447,8 +447,8 @@
     const file = `emerging-${cat}.rules`, size = files[cat];
     return { url: `https://rules.emergingthreats.net/open/${dir}/rules/${file}${id ? `#:~:text=sid:${id.sid};` : ''}`,
              text: '원문 파일', size, file,
-             title: `ET Open 공식 분류 파일 ${file}(${size < 1 ? '1MB 미만' : `약 ${size}MB`}, 2026-09-30 기준)${
-               id ? `. 크롬 계열 브라우저에서는 SID ${id.sid} 줄로 바로 옮겨 갑니다` : ''}` };
+             title: `ET Open 공식 분류 파일 ${file}입니다(${size < 1 ? '1MB 미만' : `약 ${size}MB`}, 2026-09-30 기준).${
+               id ? ` 크롬 계열 브라우저에서는 SID ${id.sid} 줄로 바로 옮겨 갑니다.` : ''}` };
   }
 
   const row = (source, status, value, extra) => {
@@ -480,7 +480,7 @@
     const rows = [];
     rows.push(cve.has_public_exploit
       ? row('Exploit-DB', 'hit', '항목 있음', { kind: 'artifact', url: cve._exploit_db_url || URL.exploitdb,
-                                                 basis: 'CVE ID', detail: '원문은 싣지 않고 링크만 둡니다' })
+                                                 basis: 'CVE ID', detail: '원문은 싣지 않고 링크만 둡니다.' })
       : row('Exploit-DB', 'miss', '항목 없음', { kind: 'artifact', basis: 'CVE ID' }));
     const mods = (cve.metasploit_modules || []).filter(Boolean);
     rows.push(cve.has_metasploit_module
@@ -493,11 +493,11 @@
     rows.push(cve.has_poc
       ? row('PoC-in-GitHub', 'hit', pocTotal ? `공개 저장소 ${pocTotal}개` : '공개 PoC 있음',
             { kind: 'artifact', url: URL.poc, basis: 'CVE ID', links: pocs,
-              detail: `${pocTotal > pocs.length ? `링크는 앞 ${pocs.length}개만 싣습니다. ` : ''}PoC가 공개됐다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다` })
+              detail: `${pocTotal > pocs.length ? `링크는 앞 ${pocs.length}개만 싣습니다. ` : ''}PoC가 공개됐다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다.` })
       : row('PoC-in-GitHub', 'miss', '없음', { kind: 'artifact', basis: 'CVE ID' }));
     if (cve.ssvc_exploitation === 'poc') {
       rows.push(row('CISA SSVC', 'info', ssvcExploitationLabel('poc'), { kind: 'assessment', url: URL.cveRecord(cve.id),
-        basis: 'CVE ID', detail: 'CISA 판정: 공개 PoC나 잘 알려진 공격 방법이 있음. 개별 익스플로잇 링크는 아닙니다' }));
+        basis: 'CVE ID', detail: 'CISA는 공개 PoC나 잘 알려진 공격 방법이 있다고 판정했습니다. 개별 익스플로잇 링크는 아닙니다.' }));
     }
     return rows;
   }
@@ -505,15 +505,15 @@
   function automationRows(cve) {
     const a = cve.ssvc_automatable || null;
     const rows = [a === 'yes'
-      ? row('CISA SSVC', 'hit', 'Automatable: yes', { kind: 'assessment', url: URL.cveRecord(cve.id), basis: 'CVE ID',
-                                                       detail: '정찰부터 공격까지 자동화할 수 있어 대량 스캔 대상이 되기 쉽습니다' })
+      ? row('CISA SSVC', 'hit', '자동화 가능(yes)', { kind: 'assessment', url: URL.cveRecord(cve.id), basis: 'CVE ID',
+                                                       detail: '정찰부터 공격까지 자동화할 수 있어 대량 스캔 대상이 되기 쉽습니다.' })
       : a
-        ? row('CISA SSVC', 'miss', `Automatable: ${a}`, { kind: 'assessment', url: URL.cveRecord(cve.id), basis: 'CVE ID' })
+        ? row('CISA SSVC', 'miss', a === 'no' ? '자동화 어려움(no)' : `자동화 판정 ${a}`, { kind: 'assessment', url: URL.cveRecord(cve.id), basis: 'CVE ID' })
         : row('CISA SSVC', 'unknown', '판정 없음', { kind: 'assessment', basis: 'CVE ID' })];
     if (cve.ssvc_technical_impact) {
-      rows.push(row('CISA SSVC', 'info', `Technical Impact: ${cve.ssvc_technical_impact}`, {
+      rows.push(row('CISA SSVC', 'info', cve.ssvc_technical_impact === 'total' ? '완전 장악(total)' : cve.ssvc_technical_impact === 'partial' ? '일부 영향(partial)' : `기술적 영향 ${cve.ssvc_technical_impact}`, {
         kind: 'assessment', url: URL.cveRecord(cve.id), basis: 'CVE ID',
-        detail: cve.ssvc_technical_impact === 'total' ? '공격에 성공하면 시스템 전체를 제어할 수 있음' : '영향이 일부에 그침' }));
+        detail: cve.ssvc_technical_impact === 'total' ? '공격에 성공하면 시스템 전체를 제어할 수 있습니다.' : '영향이 일부에 그칩니다.' }));
     }
     return rows;
   }
@@ -588,16 +588,16 @@
                       { kind: info.kind, engine, url, basis: 'CVE ID', sid: sid || undefined, source_name: sourceFor(first, engine) || info.source,
                         license: terms.license, author: first.author || '', count: found.length || 1, removed: gone || undefined,
                         detail: info.kind === 'check'
-                          ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 탐지 룰이 아니며 공격에도 쓰일 수 있습니다'
-                          : gone ? `${gone === found.length ? '' : `${found.length}개 중 `}${gone}개는 Splunk가 ESCU에서 뺀 룰입니다(참고용)` : '' }));
+                          ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 탐지 룰이 아니며 공격에도 쓰일 수 있습니다.'
+                          : gone ? `${gone === found.length ? '' : `${found.length}개 중 `}${gone}개는 Splunk가 ESCU에서 뺀 룰이라 참고용입니다.` : '' }));
       }
     }
     if (!rows.length) {
       rows.push(cve.has_official_rules
         ? row('공개 룰 저장소', 'unknown', '어떤 룰인지 기록 없음', { kind: 'detect', basis: 'CVE ID',
-            detail: '룰이 있다고만 기록돼 있고 엔진과 룰 내용이 남아 있지 않습니다. nuclei 점검 템플릿일 수도 있어 탐지 룰로 세지 않습니다' })
+            detail: '룰이 있다고만 기록돼 있고 엔진과 룰 내용이 남아 있지 않습니다. nuclei 점검 템플릿일 수도 있어 탐지 룰로 세지 않습니다.' })
         : row('공개 룰 저장소', 'miss', '찾은 탐지 룰 없음',
-              { kind: 'detect', basis: 'CVE ID', detail: '탐지 룰 엔진 9종과 nuclei 점검 템플릿에서 찾아봄' }));
+              { kind: 'detect', basis: 'CVE ID', detail: '탐지 룰 엔진 9종과 nuclei 점검 템플릿에서 찾아봤습니다.' }));
     }
     return rows;
   }
@@ -622,14 +622,14 @@
         fixed, packages: Object.keys(pkgMap || {}) }));
     } else if (state === 'no') {
       rows.push(row('OSV', 'miss', '수정 버전 기록 없음', { kind: 'record', url: URL.osv(cve.id), basis: 'CVE ID·별칭',
-        packages: Object.keys(pkgMap || {}), detail: 'OSV에 영향 패키지는 있지만 수정 버전이 기록되지 않았습니다' }));
+        packages: Object.keys(pkgMap || {}), detail: 'OSV에 영향 패키지는 있지만 수정 버전이 기록되지 않았습니다.' }));
     } else {
       rows.push(row('OSV', 'unknown', 'OSV 기록 없음', { kind: 'record', basis: 'CVE ID·별칭',
-        detail: 'OSV가 다루지 않는 제품이거나 아직 수집 전입니다. 패치가 없다는 뜻은 아닙니다' }));
+        detail: 'OSV가 다루지 않는 제품이거나 아직 수집 전입니다. 패치가 없다는 뜻은 아닙니다.' }));
     }
     if (cve.is_kev && cve.kev_due_date) {
       rows.push(row('CISA KEV', 'info', `미 연방기관 기한 ${cve.kev_due_date}`, { kind: 'listing', url: URL.kev, basis: 'CVE ID',
-        detail: 'CISA가 미국 연방 민간기관에 정한 패치 · 완화 기한입니다. 다른 기관 · 기업의 의무 기한은 아닙니다' }));
+        detail: 'CISA가 미국 연방 민간기관에 정한 패치 · 완화 기한입니다. 다른 기관 · 기업의 의무 기한은 아닙니다.' }));
     }
     return rows;
   }

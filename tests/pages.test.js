@@ -188,7 +188,7 @@ test('목록에서 상세 — 조각을 못 받으면 있는 것으로 그리고
   const list = await open('cve.html?view=cves', files);
   const body = await detailBody(list, id);
   assert.match(body, /상세 정보 일부\(AI 분석 · 탐지 룰 · 참고 링크 · 원문\)를 불러오지 못했습니다/);
-  assert.match(body, /<span class="lc-na">원문을 불러오지 못했습니다<\/span>/);
+  assert.match(body, /<span class="lc-na">원문을 불러오지 못했습니다\.<\/span>/);
   assert.match(body, /id="d-threat"/, '목록 행으로 그릴 수 있는 칸은 그린다');
 });
 

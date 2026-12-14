@@ -120,20 +120,20 @@
       const src = [cve.is_kev && 'CISA KEV', cve.is_vulncheck_kev && 'VulnCheck KEV',
                    cve.ssvc_exploitation === 'active' && 'SSVC active'].filter(Boolean);
       threat.push({ kind: 'exploit', label: EXPLOIT_SHORT[src[0]] || src[0], extra: src.length > 1 ? `외 ${src.length - 1}` : '',
-                    title: `악용 근거: ${src.join(' · ')}` });
+                    title: `${src.join(' · ')}에서 악용이 보고됐습니다.` });
     }
     if (s.RANSOMWARE === 'yes') {
-      threat.push({ kind: 'exploit', label: '랜섬웨어', extra: '', title: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됨' });
+      threat.push({ kind: 'exploit', label: '랜섬웨어', extra: '', title: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됐습니다.' });
     }
     if (s.PUBLIC_EXPLOIT === 'yes') {
       const src = [cve.has_metasploit_module && 'MSF', cve.has_public_exploit && 'EDB', cve.has_poc && 'PoC'].filter(Boolean);
       const names = [cve.has_metasploit_module && 'Metasploit 모듈', cve.has_public_exploit && 'Exploit-DB 항목',
                      cve.has_poc && 'PoC 저장소'].filter(Boolean);
       threat.push({ kind: 'weapon', label: src.join('·') || '공개 익스플로잇', extra: '',
-                    title: `공개 익스플로잇: ${names.join(' · ')}. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다` });
+                    title: `공개 익스플로잇(${names.join(' · ')})이 있습니다. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다.` });
     }
     if (s.AUTOMATABLE === 'yes') {
-      threat.push({ kind: 'auto', label: '자동화', extra: '', title: 'CISA SSVC 판정: 자동화 가능 (정찰부터 공격까지 자동화할 수 있음)' });
+      threat.push({ kind: 'auto', label: '자동화', extra: '', title: 'CISA SSVC가 자동화 가능으로 판정했습니다. 정찰부터 공격까지 자동화할 수 있다는 뜻입니다.' });
     }
     const aff = e.affected || [];
     const shown = e.shown || aff[0] || {};
@@ -147,8 +147,8 @@
         const relName = first ? `${((e.lcProducts || {})[first.slug] || {}).label || first.slug} ${first.rel.cycle}` : '';
         const others = e.lc.entries.length + e.lc.unresolved.length - (first ? 1 : 0);
         lifecycle = { status: top, short: LC.SHORT[top], cycle: first ? first.rel.cycle : '', product: relName, others,
-                      title: `${relName ? relName + ': ' : ''}영향 버전의 지원 상태 ${present.map(st => `${LC.SHORT[st]} ${e.lc.counts[st]}개`).join(' · ')}${
-                        top === 'UNKNOWN' && e.lc.unresolved.length ? ' (제품은 찾았지만 릴리스를 정하지 못함)' : ''}. CVE가 아니라 제품 버전의 상태입니다` };
+                      title: `${relName ? relName + ' · ' : ''}영향 버전의 지원 상태는 ${present.map(st => `${LC.SHORT[st]} ${e.lc.counts[st]}개`).join(' · ')}입니다.${
+                        top === 'UNKNOWN' && e.lc.unresolved.length ? ' 제품은 찾았지만 릴리스를 정하지 못했습니다.' : ''} CVE가 아니라 제품 버전의 상태입니다.` };
       }
     }
     // 탐지 · 수정 칸 — 탐지 룰은 엔진 계열 이름(context.js RULE_FAMILIES 순서, 계열을 모르는 엔진은 이름 그대로 뒤에),
@@ -202,22 +202,22 @@
       { id: 'stat-total', key: 'total', label: '추적 중 CVE', value: s.total || (agg && agg.total) || 0, query: '',
         delta: delta(x.published7, '최근 7일 공개'), line: '최근 90일 평가 · 탐지 룰 · KEV',
         title: 'Argus가 최근 90일 안에 평가한 CVE와, 그보다 오래됐어도 탐지 룰(nuclei 점검 템플릿 포함)이 '
-             + '있거나 KEV에 있는 CVE입니다. CVE 공개일 기준이 아닙니다' },
+             + '있거나 KEV에 있는 CVE입니다. CVE 공개일 기준이 아닙니다.' },
       { id: 'stat-24h', key: 'recent', label: '24시간 알림 · 갱신', value: s.recent_24h || 0, query: 'recent:24h',
         delta: null, line: x.recentCritical != null ? `Critical ${fmt(x.recentCritical)} · KEV ${fmt(x.recentKev)}` : '새 공개와 레코드 갱신 포함',
-        title: '데이터 기준 시각 전 24시간 동안 Argus가 알림을 보냈거나 CVE 레코드가 갱신된 CVE입니다(새로 공개된 CVE 포함)' },
+        title: '데이터 기준 시각 전 24시간 동안 Argus가 알림을 보냈거나 CVE 레코드가 갱신된 CVE입니다. 새로 공개된 CVE도 들어갑니다.' },
       { id: 'stat-kev', key: 'kev', label: 'CISA KEV', value: v('cisa_kev'), query: 'has:cisa-kev', group: 'exploit',
         delta: delta(x.kevAdded7, '최근 7일 등재'), line: exploited != null ? `악용 근거 전체 ${fmt(exploited)}건` : '',
-        title: `CISA KEV 카탈로그에 등재된 CVE입니다${exploited != null ? `. VulnCheck KEV와 SSVC active까지 합친 악용 근거는 ${fmt(exploited)}건입니다` : ''}` },
+        title: `CISA KEV 카탈로그에 등재된 CVE입니다.${exploited != null ? ` VulnCheck KEV와 SSVC active까지 합친 악용 근거는 ${fmt(exploited)}건입니다.` : ''}` },
       { id: 'stat-weapon', key: 'weaponized', label: '무기화', value: v('weaponized'), query: 'has:weaponized', group: 'weapon',
         delta: null, line: src ? `MSF ${fmt(src.metasploit)} · EDB ${fmt(src.exploit_db)}` : '',
-        title: `Metasploit(MSF) 모듈이나 Exploit-DB(EDB) 항목이 있는 CVE입니다${src ? `. Metasploit ${fmt(src.metasploit)}건 · Exploit-DB ${fmt(src.exploit_db)}건` : ''}. PoC 저장소와 nuclei 점검 템플릿은 세지 않습니다` },
+        title: `Metasploit(MSF) 모듈이나 Exploit-DB(EDB) 항목이 있는 CVE입니다.${src ? ` Metasploit ${fmt(src.metasploit)}건 · Exploit-DB ${fmt(src.exploit_db)}건입니다.` : ''} PoC 저장소와 nuclei 점검 템플릿은 세지 않습니다.` },
       { id: 'stat-poc', key: 'poc', label: '공개 PoC', value: v('poc'), query: 'has:poc', group: 'weapon',
         delta: null, line: 'GitHub 공개 저장소 기준',
-        title: 'PoC-in-GitHub에 공개 저장소가 있는 CVE입니다. 실제 공격이 있었다는 뜻은 아닙니다' },
+        title: 'PoC-in-GitHub에 공개 저장소가 있는 CVE입니다. 실제 공격이 있었다는 뜻은 아닙니다.' },
       { id: 'stat-ai', key: 'ai', label: 'AI 발견', value: v('ai_discovered'), query: 'has:ai', group: 'src',
         delta: delta(x.ai7, '최근 7일 공개'), line: 'AI가 찾아낸 취약점',
-        title: 'Anthropic CVD 원장과 CVE 크레딧에서 AI가 발견자로 적힌 CVE입니다. Argus의 AI 분석과는 관계없습니다' },
+        title: 'Anthropic CVD 원장과 CVE 크레딧에서 AI가 발견자로 적힌 CVE입니다. Argus의 AI 분석과는 관계없습니다.' },
     ];
   }
 
@@ -243,8 +243,8 @@
           : scope === firstYes ? `${first.short} 중`
           : `판정된 ${fmt(scope)}건 중`,
         scopeTitle: scope == null ? ''
-          : !canBeNo ? `${josa(second.short, '은', '는')} 출처가 '있음'만 기록합니다. ${first.short} ${fmt(firstYes)}건 가운데 나머지는 없음이 아니라 미확인입니다`
-          : `${first.short} ${fmt(firstYes)}건 가운데 ${second.short} 여부를 알 수 있는 ${fmt(scope)}건 기준`,
+          : !canBeNo ? `${josa(second.short, '은', '는')} 출처가 '있음'만 기록합니다. ${first.short} ${fmt(firstYes)}건 가운데 나머지는 없음이 아니라 미확인입니다.`
+          : `${first.short} ${fmt(firstYes)}건 가운데 ${second.short} 여부를 알 수 있는 ${fmt(scope)}건 기준입니다.`,
       };
     }).sort((a, b) => b.n - a.n);
   }

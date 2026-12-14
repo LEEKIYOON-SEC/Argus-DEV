@@ -6,7 +6,7 @@ const LC_STATUS_TEXT = {
   SECURITY_SUPPORT: 'SECURITY: 제조사가 보안 지원으로 밝힌 기간',
   EXTENDED_SUPPORT: 'EXTENDED: EOL 뒤에 제조사가 제공하는 확장 지원(유료 포함)',
   EOL: 'EOL: 제조사 지원 종료',
-  UNKNOWN: 'UNKNOWN: 데이터가 없거나, 제조사 단계 이름으로 상태를 정할 수 없음',
+  UNKNOWN: 'UNKNOWN: 날짜나 단계 정보가 없어 정할 수 없는 상태',
 };
 const LC_STAT_ORDER = ['ACTIVE', 'SECURITY_SUPPORT', 'EXTENDED_SUPPORT', 'EOL', 'UNKNOWN'];
 const LC_ROWS_SHOWN = 6;
@@ -107,10 +107,10 @@ function lcRow(rel, axis, extra) {
     <td data-label="버전"><b>${escapeHtml(rel.cycle)}</b><span class="lc-cycle-label">${sub}</span></td>
     <td data-label="상태">${lcBadge(status, null, title)}</td>
     <td data-label="출시">${lcDateCell(rel.release_date)}</td>
-    <td data-label="기본 지원 종료">${labels.eoas ? lcDateCell(rel.support_end, rel.support_ended, '날짜 미정 (제조사: 아직 끝나지 않음)', '날짜 미확인 (제조사: 끝남)') : lcNa('제조사 일정에 이 단계가 없음')}</td>
+    <td data-label="기본 지원 종료">${labels.eoas ? lcDateCell(rel.support_end, rel.support_ended, '날짜는 없고, 제조사 일정상 아직 끝나지 않았습니다.', '끝났지만 날짜가 없습니다.') : lcNa('제조사 일정에 이 단계가 없습니다.')}</td>
     <td data-label="보안 지원 종료">${lcDateCell(rel.security_support_end)}</td>
-    <td data-label="확장 지원 종료">${labels.eoes ? lcDateCell(rel.extended_support_end, rel.extended_support_ended, '날짜 미정 (제조사: 진행 중)', '날짜 미확인 (제조사: 끝남)') : lcNa('제조사 일정에 확장 지원이 없음')}</td>
-    <td data-label="EOL">${lcDateCell(rel.eol_date, rel.eol_reached, '날짜 미정 (제조사: 아직 EOL 아님)', '날짜 미확인 (제조사: EOL)')}</td>
+    <td data-label="확장 지원 종료">${labels.eoes ? lcDateCell(rel.extended_support_end, rel.extended_support_ended, '날짜는 없고, 제조사 일정상 아직 진행 중입니다.', '끝났지만 날짜가 없습니다.') : lcNa('제조사 일정에 확장 지원이 없습니다.')}</td>
+    <td data-label="EOL">${lcDateCell(rel.eol_date, rel.eol_reached, '날짜는 없고, 제조사 일정상 아직 EOL이 아닙니다.', 'EOL이지만 날짜가 없습니다.')}</td>
     <td class="lc-tl-cell" data-label="타임라인">${lcTimeline(rel, axis)}</td>
   </tr>`;
 }
@@ -147,7 +147,7 @@ function lcGroup(slug, entries) {
       ${meta.vendor ? `<span class="lc-vendor">${escapeHtml(meta.vendor)}</span>` : ''}
       <span class="lc-sum">${summary}</span>
     </div>
-    <div class="lc-group-meta">연결 기준: ${vias.join(' · ')}${fixedOnly ? ' · OSV 수정 버전으로 연결 (수정이 없는 릴리스는 빠질 수 있음)' : ''}</div>
+    <div class="lc-group-meta">연결 기준: ${vias.join(' · ')}${fixedOnly ? ` · OSV 수정 버전으로 연결${infoTip('수정 버전이 없는 릴리스는 빠질 수 있습니다.')}` : ''}</div>
     <div class="lc-table-wrap"><table class="lc-table">
       <thead><tr><th>버전 · 최신</th><th>상태</th><th>출시</th><th>기본 지원 종료</th><th>보안 지원 종료</th><th>확장 지원 종료</th><th>EOL</th>
         <th class="lc-tl-head">${axis ? `<span>${axis.from}</span><span>${axis.to}</span>` : '타임라인'}</th></tr></thead>
@@ -193,18 +193,17 @@ function renderLifecycleSection(cve, d) {
     lcMeta(u.slug) ? ` · ${lcLink(lcMeta(u.slug).source_url, 'endoflife.date')}` : ''}</div>`).join('');
   // 사이클이 이어진 제품이라도 버전을 못 읽은 항목이 더 있으면 따로 적는다 — 위 표 밖의 릴리스일 수 있다.
   const partial = (r.partial || []).map(u => `<div class="lc-unresolved lc-partial">${lcBadge('UNKNOWN')}<b>${
-    escapeHtml(lcUnresolvedName(u.slug))}</b>의 다른 영향 항목 사유: ${escapeHtml(LC.REASONS[u.reason] || u.reason || '판단 불가')}.
-    위 표에 없는 릴리스일 수 있어 EOL 여부는 정하지 않았습니다</div>`).join('');
+    escapeHtml(lcUnresolvedName(u.slug))}</b>의 다른 영향 항목 사유: ${escapeHtml(LC.REASONS[u.reason] || u.reason || '판단 불가')}${infoTip('위 표에 없는 릴리스일 수 있어 EOL 여부는 정하지 않았습니다.')}</div>`).join('');
   const untracked = r.untracked
-    ? `<div class="lc-untracked">${lcBadge('UNKNOWN')} 그 밖의 영향 제품 ${r.untracked}개 사유: 수명주기를 추적하지 않는 제품 (endoflife.date에 연결 안 됨)</div>` : '';
+    ? `<div class="lc-untracked">${lcBadge('UNKNOWN')} 그 밖의 영향 제품 ${r.untracked}개 사유: endoflife.date에 없는 제품</div>` : '';
   const reasons = d && d.ctx && d.ctx.states.EOL_AFFECTED === 'unknown' && (d.ctx.reasons.EOL_AFFECTED || []).length
     ? `<div class="lc-why"><b>EOL 여부: 미확인</b> ${d.ctx.reasons.EOL_AFFECTED.map(c => escapeHtml(CTX.REASON[c] || c)).join(' · ')}</div>` : '';
   const body = blocks || unresolved || untracked
     ? `${reasons}${blocks}${partial}${unresolved}${untracked}`
-    : '<p class="lc-empty">영향 제품 정보가 없어 수명주기를 표시할 수 없습니다 (UNKNOWN).</p>';
+    : '<p class="lc-empty">영향 제품 정보가 없어 수명주기를 표시할 수 없습니다.</p>';
   return `${blocks ? lcLegend() : ''}${body}
-    <div class="lc-foot">날짜와 단계 이름은 endoflife.date 값 그대로이고, 상태는 오늘(${escapeHtml(lcToday)}) 기준입니다.
-      릴리스는 영향 버전에서 읽을 수 있을 때만 연결합니다. 출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors)</div>`;
+    <div class="lc-foot">출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors)${infoTip(
+      `날짜와 단계 이름은 endoflife.date 값 그대로이고, 상태는 오늘(${lcToday}) 기준입니다. 릴리스는 영향 버전에서 읽을 수 있을 때만 연결합니다.`)}</div>`;
 }
 
 /* ---------- 제품 수명주기 화면 — endoflife.date 전체 목록(data/lifecycle_catalog.json) ----------
@@ -355,11 +354,11 @@ function lcReleaseRow(p, rel, status, hidden, hit, cols) {
     ['출시', lcDateCell(rel.release_date)],
   ];
   if (cols.eoas) {
-    cells.push(['기본 지원 종료', lcDateCell(rel.support_end, rel.support_ended, '날짜 미정 (제조사: 아직 끝나지 않음)', '날짜 미확인 (제조사: 끝남)')]);
+    cells.push(['기본 지원 종료', lcDateCell(rel.support_end, rel.support_ended, '날짜는 없고, 제조사 일정상 아직 끝나지 않았습니다.', '끝났지만 날짜가 없습니다.')]);
   }
-  cells.push(['EOL', `${lcDateCell(rel.eol_date, rel.eol_reached, '날짜 미정 (제조사: 아직 EOL 아님)', '날짜 미확인 (제조사: EOL)')}${dday}`, 'lc-eol']);
+  cells.push(['EOL', `${lcDateCell(rel.eol_date, rel.eol_reached, '날짜는 없고, 제조사 일정상 아직 EOL이 아닙니다.', 'EOL이지만 날짜가 없습니다.')}${dday}`, 'lc-eol']);
   if (cols.eoes) {
-    cells.push(['확장 지원 종료', lcDateCell(rel.extended_support_end, rel.extended_support_ended, '날짜 미정 (제조사: 진행 중)', '날짜 미확인 (제조사: 끝남)')]);
+    cells.push(['확장 지원 종료', lcDateCell(rel.extended_support_end, rel.extended_support_ended, '날짜는 없고, 제조사 일정상 아직 진행 중입니다.', '끝났지만 날짜가 없습니다.')]);
   }
   cells.push(['최신 버전', rel.latest_version
     ? `<span class="lc-latest">${escapeHtml(rel.latest_version)}${rel.latest_release_date ? `<small>${escapeHtml(rel.latest_release_date)}</small>` : ''}</span>`
@@ -395,9 +394,9 @@ function lcDetailHtml(p, m) {
   const kind = rest.every(rel => p.status[p.rels.indexOf(rel)] === 'EOL') ? '지난 버전' : '버전';
   const rows = p.rels.map((rel, i) => lcReleaseRow(p, rel, p.status[i], !shown.has(rel), hits.has(rel.cycle), cols)).join('');
   const head = [['버전'], ['상태'], ['출시']];
-  if (cols.eoas) head.push(['기본 지원 종료', `제조사의 '${labels.eoas}' 단계가 끝나는 날`]);
-  head.push(['EOL', labels.eol ? `제조사의 '${labels.eol}' 단계가 끝나는 날. 이후 지원 없음` : '']);
-  if (cols.eoes) head.push(['확장 지원 종료', `제조사의 '${labels.eoes}' 단계가 끝나는 날`]);
+  if (cols.eoas) head.push(['기본 지원 종료', `제조사의 '${labels.eoas}' 단계가 끝나는 날입니다.`]);
+  head.push(['EOL', labels.eol ? `제조사의 '${labels.eol}' 단계가 끝나는 날입니다. 이후에는 지원하지 않습니다.` : '']);
+  if (cols.eoes) head.push(['확장 지원 종료', `제조사의 '${labels.eoes}' 단계가 끝나는 날입니다.`]);
   head.push(['최신 버전']);
   const aliases = (p.meta.aliases || []).filter(a => a && String(a).toLowerCase() !== p.slug);
   const names = lcPhaseNames(p.meta);

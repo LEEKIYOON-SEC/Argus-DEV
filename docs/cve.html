@@ -76,7 +76,7 @@
         <code>vendor:microsoft</code><span>제조사 이름에 포함 · <code>product:exchange</code> 제품 이름에 포함 · <code>cwe:502</code> 취약점 유형</span>
         <code>has:cisa-kev</code><span>해당 정보가 있는 CVE. 자주 쓰는 값은 <code>kev</code> 악용 근거, <code>exploit</code> 공개 익스플로잇, <code>weaponized</code> 무기화, <code>detection</code> 탐지 룰, <code>patch</code> 수정 버전, <code>eol</code> 지원 종료입니다. 검색창에 <code>has:</code>를 입력하면 값 전체가 나옵니다</span>
         <code>has:snort</code><span>엔진별 탐지 룰: <code>snort</code> <code>suricata</code> <code>sigma</code> <code>yara</code> <code>splunk</code> <code>crowdsec</code> <code>sentinel</code> <code>secops</code> <code>elastic</code>. nuclei 점검 템플릿은 탐지 룰이 아니어서 <code>has:nuclei</code>로 따로 찾습니다</span>
-        <code>no:patch</code><span>출처가 '없음'으로 기록한 CVE. 예: OSV에 영향 패키지는 있지만 수정 버전 기록이 없음</span>
+        <code>no:patch</code><span>출처가 '없음'으로 기록한 CVE. 예: OSV에 영향 패키지는 있지만 수정 버전 기록이 없는 CVE</span>
         <code>unknown:eol</code><span>출처에 정보가 없어 미확인인 CVE. <code>no:</code>와 <code>unknown:</code>에 쓰는 값도 검색창에서 고를 수 있습니다</span>
         <code>corr:kev_eol</code><span>신호 조합. 예: <code>kev_eol</code> KEV × EOL. 값 전체는 검색창에 <code>corr:</code>를 입력하면 나옵니다</span>
         <code>conflict:exploitation</code><span>출처 간 차이: <code>exploitation</code> KEV와 SSVC, <code>exploit</code> 공개 목록과 SSVC, <code>cvss</code> 버전별 등급, <code>any</code> 하나라도</span>
@@ -121,7 +121,7 @@
 
       <section class="dash-main">
         <div class="panel corr-panel">
-          <div class="panel-head"><h2>신호 조합</h2><span class="panel-note">두 신호가 함께 확인된 CVE 수입니다. 오른쪽 %는 앞 신호가 있는 CVE 가운데 비율입니다.</span></div>
+          <div class="panel-head"><h2>신호 조합<button type="button" class="info-tip" data-action="info-tip" data-tip="두 신호가 함께 확인된 CVE 수입니다. 오른쪽 %는 앞 신호가 있는 CVE 가운데 비율입니다." aria-label="설명: 두 신호가 함께 확인된 CVE 수입니다. 오른쪽 %는 앞 신호가 있는 CVE 가운데 비율입니다." aria-expanded="false">i</button></h2></div>
           <ol class="corr-list" id="dash-corr"></ol>
         </div>
         <div class="dash-side">
@@ -142,27 +142,27 @@
 
       <section class="dash-more">
         <div class="panel fold-body" id="fold-matrix" hidden>
-          <div class="panel-head"><h2>전체 조합 표</h2><span class="panel-note">칸의 숫자는 두 신호가 함께 있는 CVE 수이고, 신호 이름 아래 숫자는 그 신호의 전체 건수입니다. 누르면 목록이 열립니다.</span></div>
+          <div class="panel-head"><h2>전체 조합 표<button type="button" class="info-tip" data-action="info-tip" data-tip="칸의 숫자는 두 신호가 함께 있는 CVE 수이고, 신호 이름 아래 숫자는 그 신호의 전체 건수입니다. 누르면 목록이 열립니다." aria-label="설명: 칸의 숫자는 두 신호가 함께 있는 CVE 수이고, 신호 이름 아래 숫자는 그 신호의 전체 건수입니다. 누르면 목록이 열립니다." aria-expanded="false">i</button></h2></div>
           <div class="matrix-wrap" id="dash-matrix"></div>
         </div>
         <div class="panel fold-body" id="fold-combos" hidden>
-          <div class="panel-head"><h2>많이 겹치는 조합</h2><span class="panel-note">전체 조합 표에서 건수가 많은 순서입니다.</span></div>
+          <div class="panel-head"><h2>많이 겹치는 조합<button type="button" class="info-tip" data-action="info-tip" data-tip="전체 조합 표에서 건수가 많은 순서입니다." aria-label="설명: 전체 조합 표에서 건수가 많은 순서입니다." aria-expanded="false">i</button></h2></div>
           <div class="rel-chips" id="dash-rel-chips" aria-label="많이 겹치는 조합"></div>
         </div>
         <div class="panel fold-body" id="fold-sev" hidden>
-          <div class="panel-head"><h2>심각도 분포</h2><span class="panel-note">CVSS 기본 점수의 대표값 기준입니다.</span></div>
+          <div class="panel-head"><h2>심각도 분포<button type="button" class="info-tip" data-action="info-tip" data-tip="CVSS 기본 점수의 대표값 기준입니다." aria-label="설명: CVSS 기본 점수의 대표값 기준입니다." aria-expanded="false">i</button></h2></div>
           <div id="severity-dist"></div>
         </div>
         <div class="panel fold-body" id="fold-products" hidden>
-          <div class="panel-head"><h2>영향 제품 순위</h2><span class="panel-note">누르면 그 제품의 목록이 열립니다.</span></div>
+          <div class="panel-head"><h2>영향 제품 순위<button type="button" class="info-tip" data-action="info-tip" data-tip="누르면 그 제품의 목록이 열립니다." aria-label="설명: 누르면 그 제품의 목록이 열립니다." aria-expanded="false">i</button></h2></div>
           <div id="product-dist"></div>
         </div>
         <div class="panel fold-body" id="fold-recent" hidden>
-          <div class="panel-head"><h2>최근 공개 CVE</h2><span class="panel-note">CVE 공개일 순입니다.</span></div>
+          <div class="panel-head"><h2>최근 공개 CVE<button type="button" class="info-tip" data-action="info-tip" data-tip="CVE 공개일 순입니다." aria-label="설명: CVE 공개일 순입니다." aria-expanded="false">i</button></h2></div>
           <ol class="recent-list" id="dash-recent"></ol>
         </div>
         <div class="panel fold-body" id="fold-hot" hidden>
-          <div class="panel-head"><h2>화제 CVE</h2><span class="panel-note">공개 90일 안의 CVE를 공개 PoC 저장소(PoC-in-GitHub)가 많은 순으로 보여 줍니다. 화제일 뿐 악용 근거는 아닙니다.</span></div>
+          <div class="panel-head"><h2>화제 CVE<button type="button" class="info-tip" data-action="info-tip" data-tip="공개 90일 안의 CVE를 공개 PoC 저장소(PoC-in-GitHub)가 많은 순으로 보여 줍니다. 화제일 뿐 악용 근거는 아닙니다." aria-label="설명: 공개 90일 안의 CVE를 공개 PoC 저장소(PoC-in-GitHub)가 많은 순으로 보여 줍니다. 화제일 뿐 악용 근거는 아닙니다." aria-expanded="false">i</button></h2></div>
           <ol class="recent-list" id="dash-hot"></ol>
         </div>
       </section>
@@ -274,9 +274,9 @@
             <thead>
               <tr>
                 <th class="h-id"><button type="button" class="th-sort" data-sort="id">CVE</button><span class="th-sep">·</span><button type="button" class="th-sort th-date" data-sort="published" title="CVE 공개일 순">공개</button></th>
-                <th class="h-sum">요약 · 영향 제품 <span class="th-note" title="제목과 요약은 AI가 번역·요약한 글입니다. 원문은 상세의 기술 정보에 있습니다">AI 번역</span></th>
+                <th class="h-sum">요약 · 영향 제품 <span class="th-note" title="제목과 요약은 AI가 번역 · 요약한 글입니다. 원문은 상세의 기술 정보에 있습니다.">AI 번역</span></th>
                 <th class="h-score"><button type="button" class="th-sort" data-sort="cvss">CVSS</button><span class="th-sep">·</span><button type="button" class="th-sort" data-sort="epss">EPSS</button></th>
-                <th class="h-threat" title="악용 근거 · 공개 익스플로잇 · 자동화 가능. 출처에서 확인된 것만 표시합니다. 영향 버전의 지원 상태(endoflife.date)를 알면 함께 적습니다">위협 신호</th>
+                <th class="h-threat" title="악용 근거 · 공개 익스플로잇 · 자동화 가능 여부입니다. 출처에서 확인된 것만 표시하고, 영향 버전의 지원 상태(endoflife.date)를 알면 함께 적습니다.">위협 신호</th>
                 <th class="h-def" title="탐지 룰 · nuclei 점검 템플릿 · OSV 수정 버전">탐지 · 수정</th>
               </tr>
             </thead>
@@ -368,13 +368,12 @@
       <div class="help-card" id="src-help" hidden>
         <ul>
           <li>'기록 있는 CVE'는 추적 중인 CVE 가운데 그 출처에 기록이 있는 건수입니다. 출처에 기록이 없는 CVE는 '없음'이 아니라 '미확인'으로 봅니다.</li>
-          <li>'예약 주기'는 Argus가 출처를 다시 확인하는 주기입니다. 목록과 대시보드는 매시 18분 작업이 끝나면 바뀝니다.</li>
+          <li>'예약 주기'는 Argus가 출처를 다시 확인하는 주기입니다. 예약 작업은 GitHub Actions에서 돌아 늦게 시작하거나 건너뛸 때가 있어 실제 간격은 이보다 깁니다. 목록과 대시보드는 매시 18분 작업이 끝나면 바뀌고, 반영된 시각은 제목 옆 '기준' 시각입니다.</li>
           <li>익스플로잇(Exploit-DB · PoC), nuclei 점검 템플릿, Elastic 룰(Elastic License 2.0)은 본문 없이 링크만 둡니다. 다른 탐지 룰은 룰마다 작성자와 라이선스를 함께 적습니다.</li>
         </ul>
       </div>
       <section class="panel src-panel">
         <div class="table-scroll"><table class="src-reg" id="src-registry"></table></div>
-        <p class="src-foot">예약 작업은 GitHub Actions에서 돌아 늦게 시작하거나 건너뛸 때가 있어 실제 간격은 이보다 깁니다. 화면에 반영된 시각은 제목 옆 '기준' 시각입니다.</p>
       </section>
       <section class="panel" id="src-terms">
         <div class="panel-head"><h2>약관 원문</h2></div>

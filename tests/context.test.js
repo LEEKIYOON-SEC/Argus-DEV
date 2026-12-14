@@ -187,7 +187,7 @@ test('탐지 근거 행 — 엔진 칸은 목록(12차): Sigma 여러 개 · 출
   const rows = CTX.derive(cve, { today: TODAY }).detection.rows;
   assert.deepEqual(rows.map(r => [r.source, r.sid, r.count, r.removed]),
     [['Sigma', 'sigma', 2, undefined], ['Sigma', 'vulncheck-community', 1, undefined], ['Splunk ESCU', 'splunk', 2, 1]]);
-  assert.equal(rows[2].detail, '2개 중 1개는 Splunk가 ESCU에서 뺀 룰입니다(참고용)');
+  assert.equal(rows[2].detail, '2개 중 1개는 Splunk가 ESCU에서 뺀 룰이라 참고용입니다.');
   assert.deepEqual(CTX.ruleSourcesOf(cve).sort(), ['sigma', 'splunk', 'vulncheck-community']);
   const old = row({ id: 'CVE-2021-1', rule_engines: ['yara'], rules: { yara: { source: 'YARA Forge', url: 'https://x/y.yar', code: 'rule y {}' } } });
   assert.deepEqual(CTX.derive(old, { today: TODAY }).detection.rows.map(r => [r.source, r.count]), [['YARA', 1]], '엔진마다 하나 싣던 때의 행');

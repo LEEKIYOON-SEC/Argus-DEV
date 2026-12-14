@@ -778,6 +778,16 @@ tr.is-empty td { text-align: center; }
 .d-callout > p { min-width: 0; overflow-wrap: anywhere; }
 .info-i { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 2px; border: 1px solid var(--accent); border-radius: 50%;
   color: var(--accent); font-size: 12px; font-weight: 700; font-style: normal; }
+/* i 아이콘 — 누르면 보충 설명(19차 2차). 누르는 자리는 보이는 원보다 넓게 */
+.info-tip { position: relative; display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0 0 0 5px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--text-muted); font: 700 10px/1 inherit; font-style: normal;
+  vertical-align: middle; cursor: pointer; }
+.info-tip::after { content: ''; position: absolute; inset: -8px; }
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.info-float { position: fixed; z-index: 1000; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.55;
+  white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.info-float[hidden] { display: none; }
 .modal-footnote { padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.6; color: var(--text-muted); }
 .modal-footnote a { color: var(--accent); }
 

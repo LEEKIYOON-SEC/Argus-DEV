@@ -52,7 +52,7 @@ test('분류(Category) · 폐기된 번호 — 구체적인 약점이 아님을 
   const cat = CWE.typeOf(['CWE-399']);
   assert.equal(cat.name, 'Resource Management Errors');
   assert.equal(cat.category, true);
-  assert.equal(CWE.titleOf(cat), 'Resource Management Errors — MITRE 분류 번호(구체적인 약점이 아님) (CWE-399)');
+  assert.equal(CWE.titleOf(cat), 'Resource Management Errors — 구체적인 약점이 아닌 MITRE 분류 번호 (CWE-399)');
   const dep = CWE.typeOf(['CWE-1187']);
   assert.equal(dep.name, 'CWE-1187', "'DEPRECATED: …' 를 이름으로 쓰지 않는다");
   assert.equal(CWE.titleOf(dep), 'CWE-1187 (CWE-1187 DEPRECATED: Use of Uninitialized Resource)');
