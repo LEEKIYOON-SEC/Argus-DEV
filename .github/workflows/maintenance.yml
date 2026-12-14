@@ -266,6 +266,7 @@ jobs:
     if: ${{ needs.maintenance.outputs.artifact == 'success' }}
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     concurrency:
@@ -275,6 +276,50 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # 배포 직후 확인(18차, 결정 기록 2026-12-14) — 올린 묶음의 파일마다 사이트가 내주는 크기를 본다(src/check_deployed.py).
+      # 비거나 빠진 파일이 있으면 같은 묶음을 한 번 더 올리고(다시 만들지 않는다), 그래도 남으면 Slack 으로 알리고 작업을 실패로 둔다.
+      - name: Note deploy start
+        id: before
+        run: echo "at=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the deployed bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/deployed
+
+      - name: Check deployed files
+        id: check
+        continue-on-error: true
+        env:
+          ARGUS_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          ARGUS_DEPLOY_AT: ${{ steps.before.outputs.at }}
+        run: python3 src/check_deployed.py "$RUNNER_TEMP/deployed/artifact.tar"
+
+      # 확인하지 못함(verdict=unknown)은 다시 올려도 소용없어 broken 일 때만 다시 올린다
+      - name: Note second deploy start
+        id: before_again
+        if: steps.check.outputs.verdict == 'broken'
+        run: echo "at=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to GitHub Pages again
+        id: redeploy
+        if: steps.check.outputs.verdict == 'broken'
+        uses: actions/deploy-pages@v4
+
+      - name: Check deployed files again
+        if: always() && steps.check.outcome == 'failure'
+        env:
+          ARGUS_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          ARGUS_DEPLOY_AT: ${{ steps.before_again.outputs.at || steps.before.outputs.at }}
+          ARGUS_REDEPLOYED: ${{ steps.redeploy.outcome }}
+          ARGUS_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python3 src/check_deployed.py --alert "$RUNNER_TEMP/deployed/artifact.tar"

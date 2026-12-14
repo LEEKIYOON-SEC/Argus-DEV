@@ -5,8 +5,9 @@
 (config.ANALYSIS_MODELS 첫째). 3.5 는 13차에 시험해 medium 으로 정했고, 3.1 은 그 설정을 쓰기 전에 시험한다(결정 기록 2026-12-13).
 
 표본: 사이트에 올라가 있는 지난 실제 시험(done · partial)이 같은 시드 · 무리당 건수면 그 표본을 그대로 쓴다 — 모델끼리 같은 CVE 로
-견준다. 없으면 사이트에 보이는, 분석이 있는 알림 등급 행에서 CISA KEV 10 · T0(KEV 아님) 10 · T1(KEV 아님) 10 — 시드를 정해 무작위로
-뽑는다(행이 늘면 달라질 수 있다). 무리마다 번갈아 부른다 — 시간이 모자라 멈춰도 세 무리가 고르게 남는다.
+견준다(사이트에서 받지 못하면 저장소 data/analysis-trials.json 사본 — 18차). 없으면 사이트에 보이는, 분석이 있는 알림 등급 행에서
+CISA KEV 10 · T0(KEV 아님) 10 · T1(KEV 아님) 10 — 시드를 정해 무작위로 뽑는다(행이 늘면 달라질 수 있다). 무리마다 번갈아 부른다 —
+시간이 모자라 멈춰도 세 무리가 고르게 남는다.
 CVE 마다 근거(report.analysis_inputs — 운영 분석과 같은 함수)를 지금 데이터로 한 번 만들고, 그 근거로 단계마다 부른다. 생각 토큰도
 출력 한도에 들어 모든 단계에 같은 큰 출력 한도를 준다. 모델 답은 운영과 같은 검증(analysis_check.finalize)에 넣고, 고친 곳 · 토큰 ·
 걸린 시간 · 끝난 이유를 docs/data/analysis-trials.json 에 적는다(maintenance.yml 의 analysis-trial 이 사이트에 올린다). 맨 위가 이번
@@ -44,6 +45,8 @@ from report import analysis_inputs, compact, report_state  # noqa: E402
 LEVELS = ("minimal", "low", "medium", "high")
 GROUPS = ("KEV", "T0", "T1")
 OUT_FILE = "analysis-trials.json"
+# 사이트에서 지난 결과를 받지 못할 때만 쓰는 저장소 사본 — fetch_published 의 같은 대체와 짝(18차, 결정 기록 2026-12-14)
+REPO_COPY = os.path.join(os.path.dirname(_THIS_DIR), "data", OUT_FILE)
 # 2(15차): 모델을 고른다 · 남은 한도는 고른 모델(model_left) · 지난 실제 시험(other_runs) · 표본을 어디서 왔는가(samples_from)
 SCHEMA = 2
 PER_GROUP = int(os.environ.get("ANALYSIS_TRIAL_PER_GROUP", "10"))
@@ -292,14 +295,26 @@ def _trial(db, dry_run: bool, per_group: int, budget_s: int, clock, model: str, 
 
 
 def published() -> Optional[Dict]:
-    """사이트에 올라가 있는 지난 결과 파일 — 없거나 읽지 못하면 None(표본을 새로 뽑고, 이번 결과만 남는다)."""
+    """사이트에 올라가 있는 지난 결과 파일. 사이트에서 받지 못하면 저장소 사본(REPO_COPY), 그것도 없으면 None
+    (표본을 새로 뽑고, 이번 결과만 남는다)."""
     try:
         data = pages.fetch_published(OUT_FILE)
         loaded = json.loads(data.decode("utf-8")) if data else None
     except Exception as e:
-        logger.warning(f"사이트의 지난 시험 결과를 읽지 못했다 — 표본을 새로 뽑고 이번 결과만 남는다: {e}")
+        logger.warning(f"사이트의 지난 시험 결과를 읽지 못했다: {e}")
+        loaded = None
+    if isinstance(loaded, dict):
+        return loaded
+    try:
+        with open(REPO_COPY, encoding="utf-8") as f:
+            copy = json.load(f)
+    except (OSError, ValueError) as e:
+        logger.warning(f"저장소 사본도 쓸 수 없다 — 표본을 새로 뽑고 이번 결과만 남는다: {e}")
         return None
-    return loaded if isinstance(loaded, dict) else None
+    if not isinstance(copy, dict):
+        return None
+    logger.info(f"사이트에 지난 시험 결과가 없어 저장소 사본(data/{OUT_FILE}, {copy.get('generated_at')})을 쓴다")
+    return copy
 
 
 def main(argv: List[str]) -> int:

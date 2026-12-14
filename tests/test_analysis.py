@@ -1735,14 +1735,56 @@ class AnalysisTrialTests(unittest.TestCase):
 
     def test_published_file_or_none(self):
         body = json.dumps({"model": "gemini-3.5-flash-lite", "status": "done"}).encode()
+        nowhere = os.path.join(tempfile.mkdtemp(), "none.json")
         with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=body):
             self.assertEqual(analysis_trial.published()["status"], "done")
-        with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=b"[1]"):
+        with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=b"[1]"), \
+                mock.patch.object(analysis_trial, "REPO_COPY", nowhere):
             self.assertIsNone(analysis_trial.published())
         with mock.patch.object(analysis_trial.pages, "fetch_published", side_effect=OSError("404")), \
+                mock.patch.object(analysis_trial, "REPO_COPY", nowhere), \
                 self.assertLogs("Argus", level="WARNING") as logs:
             self.assertIsNone(analysis_trial.published())
         self.assertIn("지난 시험 결과를 읽지 못했다", "\n".join(logs.output))
+        self.assertIn("저장소 사본도 쓸 수 없다", "\n".join(logs.output))
+
+    def test_published_falls_back_to_the_repo_copy_only_when_the_site_has_none(self):
+        """사이트에서 받지 못하거나(404 · 빈 파일 · dict 아님) 읽지 못하면 저장소 사본, 사이트에 있으면 사이트 것(18차)."""
+        site = json.dumps({"model": "gemini-3.5-flash-lite", "status": "done", "generated_at": "site"}).encode()
+        tmp = tempfile.mkdtemp()
+        copy_path = os.path.join(tmp, "analysis-trials.json")
+        with open(copy_path, "w", encoding="utf-8") as f:
+            json.dump({"model": "gemini-3.1-flash-lite", "status": "done", "generated_at": "repo"}, f)
+        with mock.patch.object(analysis_trial, "REPO_COPY", copy_path):
+            with mock.patch.object(analysis_trial.pages, "fetch_published", return_value=site):
+                self.assertEqual(analysis_trial.published()["generated_at"], "site")
+            for effect in (dict(side_effect=OSError("HTTP Error 404")), dict(return_value=b""),
+                           dict(return_value=b"[1]"), dict(return_value=None)):
+                with self.subTest(effect=effect), \
+                        mock.patch.object(analysis_trial.pages, "fetch_published", **effect), \
+                        self.assertLogs("Argus", level="INFO") as logs:
+                    self.assertEqual(analysis_trial.published()["generated_at"], "repo")
+                self.assertIn("저장소 사본(data/analysis-trials.json, repo)을 쓴다", "\n".join(logs.output))
+        with open(copy_path, "w", encoding="utf-8") as f:
+            f.write("[1]")
+        with mock.patch.object(analysis_trial, "REPO_COPY", copy_path), \
+                mock.patch.object(analysis_trial.pages, "fetch_published", return_value=None):
+            self.assertIsNone(analysis_trial.published())
+
+    def test_repo_copy_is_the_last_real_trials(self):
+        """저장소 사본(data/analysis-trials.json)은 사이트에서 빠지기 전 마지막 결과 — 12-13 의 3.1 시험이 맨 위, 3.5 시험이 other_runs."""
+        self.assertEqual(analysis_trial.REPO_COPY, os.path.join(ROOT, "data", "analysis-trials.json"))
+        with open(analysis_trial.REPO_COPY, encoding="utf-8") as f:
+            copy = json.load(f)
+        self.assertEqual((copy["schema"], copy["model"], copy["status"]), (analysis_trial.SCHEMA, "gemini-3.1-flash-lite", "done"))
+        self.assertEqual(sorted(copy["other_runs"]), ["gemini-3.5-flash-lite"])
+        self.assertEqual(copy["other_runs"]["gemini-3.5-flash-lite"]["status"], "done")
+        self.assertEqual((copy["seed"], copy["per_group"], len(copy["samples"])), ("argus-13", 10, 30))
+        runs = analysis_trial.real_runs(copy)
+        self.assertEqual(sorted(r["model"] for r in runs), ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"])
+        picked, source = analysis_trial.reused_samples(runs, 10)
+        self.assertEqual(len(picked), 30)
+        self.assertEqual(source, f"gemini-3.1-flash-lite {copy['generated_at']}")
 
     def test_stops_at_the_reserve_or_the_time_budget(self):
         plenty = {"model_left": 500, "total_left": 1000, "reserve": 300}

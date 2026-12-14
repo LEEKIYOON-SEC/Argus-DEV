@@ -8,6 +8,28 @@
 
 ---
 
+## 2026-12-14 · 사이트 0바이트 배포 장애 · 묶음 크기 대조 · 복구 뒤 배포 확인 (운영 bulk-lane 00:29 UTC 배포 · 룰 인덱스 01:05 · bulk-lane 01:20 UTC · 사이트 HEAD 전수)
+
+```
+장애 배포         12-14 00:29:57 UTC(09:29 KST) bulk-lane. 0바이트: cve.html · css/style.css · data/cves-list.json ·
+                 data/cve-evidence.json · data/detection-rules.json · data/lifecycle_catalog.json · data/detail 512개 중 167개
+                 (001 002 009 010 012 013 017 … — 흩어짐). 온전: index.html · js · cves.json(26,639행) · cve-facts · cve-products ·
+                 stats · cve-packages-list · 상세 조각 345개 · analysis-trials.json(00:50 UTC 에 731,657B 로 받음)
+ETag             GitHub Pages ETag = "<Last-Modified 16진 초>-<크기 16진>" — 빈 파일 "6b1f3885-0"(00:29:57). 같은 배포 안에서도 파일 ·
+                 요청마다 시각이 십여 초 달라진다(복제본마다 저장 시각) — 배포가 바뀌었는지는 내용(stats.json generated_at)으로 봤다.
+                 배포마다 모든 파일의 Last-Modified 가 새로 붙는다(01:04:54~01:05:15 · 01:19:49~50 두 번 다 541개 모두)
+묶음 크기         업로드 로그 "Final size is 55418140 bytes"(사용자가 옮겨 줌, upload-artifact@v4 의 zip 크기)
+                 지금 사이트 540개(368.8MB)를 upload-pages-artifact@v3 와 같은 GNU tar(369,182,720B) → deflate 6:
+                   Node zlib 1.3.1(러너 node20 과 같은 계열) 55,356,545B · Python zlib 1.3 55,117,315B
+                 비었던 173개를 묶음 안에서도 비웠다면(상세 조각 167개를 무작위로 세 번) 40,307,878 ~ 40,559,807B(Python zlib)
+                 → 업로드된 묶음은 온전했다(차이 0.1% — 지금은 analysis-trials.json 이 빠져 있다, 압축하면 약 0.1MB)
+복구              룰 인덱스(maintenance) 배포 01:04:54~01:05:15 UTC — 541개 중 540개 정상, analysis-trials.json 만 404
+                 (그 실행이 사이트에서 이어받지 못했다 — 왜인지는 그 단계 로그에만 있다)
+다음 bulk-lane    01:20 UTC 배포(export 01:19:19) — 541개 HEAD: 0바이트 0 · 404 는 analysis-trials.json 하나. 재발 없음
+배포 직후 확인     check_deployed 를 실제 사이트에(18차 반영 전): 같은 묶음 + 시작 01:19:00 → 540개 괜찮음(30초) · 시작=지금 →
+                 540개 옛 배포(140초, 실패 아님) · 틀린 묶음(cve.html 1바이트 더 · 없는 파일 하나) → 크기 다름 1 · 없음 1, 끝 코드 1
+```
+
 ## 2026-12-14 · 16차 반영 뒤 첫 bulk-lane 단계 시간 · Gemini 하루 한도 기준 (사용자가 옮겨 준 로그 · AI Studio 대시보드 값)
 
 ```
