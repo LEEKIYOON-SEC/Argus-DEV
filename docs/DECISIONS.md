@@ -24,6 +24,9 @@
     12-13 13:09 UTC 에 받은 것과 같은 바이트)을 저장소 `data/analysis-trials.json` 에 두고, 사이트에서 받지 못할 때만 쓴다.
   - 재발 대비: "확인 + 자동 재배포 + 알림 (Recommended)". 사용자 질문 "자동 재배포가 액션 돌리는거 말하는거야?" → 벌크레인을 다시
     돌리는 게 아니라 이미 만든 같은 묶음을 Pages 에 한 번 더 올리는 것(데이터 다시 만들기 · API 호출 없음, 1분 안팎).
+  - 운영 묶음에 사본을 넣는 것: 사본에는 CVE 본문의 'test' 글자가 25곳(제품 이름 'Automated Test Suite' · 모듈 이름 'testemail' 등)
+    있어 운영 복사본 새 줄에 'test' 를 두지 않는 관례와 부딪힌다 — 데이터 파일이고 운영의 다른 데이터 파일도 그렇다(lifecycle_catalog.json
+    14,090곳 · lifecycle.json 967곳 · title_restore.json 4곳)는 것을 보이고 물었다 → "그대로 넣기 (Recommended)". 새 코드 · 워크플로 줄에는 없다.
 - **구현**
   - `src/check_deployed.py`: 묶음(artifact.tar)의 보통 파일마다 사이트에 HEAD — 응답 없음 · 404 · 그 밖 HTTP · 0바이트(묶음은 내용
     있음) · 크기 다름이 문제다. Last-Modified 가 배포 시작보다 앞선 파일은 CDN 이 아직 옛 배포를 내주는 것이라 따로 세고 문제로 치지
