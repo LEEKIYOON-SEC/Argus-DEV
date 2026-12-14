@@ -15,13 +15,13 @@
   const DISPLAY_ORDER = ['EOL', 'EXTENDED_SUPPORT', 'SECURITY_SUPPORT', 'ACTIVE', 'UNKNOWN'];
   const REASONS = {
     unavailable: 'endoflife.date에 없는 제품',
-    no_data: '수명주기 데이터를 받지 못한 제품',
+    no_data: '수명주기 데이터를 불러오지 못한 제품',
     version_unparsed: '영향 버전이 어느 릴리스인지 정할 수 없음',
     out_of_range: '영향 버전이 추적 중인 릴리스 범위 밖',
     cycle_not_found: '제품명이 가리키는 릴리스가 제조사 일정에 없음',
   };
   const VIA = {
-    override: '수동 지정', cpe: 'CPE', purl: 'PURL', vendor_product: '제조사 · 제품 이름', pattern: '제품명 규칙',
+    override: '수동 지정', cpe: 'CPE', purl: 'PURL', vendor_product: '제조사 · 제품 이름', pattern: '제품 이름 규칙',
   };
   const LANG_PURL = {
     pypi: 'pypi', npm: 'npm', maven: 'maven', go: 'golang', nuget: 'nuget', rubygems: 'gem',

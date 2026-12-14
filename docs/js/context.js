@@ -79,7 +79,7 @@
       question: 'CISA KEV에 등재됐는가', def: 'CISA의 악용 확인 취약점 목록(KEV) 등재 여부' },
     { code: 'PUBLIC_EXPLOIT', group: 'weaponization', short: '공개 익스플로잇', key: 'exploit',
       question: '공개된 익스플로잇이 있는가',
-      def: 'Exploit-DB 항목, Metasploit 모듈, 공개 PoC 저장소 중 하나 이상. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다' },
+      def: 'Exploit-DB 항목, Metasploit 모듈, 공개 PoC 저장소 중 하나 이상이 있는 경우입니다. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다' },
     { code: 'AUTOMATABLE', group: 'automation', short: '자동화 가능', key: 'auto',
       question: '자동화된 대량 공격이 가능한가', def: 'CISA SSVC가 자동화 가능(yes)으로 판정한 경우입니다. 판정이 없으면 미확인입니다' },
     { code: 'RANSOMWARE', group: 'ransomware', short: '랜섬웨어', key: 'ransom',
@@ -90,15 +90,15 @@
       def: '영향 버전 중 하나 이상이 오늘 기준 지원 종료(EOL)인 경우입니다(endoflife.date 기준). 취약점 심각도가 아니라 제품의 지원 상태입니다' },
     { code: 'PATCH_AVAILABLE', group: 'remediation', short: '수정 버전', key: 'patch',
       question: '수정 버전이 있는가',
-      def: 'OSV에 이 CVE의 수정 버전이 하나 이상 있는 경우. OSV 기록은 있는데 수정 버전이 없으면 없음, OSV 기록이 없으면 미확인입니다' },
+      def: 'OSV에 이 CVE의 수정 버전이 하나 이상 있는 경우입니다. OSV 기록은 있는데 수정 버전이 없으면 없음, OSV 기록이 없으면 미확인입니다' },
     { code: 'PUBLIC_DETECTION', group: 'detection', short: '탐지 룰', key: 'detection',
       question: '공개된 탐지 룰이 있는가',
       def: 'Argus가 모으는 공개 저장소에 Sigma · Snort · Suricata · Splunk · YARA · CrowdSec · Microsoft Sentinel · Google SecOps · Elastic 룰이 하나 이상 있는 경우입니다. nuclei 점검 템플릿은 넣지 않습니다' },
     { code: 'HIGH_EPSS', group: 'scores', short: 'EPSS 상위 5%', key: 'high-epss',
       question: '악용 확률 예측이 높은가',
-      def: 'EPSS 백분위 95 이상(백분위가 없으면 확률 9.3% 이상, 알림 판정과 같은 기준). 예측값이며 악용이 확인됐다는 뜻은 아닙니다' },
+      def: 'EPSS 백분위 95 이상인 경우입니다(백분위가 없으면 확률 9.3% 이상). 예측값이며 악용이 확인됐다는 뜻은 아닙니다' },
     { code: 'CRITICAL_CVSS', group: 'scores', short: 'CVSS 9+', key: 'critical',
-      question: 'CVSS 기본 점수가 9.0 이상인가', def: 'CVSS 기본 점수 9.0 이상. 점수가 없으면 미확인입니다' },
+      question: 'CVSS 기본 점수가 9.0 이상인가', def: 'CVSS 기본 점수가 9.0 이상인 경우입니다. 점수가 없으면 미확인입니다' },
   ];
   const SIGNAL = Object.fromEntries(SIGNALS.map(s => [s.code, s]));
   const SIGNAL_BY_KEY = Object.fromEntries(SIGNALS.map(s => [s.key, s.code]));
@@ -112,9 +112,9 @@
     { code: 'KEV_PUBLIC_EXPLOIT', parts: ['CISA_KEV', 'PUBLIC_EXPLOIT'], short: 'KEV × 공개 익스플로잇',
       label: 'CISA KEV에 있고 공개 익스플로잇도 있음', query: 'has:cisa-kev has:exploit' },
     { code: 'KEV_AUTOMATABLE', parts: ['CISA_KEV', 'AUTOMATABLE'], short: 'KEV × 자동화',
-      label: 'CISA KEV에 있고 SSVC 판정상 자동화 가능', query: 'has:cisa-kev has:auto' },
+      label: 'CISA KEV에 있고 SSVC가 자동화 가능으로 판정', query: 'has:cisa-kev has:auto' },
     { code: 'KEV_RANSOMWARE', parts: ['CISA_KEV', 'RANSOMWARE'], short: 'KEV × 랜섬웨어',
-      label: 'CISA KEV에 랜섬웨어 캠페인 사용으로 적힘', query: 'has:cisa-kev has:ransom' },
+      label: 'CISA KEV에 있고 랜섬웨어 캠페인 사용이 확인됨', query: 'has:cisa-kev has:ransom' },
     { code: 'HIGH_EPSS_KEV', parts: ['HIGH_EPSS', 'CISA_KEV'], short: 'EPSS 상위 5% × KEV',
       label: 'EPSS 상위 5%이면서 CISA KEV에 있음', query: 'has:high-epss has:cisa-kev' },
     { code: 'CRITICAL_PUBLIC_EXPLOIT', parts: ['CRITICAL_CVSS', 'PUBLIC_EXPLOIT'], short: 'CVSS 9+ × 공개 익스플로잇',
@@ -463,7 +463,7 @@
     return [
       cve.is_kev
         ? row('CISA KEV', 'hit', '등재', { kind: 'listing', url: URL.kev, basis: 'CVE ID',
-                                           detail: cve.kev_due_date ? `미국 연방기관 조치 기한 ${cve.kev_due_date}` : '' })
+                                           detail: cve.kev_due_date ? `미 연방기관 기한 ${cve.kev_due_date}` : '' })
         : row('CISA KEV', 'miss', '미등재', { kind: 'listing', url: URL.kev, basis: 'CVE ID' }),
       cve.is_vulncheck_kev
         ? row('VulnCheck KEV', 'hit', '등재', { kind: 'listing', url: URL.vulncheck, basis: 'CVE ID' })
@@ -588,7 +588,7 @@
                       { kind: info.kind, engine, url, basis: 'CVE ID', sid: sid || undefined, source_name: sourceFor(first, engine) || info.source,
                         license: terms.license, author: first.author || '', count: found.length || 1, removed: gone || undefined,
                         detail: info.kind === 'check'
-                          ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 공격 탐지 룰이 아니며 공격에도 쓰일 수 있습니다'
+                          ? '대상에 요청을 보내 취약 여부를 확인하는 템플릿입니다. 탐지 룰이 아니며 공격에도 쓰일 수 있습니다'
                           : gone ? `${gone === found.length ? '' : `${found.length}개 중 `}${gone}개는 Splunk가 ESCU에서 뺀 룰입니다(참고용)` : '' }));
       }
     }
@@ -629,7 +629,7 @@
     }
     if (cve.is_kev && cve.kev_due_date) {
       rows.push(row('CISA KEV', 'info', `미 연방기관 기한 ${cve.kev_due_date}`, { kind: 'listing', url: URL.kev, basis: 'CVE ID',
-        detail: 'CISA가 미국 연방 민간기관에 정한 패치·완화 기한. 다른 기관 · 기업의 의무 기한은 아닙니다' }));
+        detail: 'CISA가 미국 연방 민간기관에 정한 패치 · 완화 기한입니다. 다른 기관 · 기업의 의무 기한은 아닙니다' }));
     }
     return rows;
   }

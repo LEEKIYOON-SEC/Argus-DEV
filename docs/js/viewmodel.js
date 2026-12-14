@@ -123,7 +123,7 @@
                     title: `악용 근거: ${src.join(' · ')}` });
     }
     if (s.RANSOMWARE === 'yes') {
-      threat.push({ kind: 'exploit', label: '랜섬웨어', extra: '', title: 'CISA KEV에 랜섬웨어 캠페인 사용으로 적혀 있음' });
+      threat.push({ kind: 'exploit', label: '랜섬웨어', extra: '', title: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됨' });
     }
     if (s.PUBLIC_EXPLOIT === 'yes') {
       const src = [cve.has_metasploit_module && 'MSF', cve.has_public_exploit && 'EDB', cve.has_poc && 'PoC'].filter(Boolean);
@@ -203,7 +203,7 @@
         delta: delta(x.published7, '최근 7일 공개'), line: '최근 90일 평가 · 탐지 룰 · KEV',
         title: 'Argus가 최근 90일 안에 평가한 CVE와, 그보다 오래됐어도 탐지 룰(nuclei 점검 템플릿 포함)이 '
              + '있거나 KEV에 있는 CVE입니다. CVE 공개일 기준이 아닙니다' },
-      { id: 'stat-24h', key: 'recent', label: '24시간 알림·갱신', value: s.recent_24h || 0, query: 'recent:24h',
+      { id: 'stat-24h', key: 'recent', label: '24시간 알림 · 갱신', value: s.recent_24h || 0, query: 'recent:24h',
         delta: null, line: x.recentCritical != null ? `Critical ${fmt(x.recentCritical)} · KEV ${fmt(x.recentKev)}` : '새 공개와 레코드 갱신 포함',
         title: '데이터 기준 시각 전 24시간 동안 Argus가 알림을 보냈거나 CVE 레코드가 갱신된 CVE입니다(새로 공개된 CVE 포함)' },
       { id: 'stat-kev', key: 'kev', label: 'CISA KEV', value: v('cisa_kev'), query: 'has:cisa-kev', group: 'exploit',

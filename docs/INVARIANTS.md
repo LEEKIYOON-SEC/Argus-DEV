@@ -374,6 +374,8 @@ KEV 등재일은 `cve-evidence.json`(CI)에만 있어 처음 쓸 때 받는다 �
 | 화면에 파일 이름 · 내부 말을 쓰지 않는다 (19차) | `cves.json` · `cve-facts.json` · `context.js` · `src/risk.py` 와 '조각 · 색인 · export · 사전 계산 · 행' 대신 'CVE 목록 · 원문 · 신호 판단 기준 · 상세 정보 일부 · 미리 계산한 값'. 방문자가 할 수 없는 안내('GitHub Actions에서 export를 실행')도 쓰지 않는다. 내려받기 링크(`data/cves.json`)는 받는 파일 이름이라 예외 |
 | 출처 값은 뜻을 먼저, 원래 값은 괄호에 (19차) | '악용 진행 중(active)' · '자동화 가능(yes)' · '악용 · 공개 PoC 없음(none)' · '랜섬웨어 캠페인 사용 확인(Known)' (`CTX.ssvcExploitationLabel`). CVSS 심각도 이름(Critical · High · Medium · Low)은 CVSS 표준 이름이고 필터 · 차트 · 표가 함께 써서, 검색어 값(`t0` · `kev_eol`)은 입력하는 값이라 영어 그대로 둔다 |
 | 등급 근거 문구(`risk.TRIGGERS` 의 label)에 줄표 · '+' · ' · ' 를 쓰지 않는다 (19차) | 화면 '등급 근거'와 Slack 알림 사유에 그대로 나가고, 알림 사유는 문구를 ' · ' 로 이어 붙인다(`risk.decide` · `main._report_reason`). 문구 안은 쉼표로 가른다. 문구는 AI 분석 근거 지문에 들어가지 않는다(지문은 트리거 키, `analysis_check.basis_of`) |
+| CWE 한국어 **이름**(`docs/js/cwe.js` 표의 첫 칸)은 문구 정리 때 바꾸지 않는다 (19차) | 번역 제목의 유형 이름으로 들어간다(`translation.cwe_label`, §6-4) — 바꾸면 새 제목과 예전 제목의 유형 이름이 갈린다. **풀이**(둘째 칸)는 화면에만 쓰여 고쳐도 된다 |
+| 같은 주의 · 같은 뜻은 화면마다 같은 말로 (19차 보완) | '최근 본 CVE'('최근에 본' 대신) · '알림 · 갱신'(가운뎃점 앞뒤 띄움) · '미 연방기관 기한' · CVSS 영향 값은 '높음 · 낮음 · 없음'(High · Low · None 대신). AI 분석 칸의 주의는 칸 머리 한 번만 |
 
 ### 6-8. 취약점 유형 (CWE)
 

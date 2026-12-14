@@ -176,7 +176,7 @@ class SlackNotifier:
         elif m.get("UI") in ("R", "A", "P"):
             parts.append("사용자 관여 필요")
         if m.get("AC") == "L" or m.get("AT") == "N":
-            parts.append("조건 단순")
+            parts.append("복잡도 낮음")
         return " · ".join(parts)
 
 
@@ -233,7 +233,7 @@ class SlackNotifier:
 
             target = self._fixed_target(cve_id)
             if target:
-                lines.append(f"*패치 목표* · {target}")
+                lines.append(f"*수정 버전* · {target}")
 
             cond = self._attack_conditions(cve_data)
             if cond:
@@ -315,7 +315,7 @@ class SlackNotifier:
             t1 = sum(1 for r in rows if r.get('tier') == risk.T1)
             sources = Counter(r.get('source') or "CVE 레코드 변경" for r in rows)
 
-            lines = [f"*알림 {len(rows)}건을 하나씩 보내지 않고 묶었습니다* — 한꺼번에 들어온 것이 많을 때"]
+            lines = [f"*알림 {len(rows)}건* (한 번에 많아 묶어 보냅니다)"]
             lines.append("• 출처: " + " · ".join(f"{esc(s)} {n}건" for s, n in sources.most_common()))
             if t0:
                 lines.append(f"• 🚨 *T0 관측된 악용:* {t0}건")
@@ -499,7 +499,7 @@ class SlackNotifier:
                 if shown >= self._BODIES_SHOWN:
                     break
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text":
-                           "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 출처 · 라이선스 · 전체 본문은 상세 리포트의 탐지 룰 칸에 있습니다."}]})
+                           "보안 장비에 등록한 룰을 새 버전으로 바꾸세요. 출처 · 라이선스 · 전체 본문은 상세 리포트의 탐지 룰 칸에 있습니다."}]})
             url = http_url(dashboard_url)
             if url:
                 blocks.append({"type": "actions", "elements": [
@@ -523,7 +523,7 @@ class SlackNotifier:
         try:
             updated = sum(1 for i in items if any(c.get("kind") == "updated" for c in i.get("changes") or []))
             added = sum(1 for i in items if any(c.get("kind") == "added" for c in i.get("changes") or []))
-            lines = [f"*탐지 룰이 바뀐 CVE {len(items)}건* — 한 번에 많아 하나씩 보내지 않고 묶었습니다",
+            lines = [f"*탐지 룰이 바뀐 CVE {len(items)}건* (한 번에 많아 묶어 보냅니다)",
                      f"• 룰 갱신 {updated}건 · 새 룰 {added}건 (CVE 기준)"]
             rows = []
             for i in items[:_ITEMS_SHOWN]:
@@ -542,7 +542,7 @@ class SlackNotifier:
                 {"type": "divider"},
                 {"type": "section", "text": {"type": "mrkdwn", "text": clip("\n".join(rows), _SECTION_MAX)}},
                 {"type": "context", "elements": [{"type": "mrkdwn", "text":
-                 "보안 장비에 등록한 룰을 새 판으로 바꾸세요. 룰 본문은 CVE마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
+                 "보안 장비에 등록한 룰을 새 버전으로 바꾸세요. 룰 본문은 CVE마다 상세 리포트의 탐지 룰 칸에 있습니다."}]},
             ] + self._dashboard_button(dashboard_url)
 
             ok = self._send_slack_with_retry({"blocks": blocks}, "탐지 룰 갱신 묶음")

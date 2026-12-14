@@ -33,7 +33,7 @@ function lcLink(url, text) {
 }
 
 function lcHost(url) {
-  try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return '원출처'; }
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return '링크'; }
 }
 
 function lcFetched(ts) {
@@ -155,7 +155,7 @@ function lcGroup(slug, entries) {
     </table></div>
     ${more}
     <div class="lc-src">${escapeHtml(lcPhaseNames(meta))}${lcPhaseNames(meta) ? '<br>' : ''}출처: ${
-      lcLink(meta.source_url, 'endoflife.date')}${isSafeUrl(meta.original_source_url) ? ` · 원출처 정책: ${lcLink(meta.original_source_url, lcHost(meta.original_source_url))}` : ''} · 수집 ${escapeHtml(lcFetched(meta.fetched_at))}</div>
+      lcLink(meta.source_url, 'endoflife.date')}${isSafeUrl(meta.original_source_url) ? ` · 제조사 정책: ${lcLink(meta.original_source_url, lcHost(meta.original_source_url))}` : ''} · 수집 ${escapeHtml(lcFetched(meta.fetched_at))}</div>
   </div>`;
 }
 
@@ -203,8 +203,8 @@ function renderLifecycleSection(cve, d) {
     ? `${reasons}${blocks}${partial}${unresolved}${untracked}`
     : '<p class="lc-empty">영향 제품 정보가 없어 수명주기를 표시할 수 없습니다 (UNKNOWN).</p>';
   return `${blocks ? lcLegend() : ''}${body}
-    <div class="lc-foot">날짜와 단계 이름은 endoflife.date 값을 그대로 옮기고, 없는 값은 '-'로 둡니다. 상태는 오늘(${escapeHtml(lcToday)}) 기준으로 계산합니다.
-      릴리스는 영향 버전 문자열에서 읽을 수 있을 때만 연결합니다. 수동 지정은 data/lifecycle_aliases.json, 자동 연결은 CPE · 제품명 규칙입니다. 출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors)</div>`;
+    <div class="lc-foot">날짜와 단계 이름은 endoflife.date 값 그대로이고, 상태는 오늘(${escapeHtml(lcToday)}) 기준입니다.
+      릴리스는 영향 버전에서 읽을 수 있을 때만 연결합니다. 출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors)</div>`;
 }
 
 /* ---------- 제품 수명주기 화면 — endoflife.date 전체 목록(data/lifecycle_catalog.json) ----------
@@ -414,7 +414,7 @@ function lcDetailHtml(p, m) {
     </table></div>
     ${rest.length ? `<button type="button" class="lc-toggle" data-action="lc-rows" data-more="${rest.length}" data-kind="${kind}">${kind} ${rest.length}개 더 보기</button>` : ''}
     <div class="lc-src">${escapeHtml(names)}${names ? '<br>' : ''}출처: ${lcLink(p.meta.source_url, 'endoflife.date')}${
-      isSafeUrl(p.meta.original_source_url) ? ` · 원출처 정책: ${lcLink(p.meta.original_source_url, lcHost(p.meta.original_source_url))}` : ''} · 수집 ${
+      isSafeUrl(p.meta.original_source_url) ? ` · 제조사 정책: ${lcLink(p.meta.original_source_url, lcHost(p.meta.original_source_url))}` : ''} · 수집 ${
       escapeHtml(lcFetched(p.meta.fetched_at))}</div>
   </div>`;
 }
