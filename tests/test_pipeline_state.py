@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 for _k in ("SLACK_WEBHOOK_URL", "GEMINI_API_KEY", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
     os.environ.setdefault(_k, "test")  # config 가 import 때 확인한다. 테스트는 어디에도 접속하지 않는다
 
+import rate_limiter  # noqa: E402
 import state as pstate  # noqa: E402
 from rate_limiter import RateLimitManager  # noqa: E402
 
@@ -138,6 +139,65 @@ class RpdMergeTests(Base):
         pstate.merge_rpd_state(a.take_rpd_delta())
         nxt = self.lane()
         self.assertTrue(nxt.is_rpd_exhausted("gemini_35"), "한도를 다 쓴 표시가 다음 실행으로 이월된다")
+
+
+class PacificDayTests(unittest.TestCase):
+    """17차 — 하루 한도(RPD)는 Google 처럼 태평양 자정에 초기화한다. 칸은 UTC 한 시간, 그 날 태평양 자정부터의 칸만 센다."""
+
+    def at(self, iso):
+        fixed = datetime.datetime.fromisoformat(iso)
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz) if tz else fixed.astimezone(UTC).replace(tzinfo=None)
+        return mock.patch.object(rate_limiter, "datetime", Clock)
+
+    def test_day_starts_at_pacific_midnight_in_winter_and_summer(self):
+        start = lambda iso: RateLimitManager._day_start(datetime.datetime.fromisoformat(iso)).isoformat()  # noqa: E731
+        self.assertEqual(start("2026-12-14T00:38:00+00:00"), "2026-12-13T08:00:00+00:00", "겨울(PST) — 한국 17:00")
+        self.assertEqual(start("2026-12-14T07:59:59+00:00"), "2026-12-13T08:00:00+00:00")
+        self.assertEqual(start("2026-12-14T08:00:00+00:00"), "2026-12-14T08:00:00+00:00")
+        self.assertEqual(start("2026-07-01T06:59:00+00:00"), "2026-06-30T07:00:00+00:00", "여름(PDT) — 한국 16:00")
+        self.assertEqual(start("2026-07-01T07:00:00+00:00"), "2026-07-01T07:00:00+00:00")
+        self.assertEqual(start("2026-11-02T07:30:00+00:00"), "2026-11-01T07:00:00+00:00", "서머타임이 끝나는 날은 25시간")
+
+    def test_usage_resets_at_pacific_midnight(self):
+        state = {"gemini_35": {"2026-12-13T09": 100, "2026-12-14T07": 300}}
+        with self.at("2026-12-14T07:30:00+00:00"):
+            rl = RateLimitManager()
+            rl.import_rpd_state(state)
+            self.assertEqual(rl.daily_headroom("gemini_35"), 100, "태평양 날짜 12-13 — 09시 · 07시(UTC) 칸 모두 그 날")
+        with self.at("2026-12-14T08:30:00+00:00"):
+            rl = RateLimitManager()
+            rl.import_rpd_state({"gemini_35": dict(state["gemini_35"], **{"2026-12-14T08": 50})})
+            self.assertEqual(rl.daily_headroom("gemini_35"), 450, "자정(08:00 UTC)이 지나면 어제 칸은 세지 않는다")
+            self.assertEqual(rl.rpd_status("gemini_35"), (50, 500))
+            rl.record_call("gemini_35")
+            self.assertEqual(rl.daily_headroom("gemini_35"), 449)
+
+    def test_exhausted_mark_lifts_at_pacific_midnight(self):
+        with self.at("2026-12-14T07:30:00+00:00"):
+            rl = RateLimitManager()
+            rl.mark_rpd_exhausted("gemini_35")
+            self.assertTrue(rl.is_rpd_exhausted("gemini_35"))
+            self.assertFalse(rl.check_and_wait("gemini_35"), "소진 표시가 있으면 부르지 않는다")
+        with self.at("2026-12-14T08:05:00+00:00"):
+            self.assertFalse(rl.is_rpd_exhausted("gemini_35"), "예전에는 최근 23시간 합계라 하루 가까이 막혔다")
+            self.assertEqual(rl.daily_headroom("gemini_35"), 500)
+
+    def test_the_25_hour_day_counts_its_first_hour(self):
+        with self.at("2026-11-02T07:30:00+00:00"):
+            rl = RateLimitManager()
+            rl.import_rpd_state({"gemini_35": {"2026-11-01T06": 4, "2026-11-01T07": 5, "2026-11-02T07": 1}})
+            self.assertEqual(rl.daily_headroom("gemini_35"), 494, "서머타임이 끝나는 날(25시간) — 첫 칸(07:00 UTC)부터 센다")
+
+    def test_old_hours_are_dropped_from_memory(self):
+        with self.at("2026-12-14T08:30:00+00:00"):
+            rl = RateLimitManager()
+            rl.import_rpd_state({"gemini_35": {"2026-12-12T01": 9, "2026-12-13T09": 1, "2026-12-14T08": 2}})
+            self.assertEqual(rl.daily_headroom("gemini_35"), 498)
+            self.assertEqual(sorted(rl._rpd_buckets["gemini_35"]), ["2026-12-13T09", "2026-12-14T08"])
 
 
 if __name__ == "__main__":

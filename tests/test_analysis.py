@@ -1561,10 +1561,10 @@ class RefreshLaneTests(unittest.TestCase):
 
 class RefreshSettingTests(unittest.TestCase):
     def test_deployed_setting_regenerates_old_rule_analyses(self):
-        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 두 모델의 생각 설정을 정한 뒤 16차에 켰다. 회차당 상한은 20 그대로
-        두고 bulk-lane 단계 시간을 본 뒤 올린다(결정 기록 2026-12-13)."""
+        """반영 상태를 지킨다 — 생각 설정 시험(analysis_trial)으로 두 모델의 생각 설정을 정한 뒤 16차에 켰다. 17차에 다시 만들기를
+        bulk-lane 맨 끝으로 옮기고 회차당 상한을 100 으로 올렸다(결정 기록 2026-12-13 · 2026-12-14)."""
         self.assertIs(main.config.PERFORMANCE["analysis_refresh_old"], True)
-        self.assertEqual(main.config.PERFORMANCE["analysis_refresh_per_run"], 20)
+        self.assertEqual(main.config.PERFORMANCE["analysis_refresh_per_run"], 100)
 
 
 class AnalysisTrialTests(unittest.TestCase):

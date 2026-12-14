@@ -843,8 +843,8 @@ def refresh_reports(db: Store, deadline_ts: float) -> int:
     """AI 분석 다시 만들기(10차) — 근거가 바뀐 분석 → 예전 판 분석, 그 안에서 KEV → T0 → T1. 예전 판은 analysis_refresh_old 가
     켜져 있을 때만 — 끄면 근거가 바뀐 분석(analysis_rule 0)만 본다(13차 반영 때는 꺼 둔다, 생각 설정 시험 뒤 켠다).
 
-    분석 없는 행(backfill_reports) 다음에 돈다. 새 알림이 쓸 하루 한도(analysis_refresh_reserve)를 남긴 만큼만,
-    회차당 analysis_refresh_per_run 건까지만 — 번역 시간을 뺏지 않는다. 다시 만들지 못한 분석은 실패 횟수를 적고
+    bulk-lane 맨 끝(번역 뒤)에 돌아 남은 시간만 쓴다(17차). 새 알림이 쓸 하루 한도(analysis_refresh_reserve)를 남긴 만큼만,
+    회차당 analysis_refresh_per_run 건까지만. 다시 만들지 못한 분석은 실패 횟수를 적고
     (turso_schema.REFRESH_TRIES 번이면 줄에서 빠진다), 한 회차에 잇달아 실패하면 그 회차는 멈춘다(모델 · 한도 문제로 본다).
     """
     if _attack_table_missing("분석 다시 만들기"):
@@ -1025,11 +1025,13 @@ def _main() -> None:
 
     backfill_reports(db, deadline)
     lap("리포트 보강")
-    refresh_reports(db, deadline)
-    lap("분석 다시 만들기")
 
     translate_tracked(db, deadline)
     lap("번역")
+
+    # 분석 다시 만들기(근거 바뀜 · 예전 판)는 맨 끝 — 재확인 · 새 분석 · 번역을 다 하고 남은 시간만 쓴다(17차, 결정 기록 2026-12-14).
+    refresh_reports(db, deadline)
+    lap("분석 다시 만들기")
 
     pstate.merge_rpd_state(rate_limit_manager.take_rpd_delta())
 

@@ -588,7 +588,9 @@ class GeminiClientTests(unittest.TestCase):
 
 class BulkLaneOrderTests(unittest.TestCase):
     """16차 — 공식 룰 재확인은 대조 · 묶음 알림 바로 뒤, AI 분석 · 번역보다 먼저 돈다. 대조는 재확인 몫을 남기고 멈추고,
-    분석 · 번역이 시간 예산을 다 써도 재확인은 빠지지 않는다. 끝에 단계마다 걸린 시간을 한 줄로 남긴다."""
+    분석 · 번역이 시간 예산을 다 써도 재확인은 빠지지 않는다. 끝에 단계마다 걸린 시간을 한 줄로 남긴다.
+    17차 — 분석 다시 만들기는 맨 끝(번역 뒤)이라 남은 시간만 쓴다."""
+    ORDER = ["sweep", "digest", "rules", "backfill", "translate", "refresh"]
 
     def run_lane(self, spend):
         """가짜 시계로 bulk-lane 을 돌린다 — spend: 단계 이름 → 그 단계가 쓰는 초."""
@@ -631,7 +633,7 @@ class BulkLaneOrderTests(unittest.TestCase):
         self.assertGreater(reserve, 0)
         # 대조가 제 몫을 다 쓰고, 리포트 보강이 남은 예산을 다 써도
         calls, log, started = self.run_lane({"sweep": budget - reserve, "backfill": budget})
-        self.assertEqual([name for name, _d, _t in calls], ["sweep", "digest", "rules", "backfill", "refresh", "translate"])
+        self.assertEqual([name for name, _d, _t in calls], self.ORDER)
         deadlines = {name: d for name, d, _t in calls}
         self.assertEqual(deadlines["sweep"], started + budget - reserve, "대조는 재확인 몫을 남기고 멈춘다")
         self.assertEqual(deadlines["rules"], started + budget)
@@ -639,15 +641,25 @@ class BulkLaneOrderTests(unittest.TestCase):
         self.assertLessEqual(rules_at, deadlines["rules"] - reserve, "재확인은 적어도 제 몫의 시간이 남았을 때 시작한다")
         self.assertNotIn("건너뛴다", log)
         self.assertRegex(log, r"⏱ 단계 시간: 준비 0초 · 대조 · 묶음 알림 \d+초 · 공식 룰 재확인 0초 · 리포트 보강 \d+초 · "
-                              r"분석 다시 만들기 0초 · 번역 0초 \(예산 \d+분\)")
+                              r"번역 0초 · 분석 다시 만들기 0초 \(예산 \d+분\)")
         self.assertIn(f"대조 · 묶음 알림 {budget - reserve}초", log)
         self.assertIn(f"리포트 보강 {budget}초", log)
+
+    def test_regeneration_runs_last_and_takes_only_what_is_left(self):
+        """17차 — 번역이 먼저 돌고, 다시 만들기는 같은 마감으로 맨 끝에서 남은 시간만 쓴다."""
+        budget = main.config.PERFORMANCE["bulk_deadline_minutes"] * 60
+        calls, log, started = self.run_lane({"backfill": 600, "translate": 400, "refresh": 300})
+        self.assertEqual([name for name, _d, _t in calls], self.ORDER)
+        at = {name: t for name, _d, t in calls}
+        self.assertEqual(at["refresh"] - at["translate"], 400, "번역이 끝난 뒤에 시작한다")
+        self.assertEqual({name: d for name, d, _t in calls}["refresh"], started + budget)
+        self.assertIn("번역 400초 · 분석 다시 만들기 300초", log)
 
     def test_rule_recheck_is_called_even_after_the_sweep_overruns(self):
         """대조가 예산을 넘겨도 재확인을 부르는 쪽에서 건너뛰지 않는다 — 무엇을 할 수 있는지는 재확인이 스스로 본다."""
         budget = main.config.PERFORMANCE["bulk_deadline_minutes"] * 60
         calls, log, _started = self.run_lane({"sweep": budget + 60})
-        self.assertEqual([name for name, _d, _t in calls], ["sweep", "digest", "rules", "backfill", "refresh", "translate"])
+        self.assertEqual([name for name, _d, _t in calls], self.ORDER)
         self.assertNotIn("건너뛴다", log)
 
 

@@ -133,7 +133,8 @@ def write_backfill_cursor(after: str) -> None:
     _write_state({"translation_scan_after": str(after or ""), "translation_scan_offset": None})
 
 
-# 한도 사용량(RPD)은 시간 칸('YYYY-MM-DDTHH', UTC)마다 센다. 하루(24시간)보다 조금 길게 두고 지난 칸은 저장할 때 버린다.
+# 한도 사용량(RPD)은 시간 칸('YYYY-MM-DDTHH', UTC)마다 센다. 하루 한도는 태평양 자정부터의 칸만 센다(rate_limiter._today_sum) —
+# 태평양 하루는 서머타임이 끝나는 날 25시간이라 25시간을 두고, 지난 칸은 저장할 때 버린다.
 _RPD_KEEP_HOURS = 25
 
 

@@ -82,9 +82,10 @@ class ArgusConfig:
         "analysis_per_run": 100,
         # AI 분석 다시 만들기(근거 바뀜 → 예전 판, main.refresh_reports) — 회차당 상한과, 새 알림 분석 몫으로 남겨 두는
         # 하루 한도(두 모델 합 1,000회 중). 평소 새 고위험 알림은 하루 10~60건이다(MEASUREMENTS 2026-12-08).
-        # 상한은 예전 판을 켤 때 20 그대로 두고, bulk-lane 단계 시간 로그를 본 뒤 번역 시간이 남는 만큼 올린다 — bulk-lane 은 예약대로
-        # 매시 돌지 않고 하루 3~9번(최근 사흘은 3번 안팎)이다(실측 2026-12-13).
-        "analysis_refresh_per_run": 20,
+        # 다시 만들기는 bulk-lane 맨 끝이라(17차) 재확인 · 새 분석 · 번역을 다 하고 남은 시간만 쓴다 — 상한은 회차당 최대치다.
+        # 16차 반영 뒤 첫 회차는 38분 중 23분을 쓰고 15분이 남았다(실측 2026-12-14). bulk-lane 은 예약대로 매시 돌지 않고
+        # 하루 3~9번(최근 사흘은 3번 안팎)이라 하루 몫은 새 알림 몫(analysis_refresh_reserve)이 먼저 막는다.
+        "analysis_refresh_per_run": 100,
         "analysis_refresh_reserve": 300,
         # 예전 판 분석(판이 analysis_check.ANALYSIS_RULE 보다 낮은 것)도 다시 만드는가 — 끄면 근거가 바뀐 분석만 다시 만든다.
         # 13차(판 9) 반영 때 꺼 두고 생각 설정 시험(analysis_trial)으로 두 모델의 설정을 정한 뒤 16차에 켰다(결정 기록 2026-12-13).

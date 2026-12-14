@@ -4,7 +4,14 @@ import re
 from typing import Dict, Optional, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import pytz
 from logger import logger
+
+# Google 의 하루 요청 한도(RPD)는 태평양 시간 자정에 초기화된다(프로젝트 단위 — Gemini API 문서 'Rate limits', 2026-12-14 확인).
+# 사용량 칸(UTC 한 시간)은 그 날 태평양 자정부터의 것만 센다(17차). 예전에는 최근 23시간 합계라 초기화 뒤에도 어제 횟수를 셌다.
+_PACIFIC = pytz.timezone("America/Los_Angeles")
+# 메모리에 두는 사용량 칸 — 태평양 하루는 서머타임이 끝나는 날 25시간이다(저장은 state._RPD_KEEP_HOURS).
+_RPD_MEMORY_HOURS = 26
 
 
 def is_transient_gemini_error(msg: str) -> bool:
@@ -175,10 +182,10 @@ class RateLimitManager:
 
         with self._lock:
             rpd_limit = self._rpd_limits.get(api_name)
-            if rpd_limit and self._rolling_sum(self._rpd_buckets, api_name) >= rpd_limit:
+            if rpd_limit and self._today_sum(self._rpd_buckets, api_name) >= rpd_limit:
                 if not self._rpd_skip_warned.get(api_name):
                     logger.warning(f"⏭️ {api_name} 일일 요청 한도(RPD {rpd_limit:,}) 소진 — "
-                                   f"이번 실행의 후속 호출은 SKIP (24h 롤링이라 저절로 풀린다)")
+                                   f"이번 실행의 후속 호출은 SKIP (태평양 자정에 풀린다)")
                     self._rpd_skip_warned[api_name] = True
                 return False
 
@@ -273,7 +280,7 @@ class RateLimitManager:
             if api_name in self._rpd_limits:
                 buckets = self._rpd_buckets[api_name]
                 buckets[key] = buckets.get(key, 0) + 1
-                self._rpd_used[api_name] = self._rolling_sum(self._rpd_buckets, api_name)
+                self._rpd_used[api_name] = self._today_sum(self._rpd_buckets, api_name)
                 rpd_limit = self._rpd_limits[api_name]
                 if rpd_limit:
                     rpd_pct = (self._rpd_used[api_name] / rpd_limit) * 100
@@ -296,15 +303,25 @@ class RateLimitManager:
 
 
     @staticmethod
-    def _rolling_sum(store: Dict[str, Dict[str, int]], api_name: str) -> int:
+    def _day_start(when: Optional[datetime] = None) -> datetime:
+        """그 시각이 속한 태평양 날짜의 자정(UTC) — Google 이 하루 한도를 초기화하는 때. 자정은 서머타임이 바뀌어도 하나다."""
+        now = (when or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        local = now.astimezone(_PACIFIC)
+        return _PACIFIC.localize(datetime(local.year, local.month, local.day)).astimezone(timezone.utc)
+
+
+    @staticmethod
+    def _today_sum(store: Dict[str, Dict[str, int]], api_name: str) -> int:
+        """오늘(태평양 날짜) 쓴 횟수 — 태평양 자정부터의 칸만 더한다. 이틀 가까이 지난 칸은 버린다."""
         buckets = store.get(api_name)
         if not buckets:
             return 0
-        cutoff = RateLimitManager._rpd_bucket_key(
-            datetime.now(timezone.utc) - timedelta(hours=23))
-        for key in [k for k in buckets if k < cutoff]:
+        now = datetime.now(timezone.utc)
+        old = RateLimitManager._rpd_bucket_key(now - timedelta(hours=_RPD_MEMORY_HOURS))
+        for key in [k for k in buckets if k < old]:
             del buckets[key]
-        return sum(buckets.values())
+        start = RateLimitManager._rpd_bucket_key(RateLimitManager._day_start(now))
+        return sum(v for k, v in buckets.items() if k >= start)
 
 
     def import_rpd_state(self, state: Dict) -> None:
@@ -318,10 +335,10 @@ class RateLimitManager:
                 self._rpd_buckets[api] = {str(k): int(v) for k, v in buckets.items()
                                           if isinstance(v, (int, float)) and int(v) > 0}
                 self._rpd_base[api] = dict(self._rpd_buckets[api])
-                used = self._rolling_sum(self._rpd_buckets, api)
+                used = self._today_sum(self._rpd_buckets, api)
                 self._rpd_used[api] = used
                 if used:
-                    logger.info(f"🔁 {api} RPD 이월: 최근 24h {used:,}"
+                    logger.info(f"🔁 {api} RPD 이월: 오늘(태평양 날짜) {used:,}"
                                 f"/{self._rpd_limits[api]:,}")
 
 
@@ -340,14 +357,14 @@ class RateLimitManager:
 
     def rpd_status(self, api_name: str) -> Tuple[int, int]:
         with self._lock:
-            return (self._rolling_sum(self._rpd_buckets, api_name),
+            return (self._today_sum(self._rpd_buckets, api_name),
                     self._rpd_limits.get(api_name) or 0)
 
 
     def daily_headroom(self, api_name: str) -> int:
         with self._lock:
             limit = self._rpd_limits.get(api_name) or 0
-            return max(0, limit - self._rolling_sum(self._rpd_buckets, api_name))
+            return max(0, limit - self._today_sum(self._rpd_buckets, api_name))
 
 
     def minute_token_headroom(self, api_name: str) -> int:
@@ -359,7 +376,7 @@ class RateLimitManager:
     def is_rpd_exhausted(self, api_name: str) -> bool:
         with self._lock:
             limit = self._rpd_limits.get(api_name) or 0
-            return bool(limit) and self._rolling_sum(self._rpd_buckets, api_name) >= limit
+            return bool(limit) and self._today_sum(self._rpd_buckets, api_name) >= limit
 
 
     def mark_rpd_exhausted(self, api_name: str) -> None:
@@ -367,12 +384,12 @@ class RateLimitManager:
             limit = self._rpd_limits.get(api_name) or 0
             if not limit:
                 return
-            shortfall = max(0, limit - self._rolling_sum(self._rpd_buckets, api_name))
+            shortfall = max(0, limit - self._today_sum(self._rpd_buckets, api_name))
             if shortfall:
                 key = self._rpd_bucket_key()
                 self._rpd_buckets[api_name][key] = (
                     self._rpd_buckets[api_name].get(key, 0) + shortfall)
-            self._rpd_used[api_name] = self._rolling_sum(self._rpd_buckets, api_name)
+            self._rpd_used[api_name] = self._today_sum(self._rpd_buckets, api_name)
             logger.warning(f"🚫 {api_name} 일일 한도(RPD) 소진 마킹 — SKIP 전환")
 
 
@@ -419,7 +436,7 @@ class RateLimitManager:
                     f"[{usage_bar}] {info.usage_percent:5.1f}%"
                 )
         for api in self._rpd_buckets:
-            used = self._rolling_sum(self._rpd_buckets, api)
+            used = self._today_sum(self._rpd_buckets, api)
             if used <= 0:
                 continue
             limit = self._rpd_limits[api]
