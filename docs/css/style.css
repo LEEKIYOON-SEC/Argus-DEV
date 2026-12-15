@@ -776,14 +776,18 @@ tr.is-empty td { text-align: center; }
   border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 14px; line-height: 1.55; }
 /* 참고 링크 글(띄어쓰기 없이 50자 안팎)보다 좁아질 수 있게 — 휴대폰에서 화면 밖으로 나갔다 */
 .d-callout > p { min-width: 0; overflow-wrap: anywhere; }
-.info-i { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 2px; border: 1px solid var(--accent); border-radius: 50%;
-  color: var(--accent); font-size: 12px; font-weight: 700; font-style: normal; }
-/* i 아이콘 — 누르면 보충 설명(19차 2차). 누르는 자리는 보이는 원보다 넓게 */
-.info-tip { position: relative; display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0 0 0 5px; padding: 0;
-  border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--text-muted); font: 700 10px/1 inherit; font-style: normal;
-  vertical-align: middle; cursor: pointer; }
+.info-i { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }
+.info-i svg, .info-tip svg { display: block; width: 100%; height: 100%; }
+/* i 아이콘 — 누르면 보충 설명(19차 2차). 원과 i 는 SVG(19차 3차) — 크기는 옆 글자 크기(1em),
+   세로는 아이콘 가운데가 바탕선 위 0.375em(한글 글자 가운데)에 오게. flex 줄(제목 · 접기 줄)에서는 줄 가운데. 누르는 자리는 보이는 원보다 넓게 */
+.info-tip { position: relative; display: inline-flex; flex: none; align-self: center; width: 1em; height: 1em; margin: 0 0 0 .35em; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--text-muted); vertical-align: -.125em; cursor: pointer; }
+.d-sub > .info-tip, .ev-head > .info-tip, details.d-fold > summary > .info-tip, .lc-unresolved > .info-tip { margin-left: 0; }
+/* 마지막 낱말과 i 를 한 덩어리로 — 줄이 넘어갈 때 i 만 다음 줄 맨 앞에 남지 않게(tipAfter) */
+.tip-nw { white-space: nowrap; }
 .info-tip::after { content: ''; position: absolute; inset: -8px; }
-.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"] { color: var(--accent); }
+.info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .info-float { position: fixed; z-index: 1000; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.55;
   white-space: normal; overflow-wrap: anywhere; text-align: left; }

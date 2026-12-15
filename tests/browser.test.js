@@ -161,6 +161,56 @@ async function scanInPage() {
   return out;
 }
 
+// i 아이콘(19차 3차) — 글자 i 가 아니라 SVG, 크기는 옆 글자 크기(1em), 세로 가운데는 글줄에 맞는다:
+// 글 안(inline)이면 바탕선 위 0.375em, flex 줄의 항목이면 바로 앞 항목의 가운데와 1px 안.
+// 접힌 칸 · 버튼으로 펼치는 칸(위협 신호 근거 · 더 보기 룰)도 잠시 펼쳐 잰다.
+async function tipAlignInPage() {
+  const out = [];
+  const opened = [...document.querySelectorAll('details:not([open])')];
+  const unhidden = [...document.querySelectorAll('.ev-panel[hidden], .rule-extra[hidden]')];
+  opened.forEach(d => { d.open = true; });
+  unhidden.forEach(e => { e.hidden = false; });
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  for (const b of document.querySelectorAll('.info-tip')) {
+    const r = b.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const p = b.parentElement;
+    const fs = parseFloat(getComputedStyle(p).fontSize);
+    const where = `${p.tagName.toLowerCase()}.${String(p.className).split(' ')[0]} "${(p.textContent || '').trim().slice(0, 16)}"`;
+    if (!b.querySelector('svg') || b.textContent.trim()) { out.push(`i 아이콘이 SVG 가 아님: ${where}`); continue; }
+    if (Math.abs(r.width - fs) > 0.5 || Math.abs(r.height - fs) > 0.5) out.push(`i 아이콘 ${r.width.toFixed(1)}×${r.height.toFixed(1)}px ≠ 글자 ${fs}px: ${where}`);
+    let want = null;
+    if (/flex/.test(getComputedStyle(p).display)) {
+      let prev = b.previousSibling;
+      while (prev && prev.nodeType === 3 && !prev.textContent.trim()) prev = prev.previousSibling;
+      let box = null;
+      if (prev && prev.nodeType === 3) { const rg = document.createRange(); rg.selectNodeContents(prev); box = [...rg.getClientRects()].pop() || null; }
+      else if (prev) box = prev.getBoundingClientRect();
+      if (box) want = box.top + box.height / 2;
+    } else {
+      // 잴 점은 i 바로 뒤에 — 앞에 두면 줄이 넘어갈 때 앞줄에 남는다
+      const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;width:0;height:0;margin:0;padding:0;border:0;vertical-align:baseline';
+      p.insertBefore(probe, b.nextSibling);
+      // i 가 줄 맨 앞에 혼자 있으면(앞 글은 윗줄) — 마지막 낱말과 묶이지 않은 자리
+      const before = b.previousSibling;
+      if (before && (before.nodeType === 3 ? before.textContent.trim() : before.getClientRects().length)) {
+        const rg = document.createRange();
+        rg.selectNode(before);
+        const last = [...rg.getClientRects()].pop();
+        if (last && last.bottom <= r.top) out.push(`i 아이콘만 다음 줄 맨 앞: ${where}`);
+      }
+      want = probe.getBoundingClientRect().bottom - 0.375 * fs;
+      probe.remove();
+    }
+    const off = want === null ? 0 : r.top + r.height / 2 - want;
+    if (Math.abs(off) > 1) out.push(`i 아이콘 세로 ${off > 0 ? '+' : ''}${off.toFixed(1)}px 어긋남: ${where}`);
+  }
+  unhidden.forEach(e => { e.hidden = true; });
+  opened.forEach(d => { d.open = false; });
+  return out;
+}
+
 // 화면 준비 조건 — [화면 안에서 돌 함수, 넘길 값]. 문자열로 넘기면 CSP(eval 금지)에 막히므로 함수로 둔다(settle · until 이 쓴다).
 const READY = [() => typeof dataReady !== 'undefined' && dataReady === true];
 const ROWS_READY = [() => typeof dataReady !== 'undefined' && dataReady === true && document.querySelectorAll('#cve-table-body tr[data-id]').length > 0];
@@ -220,6 +270,7 @@ async function checkViews(browser, base, width, detailIds, mode) {
         if (!have.includes('d-threat') || !have.includes('d-product')) found.push(`${label}: 상세 칸이 빠짐 (${have.join(', ')})`);
       }
       for (const p of await s.page.evaluate(scanInPage)) found.push(`${label}: ${p}`);
+      for (const p of await s.page.evaluate(tipAlignInPage)) found.push(`${label}: ${p}`);
       found.push(...s.problems.map(p => `${label}: ${p}`));
     } finally {
       await s.context.close();

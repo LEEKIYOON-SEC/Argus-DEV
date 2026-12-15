@@ -147,7 +147,7 @@ function lcGroup(slug, entries) {
       ${meta.vendor ? `<span class="lc-vendor">${escapeHtml(meta.vendor)}</span>` : ''}
       <span class="lc-sum">${summary}</span>
     </div>
-    <div class="lc-group-meta">연결 기준: ${vias.join(' · ')}${fixedOnly ? ` · OSV 수정 버전으로 연결${infoTip('수정 버전이 없는 릴리스는 빠질 수 있습니다.')}` : ''}</div>
+    <div class="lc-group-meta">연결 기준: ${vias.join(' · ')}${fixedOnly ? ` · ${tipAfter('OSV 수정 버전으로 연결', '수정 버전이 없는 릴리스는 빠질 수 있습니다.')}` : ''}</div>
     <div class="lc-table-wrap"><table class="lc-table">
       <thead><tr><th>버전 · 최신</th><th>상태</th><th>출시</th><th>기본 지원 종료</th><th>보안 지원 종료</th><th>확장 지원 종료</th><th>EOL</th>
         <th class="lc-tl-head">${axis ? `<span>${axis.from}</span><span>${axis.to}</span>` : '타임라인'}</th></tr></thead>
@@ -202,8 +202,8 @@ function renderLifecycleSection(cve, d) {
     ? `${reasons}${blocks}${partial}${unresolved}${untracked}`
     : '<p class="lc-empty">영향 제품 정보가 없어 수명주기를 표시할 수 없습니다.</p>';
   return `${blocks ? lcLegend() : ''}${body}
-    <div class="lc-foot">출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors)${infoTip(
-      `날짜와 단계 이름은 endoflife.date 값 그대로이고, 상태는 오늘(${lcToday}) 기준입니다. 릴리스는 영향 버전에서 읽을 수 있을 때만 연결합니다.`)}</div>`;
+    <div class="lc-foot">출처: endoflife.date (MIT · Copyright 2020 endoflife.date contributors<span class="tip-nw">)${infoTip(
+      `날짜와 단계 이름은 endoflife.date 값 그대로이고, 상태는 오늘(${lcToday}) 기준입니다. 릴리스는 영향 버전에서 읽을 수 있을 때만 연결합니다.`)}</span></div>`;
 }
 
 /* ---------- 제품 수명주기 화면 — endoflife.date 전체 목록(data/lifecycle_catalog.json) ----------
