@@ -571,9 +571,9 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
                '지원 상태는 알 때만 위협 신호 칸의 칩으로 (+ 릴리스 이름)');
   assert.doesNotMatch(row(cve(5)), /lc-badge/, '지원 상태를 모르면 칩 없음');
   // 둘째 줄 — 취약점 유형(칩) · 영향 제품 · 영향 버전 · 요약 한 조각
-  assert.match(row(cve(3)), /class="c-prod"[^>]*><span class="c-type" title="XSS — 입력값이 웹 페이지에 그대로 실려 방문자 브라우저에서 스크립트가 실행되는 결함 \(CWE-79 Improper Neutralization of Input During Web Page Generation \('Cross-site Scripting'\)\)">XSS<\/span>PHP Group PHP<span class="c-ver"> · 8\.1\.\* 부터 8\.1\.29 이전 외 1<\/span><span class="c-snip"> · fixture description 3<\/span><\/div>/,
+  assert.match(row(cve(3)), /class="c-prod"[^>]*><span class="c-type" title="크로스 사이트 스크립팅 — 입력값이 웹 페이지에 그대로 실려 방문자 브라우저에서 스크립트가 실행되는 결함 \(CWE-79 Improper Neutralization of Input During Web Page Generation \('Cross-site Scripting'\)\)">크로스 사이트 스크립팅<\/span>PHP Group PHP<span class="c-ver"> · 8\.1\.\* 부터 8\.1\.29 이전 외 1<\/span><span class="c-snip"> · fixture description 3<\/span><\/div>/,
                '유형 칩 · 영향 버전 한 줄 표기 · 요약 조각');
-  assert.match(row(cve(1)), /<span class="c-type"[^>]*>Out-of-bounds Write<\/span>/);
+  assert.match(row(cve(1)), /<span class="c-type"[^>]*>메모리 범위 밖 쓰기<\/span>/);
   assert.match(row(cve(6)), /Oracle Java SE<span class="c-ver"> · 8u112<\/span>/, '단일 버전');
   assert.doesNotMatch(row(cve(6)), /c-type/, 'CWE 가 없으면 유형 칩 없음');
   assert.match(row(cve(1)), /class="c-date" title="CVE 공개일 2026-09-19 · CVE 레코드 갱신 미확인\. Argus가 알림을 보낸 CVE는 알림 시각이 상세의 기술 정보에 있습니다\."><span class="c-date-k">공개 <\/span>2026-09-19<\/span>/,
@@ -802,8 +802,8 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
                '등급 배지를 누르면 근거');
   assert.equal(d.el('modal-title').textContent, '테스트 취약점 1', '제목 칸에는 제목 글자만');
   assert.equal(d.el('modal-type').hidden, false);
-  assert.equal(d.el('modal-type').innerHTML.replace(/<[^>]*>/g, ''), 'Out-of-bounds Write', '제목 옆 유형(글자는 이름뿐 — i 는 그림)');
-  assert.equal(d.el('modal-type').title, 'Out-of-bounds Write — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 (CWE-787)');
+  assert.equal(d.el('modal-type').innerHTML.replace(/<[^>]*>/g, ''), '메모리 범위 밖 쓰기', '제목 옆 유형(글자는 이름뿐 — i 는 그림)');
+  assert.equal(d.el('modal-type').title, '메모리 범위 밖 쓰기 — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 (CWE-787 Out-of-bounds Write)');
   assert.match(d.el('modal-summary').innerHTML, /origin-tag[^>]*>제목 번역 · 요약 원문</,
                '원문 파일 전에는 글자로만 판단 — 한국어 제목은 번역, 영문 요약은 원문');
   const facts = d.el('modal-scores').innerHTML;
@@ -811,9 +811,9 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.match(facts, /<div class="fact is-kev" title="실제 악용이 확인돼 CISA KEV 목록에 오른 날"><span class="lbl">CISA KEV 등재<\/span><span class="vl"><span class="vl-unknown">불러오는 중<\/span><\/span><\/div>/, '등재일 파일을 받기 전');
   assert.doesNotMatch(facts, /조치 기한|기한|남음|지남/, '미 연방기관 기한은 머리글에 두지 않는다(조치 칸에서 설명과 함께)');
   assert.doesNotMatch(facts, /취약점 유형|영향 제품/, '머리글에는 영향 제품 · 취약점 유형 칸을 두지 않는다(20차 — 아래 칸과 겹침)');
-  assert.match(d.el('modal-type').innerHTML, /^Out-of-bounds Write<button type="button" class="info-tip" data-action="info-tip" data-tip="Out-of-bounds Write — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 \(CWE-787\)"/,
+  assert.match(d.el('modal-type').innerHTML, /^메모리 범위 밖 쓰기<button type="button" class="info-tip" data-action="info-tip" data-tip="메모리 범위 밖 쓰기 — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 \(CWE-787 Out-of-bounds Write\)"/,
                '유형 풀이는 제목 옆 유형의 i 에');
-  assert.match(sec('d-tech'), /<span class="detail-label">취약점 유형<\/span><span class="detail-value ty-line"><b>Out-of-bounds Write<\/b><span class="ty-explain">할당된 메모리 범위 밖에 데이터를 쓰는 결함<\/span><span class="ty-ids"><a href="https:\/\/cwe\.mitre\.org\/data\/definitions\/787\.html"/,
+  assert.match(sec('d-tech'), /<span class="detail-label">취약점 유형<\/span><span class="detail-value ty-line"><b>메모리 범위 밖 쓰기<\/b><span class="ty-explain">할당된 메모리 범위 밖에 데이터를 쓰는 결함<\/span><span class="ty-ids"><a href="https:\/\/cwe\.mitre\.org\/data\/definitions\/787\.html"/,
                '기술 정보 — 이름 · 한 줄 풀이 · 번호(MITRE 설명)');
   assert.equal(d.el('detail-origin').textContent, '대시보드', '돌아가기 = 들어오기 전 화면');
 });
@@ -1139,7 +1139,7 @@ test('최근 본 CVE — 상세를 열면 이 브라우저에만 10건까지, �
   assert.match(box.innerHTML, /<b>최근 본 CVE<\/b><button type="button" class="sr-clear">지우기<\/button>/);
   assert.deepEqual([...box.innerHTML.matchAll(/<span class="cve-id">([^<]+)<\/span>/g)].map(m => m[1]), [cve(3), cve(2), cve(1)]);
   assert.match(box.innerHTML, /CVE-2026-0001<\/span><span class="badge badge-sev sev-Critical">Critical<\/span><span class="sr-ago">방금<\/span>/);
-  assert.match(box.innerHTML, /<span class="sr-l2">테스트 취약점 1 · Out-of-bounds Write<\/span>/, '제목 · 유형');
+  assert.match(box.innerHTML, /<span class="sr-l2">테스트 취약점 1 · 메모리 범위 밖 쓰기<\/span>/, '제목 · 유형');
   assert.match(box.innerHTML, /이 브라우저에만 저장합니다 · 최대 10건/);
   d.run("byId('search-input').value = 'has'; renderViewed();");
   assert.equal(d.el('search-recent').hidden, true, '글자가 있으면 검색 제안 · 미리보기');

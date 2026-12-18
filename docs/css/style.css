@@ -1296,7 +1296,7 @@ details.terms-item[open] .if-closed, details.terms-item:not([open]) .if-open { d
   .list-head .export-menu { order: 4; }
   /* 요약 조각은 몇 글자만 남아 빼고, 유형 · 제품 줄은 두 줄까지(말줄임이 '외 N' 칩을 가르지 않게) */
   .c-snip { display: none; }
-  .c-prod { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.7; }
+  .c-prod { display: -webkit-box; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.7; }
   .c-prod .vp-more { display: inline-block; white-space: nowrap; line-height: 1.5; }
   /* 검색 팝오버(최근 본 CVE · 제안 · 미리보기)는 화면 폭에 맞춰 */
   .search-pop { position: fixed; left: 12px; right: 12px; top: calc(var(--topbar-h) + 4px); }

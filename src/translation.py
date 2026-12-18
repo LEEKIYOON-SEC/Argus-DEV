@@ -177,7 +177,8 @@ def cwe_official(cwe_id: str) -> str:
 
 
 def cwe_label(cwe_id: str) -> str:
-    """cwe.js typeOf 와 같은 순서 — Argus 표 → 공식 이름 따옴표 안 별칭 → 짧은 공식 이름 → ''."""
+    """번역 힌트의 유형 이름 — Argus 표(분류 번호의 한국어 이름 포함) → 공식 이름 따옴표 안 별칭 → 짧은 공식 이름 → ''.
+    화면(cwe.js typeOf)은 표에 없는 번호를 번호로만 보이지만, 힌트에는 모델이 유형을 알 수 있게 공식 이름을 준다."""
     gloss, official, _ = _cwe_tables()
     if cwe_id in gloss:
         return gloss[cwe_id]
@@ -197,8 +198,9 @@ def cwe_hint(cwes, limit: int = 2) -> str:
     ids = []
     for value in cwes if isinstance(cwes, list) else []:
         m = re.match(r"^CWE-(\d+)$", str(value or "").strip(), re.IGNORECASE)
-        if m and f"CWE-{m.group(1)}" not in ids:
-            ids.append(f"CWE-{m.group(1)}")
+        # 번호 앞의 0 은 뗀다('CWE-020' → CWE-20) — cwe.js listOf 와 같다.
+        if m and f"CWE-{int(m.group(1))}" not in ids:
+            ids.append(f"CWE-{int(m.group(1))}")
     _, _, rank = _cwe_tables()
     ids.sort(key=lambda i: rank.get(i, _WORST))
     parts = []

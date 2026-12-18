@@ -519,10 +519,14 @@ class TitleRuleTests(unittest.TestCase):
         self.assertEqual(translation.title_work({"title": "x", "title_ko": "Apple iOS 권한 상승 취약점"}), "")
 
     def test_cwe_hint_uses_the_dashboard_names_most_specific_first(self):
-        self.assertEqual(translation.cwe_hint(["CWE-79"]), "CWE-79 XSS")
+        self.assertEqual(translation.cwe_hint(["CWE-79"]), "CWE-79 크로스 사이트 스크립팅")
         self.assertEqual(translation.cwe_hint(["CWE-200", "CWE-89"]), "CWE-89 SQL 인젝션, CWE-200 정보 노출")
-        self.assertEqual(translation.cwe_hint(["NVD-CWE-noinfo", "cwe-1321", "CWE-1321"]), "CWE-1321 Prototype Pollution")
+        self.assertEqual(translation.cwe_hint(["NVD-CWE-noinfo", "cwe-1321", "CWE-1321"]), "CWE-1321 프로토타입 오염")
         self.assertEqual(translation.cwe_hint(["CWE-99999"]), "CWE-99999")
+        self.assertEqual(translation.cwe_hint(["CWE-020", "CWE-20"]), "CWE-20 입력값 검증 미흡", "번호 앞의 0 은 뗀다")
+        self.assertEqual(translation.cwe_hint(["CWE-399"]), "CWE-399 자원 관리 오류", "분류 번호의 한국어 이름")
+        # 표에 없는 번호 — 화면은 번호만 보이지만, 힌트에는 모델이 유형을 알 수 있게 공식 이름을 준다
+        self.assertEqual(translation.cwe_hint(["CWE-5"]), "CWE-5 J2EE Misconfiguration: Data Transmission Without Encryption")
         self.assertEqual(translation.cwe_hint("CWE-79"), "")
         self.assertEqual(translation.cwe_hint(["CWE-79", "CWE-89", "CWE-22"], limit=2).count("CWE-"), 2)
 
@@ -644,7 +648,7 @@ class TitleRuleTests(unittest.TestCase):
                                                      "cwe": ["CWE-22"]})
         prompt = translation.batch_prompt([item, item])
         self.assertIn('[{"n":1,"title_ko":"...","desc_ko":"..."},...]', prompt)
-        self.assertIn("1. Title: Widget flaw / CWE: CWE-22 Path Traversal / Desc: Line one. Line two.", prompt)
+        self.assertIn("1. Title: Widget flaw / CWE: CWE-22 경로 탐색 / Desc: Line one. Line two.", prompt)
         self.assertIn("2. Title: Widget flaw", prompt)
         self.assertIn("Name the vulnerability type in the title", prompt)
 
