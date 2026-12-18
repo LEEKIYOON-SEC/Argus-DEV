@@ -75,7 +75,9 @@ function renderDashMeta(src) {
   const when = dataTime();
   const total = (statsData && statsData.cve && statsData.cve.total) || allCves.length;
   const asof = byId('dash-asof');
-  if (asof) asof.textContent = when ? `${when} 기준 · 추적 중 CVE ${fmt(total)}건` : '';
+  // 머리에는 기준 시각만 — 추적 중 CVE 수는 바로 아래 첫 지표 칸과 같아서 뺐다(22차, 휴대폰에서 '설명' 단추가 한 줄 아래로 밀렸다)
+  if (asof) asof.textContent = when ? `${when} 기준` : '';
+  if (asof) asof.title = when ? `추적 중 CVE ${fmt(total)}건` : '';
   const el = byId('dash-meta');
   if (!el) return;
   el.innerHTML = `CVE 기준 <b>${escapeHtml(when || '-')}</b> · 수명주기 기준일 <b>${escapeHtml(src ? src.asOf : '-')}</b>${src ? '' : ' · 집계를 준비하는 중'}`;
@@ -126,32 +128,50 @@ function todayCards() {
       // KEV 조치 기한은 미국 연방 민간기관의 기한이라 줄마다 적지 않는다(등재일만). 머리 링크는 누구의 기한인지 이름에 적는다.
       basis: () => `CISA 등재일 기준 · <button type="button" class="t-link" data-query="due:3d"
           title="미국 연방 민간기관의 KEV 조치 기한이 데이터 기준일부터 3일 안인 CVE입니다. 다른 기관 · 기업의 의무 기한은 아닙니다.">미 연방기관 기한 3일 안 ${fmt(dashQuery('due:3d').length)}건</button>`,
-      right: c => `<span class="t-key">등재 ${escapeHtml(shortDay(kevAddedOf(c)))}</span>`,
+      key1: c => `등재 ${shortDay(kevAddedOf(c))}`,
+      chips: () => '',
       empty: '최근 7일 안에 새로 등재된 CVE가 없습니다.',
     },
     {
       key: 'crit', title: '최근 24시간 Critical', span: '', query: 'recent:24h sev:critical', order: 'CVSS 순',
       wait: '', sort: byCvssDesc,
       basis: () => `알림 · 갱신 ${fmt(dashQuery('recent:24h').length)}건 중`,
-      right: (c, r) => `<span class="t-opt">${threatChips(r)}</span><span class="t-key">공개 ${escapeHtml(shortDay(c.published) || '-')}</span>`,
+      key1: c => `공개 ${shortDay(c.published) || '-'}`,
+      chips: r => threatChips(r),
       empty: '최근 24시간 안에 알림 · 갱신된 Critical CVE가 없습니다.',
     },
     {
-      key: 'exp', title: '공개 익스플로잇이 나온 새 CVE', span: '최근 7일', query: 'published:7d has:exploit', order: 'CVSS 순',
+      // 제목은 PC 세 칸 폭(1280)에서 한 줄에 들어가게, 머리의 '최근 7일'을 아래 줄에서 되풀이하지 않게(22차)
+      key: 'exp', title: '익스플로잇이 나온 새 CVE', span: '최근 7일', query: 'published:7d has:exploit', order: 'CVSS 순',
       wait: CTX ? '' : '신호 판단 기준을 불러오지 못해 셀 수 없습니다.', sort: byCvssDesc,
-      basis: () => `최근 7일 공개 ${fmt(dashQuery('published:7d').length)}건 중 · Exploit-DB · Metasploit · PoC`,
-      right: (c, r) => `<span class="t-opt">${threatChips(r, 'weapon')}</span><span class="t-key">공개 ${escapeHtml(shortDay(c.published) || '-')}</span>`,
+      basis: () => `새로 공개된 ${fmt(dashQuery('published:7d').length)}건 중 · Exploit-DB · Metasploit · PoC`,
+      key1: c => `공개 ${shortDay(c.published) || '-'}`,
+      chips: r => threatChips(r, 'weapon'),
       empty: '최근 7일 안에 공개된 CVE 중에는 없습니다.',
     },
   ];
 }
 
+// 둘째 줄 — 제목에 제품 이름이 이미 있으면 앞에 다시 쓰지 않는다(22차 — 'Fortinet FortiAnalyzer · Fortinet FortiAnaly…'처럼
+// 같은 이름이 두 번 나오고 정작 취약점 내용은 잘렸다). 제목에 없을 때만 '제품 · 제목'.
+function todayTitleHtml(r) {
+  const name = r.product.name || '';
+  const bare = (r.product.bare || name).toLowerCase();
+  const named = !!bare && String(r.title || '').toLowerCase().includes(bare);
+  return `${name && !named ? `<b>${escapeHtml(name)}</b> · ` : ''}${escapeHtml(r.title)}`;
+}
+
+// 셋째 줄 — 위협 신호 칩(카드마다 고른 것)과 목록의 '탐지 · 수정' 칸과 같은 표시. 둘 다 없으면 줄을 두지 않는다.
+// 예전에는 칩을 첫 줄 오른쪽에 두어 넓은 화면에서도 점 하나로 줄었고(글자가 잘림), 휴대폰에서는 아예 숨겼다(22차).
 function todayRowHtml(c, card) {
   const r = listRowOf(c);
   const score = r.cvss ? ` ${r.cvss.text}` : '';
+  const defense = r.detection.why === 'module' ? '' : defenseCellHtml(r, 2);
+  const chips = card.chips(r) + defense;
   return `<li><button type="button" class="t-row" data-cve="${escapeHtml(c.id)}" title="${escapeHtml(r.title)}">
-    <span class="t-l1"><span class="cve-id">${escapeHtml(c.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(sevLabel(r.severity))}${score}</span><span class="t-right">${card.right(c, r)}</span></span>
-    <span class="t-l2">${r.product.name ? `<b>${escapeHtml(r.product.name)}</b> · ` : ''}${escapeHtml(r.title)}</span>
+    <span class="t-l1"><span class="cve-id">${escapeHtml(c.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(sevLabel(r.severity))}${score}</span><span class="t-key">${escapeHtml(card.key1(c))}</span></span>
+    <span class="t-l2">${todayTitleHtml(r)}</span>
+    ${chips ? `<span class="t-l3">${chips}</span>` : ''}
   </button></li>`;
 }
 
@@ -209,11 +229,14 @@ function renderKpis(src) {
   box.innerHTML = VM.kpis(src ? src.stats : null, statsData, kpiExtra()).map(k => {
     const value = k.id === 'stat-total' ? (s.total || allCves.length)
       : (() => { const n = kpiCount(k.id); return n !== null ? n : k.value; })();
+    // 아래 줄은 '·' 마디에서만 줄을 바꾼다 — 칸이 좁으면 'MSF 3,251 · EDB 7,…'처럼 잘렸다(22차)
+    const line = String(k.line || '').split(' · ').map(p => `<span class="nw">${escapeHtml(p)}</span>`).join(' · ');
     const sub = k.delta
       ? `<span class="kpi-sub">${k.delta.n > 0 ? `<b class="kpi-up">+${fmt(k.delta.n)}</b> ${escapeHtml(k.delta.text)}` : `${escapeHtml(k.delta.text)} 없음`}</span>`
-      : `<span class="kpi-sub">${escapeHtml(k.line || '')}</span>`;
+      : `<span class="kpi-sub">${line}</span>`;
     const go = k.query ? `누르면 목록이 열립니다 (${k.query})` : '누르면 전체 목록이 열립니다';
-    return `<button type="button" class="kpi kpi-link${k.group ? ` g-${k.group}` : ''}" data-query="${escapeHtml(k.query)}" title="${escapeHtml(`${k.title}. ${go}`)}">
+    const what = k.title.endsWith('.') ? k.title : `${k.title}.`;
+    return `<button type="button" class="kpi kpi-link${k.group ? ` g-${k.group}` : ''}" data-query="${escapeHtml(k.query)}" title="${escapeHtml(`${what} ${go}`)}">
       <span class="kpi-label">${escapeHtml(k.label)}</span>
       <span class="kpi-value" id="${k.id}">${value === null || value === undefined ? '-' : fmt(value)}</span>
       ${sub}
@@ -269,7 +292,8 @@ function renderOverview(src) {
   const n = ov.days.length;
   const peak = ov.totals.reduce((a, t, i) => (t > ov.totals[a] ? i : a), 0);
   const s = (statsData && statsData.cve) || {};
-  const md = iso => iso.slice(5).replace('-', '.');
+  // 날짜는 카드 줄('공개 12-14')과 같은 꼴(22차 — 여기만 '12.08'이었다)
+  const md = iso => iso.slice(5);
   // 선은 SVG 로 늘려 그리고(선 굵기는 고정), 최댓값 점은 HTML 로 올려 둥근 모양을 지킨다.
   const W = 300, H = 72, PAD = 4;
   const x = i => (n === 1 ? W / 2 : PAD + (i * (W - PAD * 2)) / (n - 1));
@@ -282,7 +306,7 @@ function renderOverview(src) {
   const rows = ov.days.map((d, i) => `<tr><td>${escapeHtml(d.date)}</td><td><b>${fmt(ov.totals[i])}</b></td>${
     ['Critical', 'High', 'Medium', 'Low', 'None'].map(k => `<td>${fmt(d[k])}</td>`).join('')}</tr>`).reverse().join('');
   box.innerHTML = `
-    <p class="ov-sum">합계 <b>${fmt(ov.sum)}</b>건 · 하루 최대 <b>${fmt(ov.totals[peak])}</b>건(${escapeHtml(md(ov.days[peak].date))}) · 최근 7일 <b>${fmt(ov.last7)}</b>건</p>
+    <p class="ov-sum"><span class="nw">합계 <b>${fmt(ov.sum)}</b>건</span> · <span class="nw">하루 최대 <b>${fmt(ov.totals[peak])}</b>건(${escapeHtml(md(ov.days[peak].date))})</span> · <span class="nw">최근 7일 <b>${fmt(ov.last7)}</b>건</span></p>
     <div class="ov-chart" role="img" aria-label="${escapeHtml(`최근 30일 CVE 공개일별 건수입니다. 합계 ${fmt(ov.sum)}건, 하루 최대 ${fmt(ov.totals[peak])}건이고, 날짜별 숫자는 아래 '표로 보기'에 있습니다.`)}">
       <svg class="ov-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
         <line class="ov-base" x1="0" x2="${W}" y1="${H - PAD}" y2="${H - PAD}"/>
@@ -442,7 +466,8 @@ function renderMatrix(src) {
     chips.innerHTML = pairs.map(([key, c]) => {
       const [i, j] = key.split('|').map(Number);
       const name = `${ax[i].short} × ${ax[j].short}`;
-      return `<button type="button" class="rel-chip" data-query="${escapeHtml(c.query)}" title="${escapeHtml(`${name}. 누르면 목록이 열립니다`)}"><span class="rel-name">${escapeHtml(name)}</span><code>${escapeHtml(c.query)}</code><b>${fmt(c.n)}</b></button>`;
+      // 검색어(has:auto cvss:>=9)는 칩에 적지 않는다 — 누르면 목록의 검색 칸에 보인다(22차)
+      return `<button type="button" class="rel-chip" data-query="${escapeHtml(c.query)}" title="${escapeHtml(`${name}. 누르면 목록이 열립니다 (${c.query})`)}"><span class="rel-name">${escapeHtml(name)}</span><b>${fmt(c.n)}</b></button>`;
     }).join('') || '<p class="dash-wait">함께 있는 조합이 없습니다.</p>';
     bindQueries(chips);
   }
@@ -458,10 +483,11 @@ function renderFoldSums(src) {
   put('fold-sev-sum', sev ? `Critical ${fmt(sev.Critical)} · High ${fmt(sev.High)}` : '');
   const tops = (statsData && statsData.cve && statsData.cve.top_products) || [];
   const top = tops.length ? tops[0] : (dataReady && allCves.length ? computeTopProducts(1)[0] : null);
-  put('fold-products-sum', top ? `${top.product} ${fmt(top.count)} …` : '');
+  // 접힌 칸 요약은 1위와 그 수를 단위까지 — 예전 'macOS 695 …'는 무슨 수인지 알 수 없었다(22차)
+  put('fold-products-sum', top ? `1위 ${top.product} ${fmt(top.count)}건` : '');
   put('fold-recent-sum', recentIds.length ? `${recentIds.length}건` : '');
   const hot = hotIds.length ? allCves.find(c => c.id === hotIds[0]) : null;
-  put('fold-hot-sum', hot ? `${(hot.nicknames || [])[0] || hot.id} ${fmt(hot.poc_count)} …` : '');
+  put('fold-hot-sum', hot ? `1위 ${(hot.nicknames || [])[0] || hot.id} · PoC ${fmt(hot.poc_count)}개` : '');
 }
 
 function toggleFold(btn) {

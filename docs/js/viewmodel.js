@@ -180,7 +180,8 @@
       // 취약점 유형 — CWE 가 여러 개면 더 구체적인 것 하나(cwe.js). 없거나 모듈이 없으면 null.
       type: CWE ? CWE.typeOf(cve.cwe) : null,
       snippet: snippetOf(cve, names),
-      product: { name, more: aff.length > 1 ? aff.length - 1 : 0, versions: clean(shown.versions), short: shortVersions(shown.versions),
+      // bare: 제조사를 붙이지 않은 제품 이름 — 대시보드 카드가 제목에 이미 있는지 볼 때 쓴다(22차)
+      product: { name, bare: product || vendor || '', more: aff.length > 1 ? aff.length - 1 : 0, versions: clean(shown.versions), short: shortVersions(shown.versions),
                  packages: e.packages || [] },
       lifecycle,
       detection,
@@ -215,12 +216,12 @@
         title: '데이터 기준 시각 전 24시간 동안 Argus가 알림을 보냈거나 CVE 레코드가 갱신된 CVE입니다. 새로 공개된 CVE도 들어갑니다.' },
       { id: 'stat-kev', key: 'kev', label: 'CISA KEV', value: v('cisa_kev'), query: 'has:cisa-kev', group: 'exploit',
         delta: delta(x.kevAdded7, '최근 7일 등재'), line: exploited != null ? `악용 근거 전체 ${fmt(exploited)}건` : '',
-        title: `CISA KEV 카탈로그에 등재된 CVE입니다.${exploited != null ? ` VulnCheck KEV와 SSVC active까지 합친 악용 근거는 ${fmt(exploited)}건입니다.` : ''}` },
+        title: `CISA KEV 카탈로그에 등재된 CVE입니다.${exploited != null ? ` VulnCheck KEV와 CISA SSVC(악용 진행 중)까지 합친 악용 근거는 ${fmt(exploited)}건입니다.` : ''}` },
       { id: 'stat-weapon', key: 'weaponized', label: '무기화', value: v('weaponized'), query: 'has:weaponized', group: 'weapon',
         delta: null, line: src ? `MSF ${fmt(src.metasploit)} · EDB ${fmt(src.exploit_db)}` : '',
         title: `Metasploit(MSF) 모듈이나 Exploit-DB(EDB) 항목이 있는 CVE입니다.${src ? ` Metasploit ${fmt(src.metasploit)}건 · Exploit-DB ${fmt(src.exploit_db)}건입니다.` : ''} PoC 저장소와 nuclei 점검 템플릿은 세지 않습니다.` },
       { id: 'stat-poc', key: 'poc', label: '공개 PoC', value: v('poc'), query: 'has:poc', group: 'weapon',
-        delta: null, line: 'GitHub 공개 저장소 기준',
+        delta: null, line: 'GitHub 저장소 기준',
         title: 'PoC-in-GitHub에 공개 저장소가 있는 CVE입니다. 실제 공격이 있었다는 뜻은 아닙니다.' },
       { id: 'stat-ai', key: 'ai', label: 'AI 발견', value: v('ai_discovered'), query: 'has:ai', group: 'src',
         delta: delta(x.ai7, '최근 7일 공개'), line: 'AI가 찾아낸 취약점',
@@ -244,11 +245,11 @@
           code: p.replace('!', ''), negated: p[0] === '!' })),
         scope: scope == null ? null : scope, share, firstShort: first.short, firstYes,
         // 비율의 분모 — 둘째 신호를 알 수 있는(미확인이 아닌) CVE 수. 첫 신호 전체와 같으면 그렇게 적는다.
-        // 한 줄에 들어가게 짧게 적고, 건수까지 적은 설명은 scopeTitle 에 둔다.
+        // 한 줄에 들어가게 짧게 적고, 건수까지 적은 설명은 scopeTitle 에 둔다. '판정된'은 '확인된'으로(22차 — EOL · 수정 버전은 판정이 아니다).
         scopeText: scope == null ? ''
           : !canBeNo ? '나머지는 미확인'
           : scope === firstYes ? `${first.short} 중`
-          : `판정된 ${fmt(scope)}건 중`,
+          : `확인된 ${fmt(scope)}건 중`,
         scopeTitle: scope == null ? ''
           : !canBeNo ? `${josa(second.short, '은', '는')} 출처가 '있음'만 기록합니다. ${first.short} ${fmt(firstYes)}건 가운데 나머지는 없음이 아니라 미확인입니다.`
           : `${first.short} ${fmt(firstYes)}건 가운데 ${second.short} 여부를 알 수 있는 ${fmt(scope)}건 기준입니다.`,

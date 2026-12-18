@@ -66,6 +66,8 @@ function semantic(out) {
   o.stats.products = noTitles(o.stats.products);
   // 의도한 변경(21차) — 날짜 고르기 첫 칸 이름을 '알림 · 갱신 일 전체'로(공개일이 아님을 이름에). 고를 수 있는 값은 그대로 비교한다.
   if (typeof o.stats['day-filter'] === 'string') o.stats['day-filter'] = o.stats['day-filter'].replace('알림 · 갱신 일 전체', '전체 일자');
+  // 의도한 변경(22차) — 영향 제품 순위의 이름을 한 겹 더 싸서(.dist-label) 긴 이름 끝에 '…'가 붙게. 이름 · 순서 · 건수는 그대로 비교한다.
+  if (typeof o.stats.products === 'string') o.stats.products = o.stats.products.replace(/<span class="dist-label">([^<]*)<\/span>/g, '$1');
   return o;
 }
 
@@ -264,10 +266,14 @@ test('KPI — 6칸, 정의가 바뀐 칸(CISA KEV · 무기화 · 24시간)과 �
   assert.deepEqual(search(d, 'has:weaponized'), [cve(1), cve(2), cve(11)], 'Metasploit ∪ Exploit-DB — nuclei 점검 템플릿(CVE-7)은 넣지 않는다');
   assert.deepEqual(search(d, 'recent:24h'), [cve(12), cve(13), cve(14), cve(15), cve(16)], 'export 시각 기준 24시간 안의 Argus 시각');
   // 숫자 아래 줄 — 변화를 셀 수 없으면(KEV 등재일 파일 전) 출처별 건수를 적는다
-  assert.match(kpis, /id="stat-kev">2<\/span>\s*<span class="kpi-sub">악용 근거 전체 3건</, 'CVE-1 · 4(VulnCheck + SSVC active) · 10');
-  assert.match(kpis, /<span class="kpi-sub">MSF 1 · EDB 2</);
+  assert.match(kpis, /id="stat-kev">2<\/span>\s*<span class="kpi-sub"><span class="nw">악용 근거 전체 3건<\/span><\/span>/, 'CVE-1 · 4(VulnCheck + SSVC active) · 10');
+  // 아래 줄은 '·' 마디(.nw)에서만 줄을 바꾼다 — 좁은 칸에서 잘려 '…'가 되지 않게(22차)
+  assert.match(kpis, /<span class="kpi-sub"><span class="nw">MSF 1<\/span> · <span class="nw">EDB 2<\/span><\/span>/);
+  assert.match(kpis, /VulnCheck KEV와 CISA SSVC\(악용 진행 중\)까지 합친 악용 근거는 3건입니다/, "영어 'SSVC active' 대신 한국어(22차)");
+  assert.doesNotMatch(kpis, /SSVC active/);
+  assert.doesNotMatch(kpis, /\.\. 누르면/, '설명 끝 마침표가 두 번 찍히지 않는다(22차)');
   assert.match(kpis, /title="Metasploit\(MSF\) 모듈이나 Exploit-DB\(EDB\) 항목이 있는 CVE입니다\. Metasploit 1건 · Exploit-DB 2건/, '약칭은 설명에 풀어 쓴다');
-  assert.match(kpis, /id="stat-24h">5<\/span>\s*<span class="kpi-sub">Critical 0 · KEV 0</, '24시간 알림·갱신 중 Critical · CISA KEV');
+  assert.match(kpis, /id="stat-24h">5<\/span>\s*<span class="kpi-sub"><span class="nw">Critical 0<\/span> · <span class="nw">KEV 0<\/span><\/span>/, '24시간 알림·갱신 중 Critical · CISA KEV');
   assert.match(kpis, /id="stat-total">16<\/span>\s*<span class="kpi-sub">최근 7일 공개 없음</);
   assert.doesNotMatch(kpis, /—/, '칸 안의 설명에 줄표를 쓰지 않는다');
   // renderStats 가 쓰는 칸(예전 id)도 같은 값
@@ -283,12 +289,16 @@ test('대시보드 — 추이 · 상관 · 최근 CVE · 동시 발생 행렬 ·
   const d = dashboard();
   d.run('renderDashboard();');
   assert.match(d.el('dash-meta').innerHTML, /수명주기 기준일 <b>2026-09-27<\/b>/);
-  assert.match(d.el('dash-asof').textContent, /기준 · 추적 중 CVE 16건$/);
+  // 머리에는 기준 시각만 — 추적 중 CVE 수는 첫 지표 칸과 같아서 뺐고 마우스 설명에 둔다(22차)
+  assert.match(d.el('dash-asof').textContent, / 기준$/);
+  assert.doesNotMatch(d.el('dash-asof').textContent, /추적 중/);
+  assert.equal(d.el('dash-asof').title, '추적 중 CVE 16건');
   // 추이 — 최근 30일(2026-08-29 ~ 09-27) CVE 공개일별. 공개일 09-19 인 13건만 창 안에 있다. 선 하나 + 날짜마다 마우스 칸.
   const ov = d.el('dash-overview').innerHTML;
   assert.equal((ov.match(/class="ov-col/g) || []).length, 30);
   assert.equal((ov.match(/class="ov-line"/g) || []).length, 1, '한 계열 선');
-  assert.match(ov, /합계 <b>13<\/b>건 · 하루 최대 <b>13<\/b>건\(09\.19\) · 최근 7일 <b>0<\/b>건/);
+  // 마디마다 줄을 바꾸지 않는다 · 날짜는 카드 줄과 같은 '09-19'(22차)
+  assert.match(ov, /<span class="nw">합계 <b>13<\/b>건<\/span> · <span class="nw">하루 최대 <b>13<\/b>건\(09-19\)<\/span> · <span class="nw">최근 7일 <b>0<\/b>건<\/span>/);
   assert.match(ov, /<td>2026-09-19<\/td><td><b>13<\/b><\/td><td>3<\/td>/, '표로 보기 — 날짜 · 합계 · 심각도별');
   // 상관 — 10개, 건수순, 누르면 같은 조건
   const corr = d.el('dash-corr').innerHTML;
@@ -296,7 +306,8 @@ test('대시보드 — 추이 · 상관 · 최근 CVE · 동시 발생 행렬 ·
   assert.match(corr, /data-query="has:cisa-kev lifecycle:eol"[\s\S]*?corr-n">1</);
   assert.match(corr, /data-query="has:cisa-kev has:ransom"[\s\S]*?corr-scope">나머지는 미확인</, '랜섬웨어처럼 "없음"이 없는 신호는 비율을 쓰지 않는다');
   assert.match(corr, /data-query="has:cisa-kev has:exploit"[\s\S]*?corr-scope">CISA KEV 중 50%</, '분모가 첫 신호 전체면 그 이름으로');
-  assert.match(corr, /data-query="has:cisa-kev lifecycle:eol"[\s\S]*?corr-scope">판정된 1건 중 100%</, 'EOL 여부를 아는 CVE 만 분모');
+  assert.match(corr, /data-query="has:cisa-kev lifecycle:eol"[\s\S]*?corr-scope">확인된 1건 중 100%</, 'EOL 여부를 아는 CVE 만 분모 — "판정된"이 아니라 "확인된"(22차)');
+  assert.doesNotMatch(corr, /판정된/);
   const nums = [...corr.matchAll(/corr-n">([\d,]+)</g)].map(m => Number(m[1]));
   assert.deepEqual(nums, [...nums].sort((a, b) => b - a), '건수 많은 순');
   // 최근 CVE — 공개일 순, 같은 날이면 Argus 시각 순
@@ -313,7 +324,10 @@ test('대시보드 — 추이 · 상관 · 최근 CVE · 동시 발생 행렬 ·
   const axes = [...mx.matchAll(/class="mx-row" data-query="([^"]+)"[\s\S]*?<small>([\d,]+)<\/small>/g)];
   assert.equal(new Set(axes.map(m => m[1])).size, 9, '신호 9개 모두 줄 또는 칸 머리에 전체 건수');
   for (const [, q, n] of axes) assert.equal(search(d, unesc(q)).length, Number(n.replace(/,/g, '')), `전체 ${q}`);
-  const chips = [...d.el('dash-rel-chips').innerHTML.matchAll(/data-query="([^"]+)"[^>]*><span class="rel-name">[^<]+<\/span><code>[^<]+<\/code><b>([\d,]+)</g)];
+  // 칩에 검색어(<code>)를 적지 않는다 — 마우스 설명과 누른 뒤 검색 칸에 보인다(22차)
+  assert.doesNotMatch(d.el('dash-rel-chips').innerHTML, /<code>/);
+  const chips = [...d.el('dash-rel-chips').innerHTML.matchAll(/data-query="([^"]+)" title="[^"]*\(([^)"]+)\)"><span class="rel-name">[^<]+<\/span><b>([\d,]+)</g)]
+    .map(m => { assert.equal(unesc(m[2]), unesc(m[1]), '설명 끝 괄호 = 검색어'); return [m[0], m[1], m[3]]; });
   assert.ok(chips.length > 0 && chips.length <= 6);
   for (const [, q, n] of chips) assert.equal(search(d, unesc(q)).length, Number(n), q);
 });
@@ -1250,13 +1264,44 @@ test('새 검색어 — sev · published · kev · due (기준일 = 데이터를
   assert.deepEqual(search(d, 'kev:30d'), [cve(1), cve(10)]);
 });
 
+test('대시보드 카드 줄 — 제목에 제품 이름이 있으면 되풀이하지 않고, 위협 칩 · 탐지 룰은 셋째 줄에(22차)', () => {
+  const d = dashboard();
+  d.run('renderDashboard()');
+  const t = r => d.run(`todayTitleHtml(${JSON.stringify(r)})`);
+  assert.equal(t({ product: { name: 'Fortinet FortiAnalyzer', bare: 'FortiAnalyzer' }, title: 'Fortinet FortiAnalyzer 인증 우회 취약점' }),
+               'Fortinet FortiAnalyzer 인증 우회 취약점', "예전에는 'Fortinet FortiAnalyzer · Fortinet FortiAnaly…'");
+  assert.equal(t({ product: { name: 'IBM Langflow OSS', bare: 'Langflow OSS' }, title: 'Langflow OSS에서 다수의 취약점' }),
+               'Langflow OSS에서 다수의 취약점', '제조사를 뺀 제품 이름으로 본다');
+  assert.equal(t({ product: { name: 'Apache Tomcat', bare: 'Tomcat' }, title: '원격 코드 실행 취약점' }),
+               '<b>Apache Tomcat</b> · 원격 코드 실행 취약점', '제목에 없으면 앞에 붙인다');
+  assert.equal(t({ product: { name: '', bare: '' }, title: 'A & B' }), 'A &amp; B');
+  // 뷰 모델이 제조사를 붙이지 않은 이름(bare)을 준다
+  const rows = JSON.parse(d.run(`JSON.stringify(allCves.map(c => { const r = listRowOf(c);
+    return { id: c.id, bare: r.product.bare, name: r.product.name, det: r.detection.state, fams: r.detection.families, chk: r.detection.check, fix: r.fix.state }; }))`));
+  for (const r of rows) if (r.name) assert.ok(r.name.toLowerCase().includes(r.bare.toLowerCase()), `${r.id}: ${r.name} ⊇ ${r.bare}`);
+  // 셋째 줄 — 칩이 있을 때만. 탐지 룰 · 수정 버전은 목록의 '탐지 · 수정' 칸과 같은 표시(계열은 2개까지, 나머지는 '외 N')
+  const row = (id, chips) => d.run(`todayRowHtml(allCves.find(c => c.id === ${JSON.stringify(id)}), { key1: () => '공개 09-01', chips: () => ${JSON.stringify(chips)} })`);
+  const plain = rows.find(r => r.det !== 'yes' && !r.chk && r.fix !== 'yes');
+  const ruled = rows.find(r => r.det === 'yes');
+  assert.ok(plain && ruled, '시험 데이터에 탐지 룰이 있는 CVE · 없는 CVE');
+  assert.doesNotMatch(row(plain.id, ''), /t-l3/, '칩도 탐지 표시도 없으면 셋째 줄을 두지 않는다');
+  assert.match(row(plain.id, '<i>칩</i>'), /<span class="t-l3"><i>칩<\/i><\/span>/);
+  const ruledRow = row(ruled.id, '');
+  assert.match(ruledRow, /<span class="t-l3"><span class="df df-det"/);
+  assert.equal((ruledRow.match(/class="df df-det"/g) || []).length, Math.min(2, ruled.fams.length));
+  if (ruled.fams.length > 2) assert.match(ruledRow, new RegExp(`class="df df-more"[^>]*>외 ${ruled.fams.length - 2}<`));
+  // 첫 줄 끝은 날짜(칩은 더 이상 첫 줄에 두지 않는다)
+  assert.match(row(plain.id, '<i>칩</i>'), /<span class="t-key">공개 09-01<\/span><\/span>\s*<span class="t-l2">/);
+  assert.doesNotMatch(d.el('dash-today').innerHTML, /t-opt|t-right/);
+});
+
 test('대시보드 최근 동향 — 카드 숫자 = 그 검색어로 연 목록 건수, KPI 아래 변화도 같은 검색어로 센다', () => {
   const d = dashboard();
   edit(d, { 2: { published: '2026-09-21' }, 4: { published: '2026-09-27' }, 5: { published: '2026-09-25' },
             15: { severity: 'Critical', cvss: 9.1 }, 10: { kev_due_date: '2026-09-27' } });
   d.run('renderDashboard()');
   assert.match(d.el('dash-today').innerHTML, /KEV 신규 등재[\s\S]*?등재일 정보를 불러오는 중/, '등재일 파일 전');
-  assert.match(d.el('dash-kpis').innerHTML, /id="stat-kev">2<\/span>\s*<span class="kpi-sub">악용 근거 전체 3건</, '변화를 셀 수 없으면 출처 건수');
+  assert.match(d.el('dash-kpis').innerHTML, /id="stat-kev">2<\/span>\s*<span class="kpi-sub"><span class="nw">악용 근거 전체 3건<\/span><\/span>/, '변화를 셀 수 없으면 출처 건수');
   d.run(`detailFiles.evidence = { schema: 1, kev: { 'CVE-2026-0001': ['2026-09-22', '2026-10-10'], 'CVE-2026-0010': ['2026-09-26', '2026-09-27'] } };
     renderDashboard();`);
   const today = d.el('dash-today').innerHTML;
@@ -1268,11 +1313,12 @@ test('대시보드 최근 동향 — 카드 숫자 = 그 검색어로 연 목록
   const card = key => today.slice(today.indexOf(`data-card="${key}"`), today.indexOf('</article>', today.indexOf(`data-card="${key}"`)));
   assert.deepEqual([...card('kev').matchAll(/data-cve="([^"]+)"/g)].map(m => m[1]), [cve(10), cve(1)], '등재일 최신순');
   assert.match(card('kev'), /class="t-link" data-query="due:3d"[^>]*>미 연방기관 기한 3일 안 1건</, '누구의 기한인지 이름에, 빨간 강조 없이');
-  assert.match(card('kev'), /<span class="t-right"><span class="t-key">등재 09-26<\/span><\/span>/, '줄마다 등재일만');
+  assert.match(card('kev'), /<span class="badge [^"]*">[^<]*<\/span><span class="t-key">등재 09-26<\/span><\/span>/, '줄마다 등재일만 — 첫 줄 끝(22차, 칩은 셋째 줄로)');
   assert.doesNotMatch(card('kev'), /is-hot|t-due|기한 오늘|기한 지남/);
   assert.match(card('kev'), />2건 모두 보기 →</);
   assert.match(card('crit'), /알림 · 갱신 5건 중/);
-  assert.match(card('exp'), /최근 7일 공개 3건 중/);
+  assert.match(card('exp'), /<h2>익스플로잇이 나온 새 CVE<\/h2>/, 'PC 세 칸 폭에서 한 줄(22차)');
+  assert.match(card('exp'), /새로 공개된 3건 중 · Exploit-DB · Metasploit · PoC/, "머리의 '최근 7일'을 되풀이하지 않는다(22차)");
   assert.match(card('exp'), /data-cve="CVE-2026-0002"/);
   d.run("openCveFrom('CVE-2026-0001', todayLists.kev)");
   assert.equal(d.run('currentView'), 'detail');
@@ -1283,7 +1329,7 @@ test('대시보드 최근 동향 — 카드 숫자 = 그 검색어로 연 목록
   assert.equal(search(d, 'published:7d').length, 3);
   assert.match(kpis, /id="stat-kev">2<\/span>\s*<span class="kpi-sub"><b class="kpi-up">\+2<\/b> 최근 7일 등재/);
   assert.equal(search(d, 'kev:7d').length, 2);
-  assert.match(kpis, /id="stat-24h">5<\/span>\s*<span class="kpi-sub">Critical 1 · KEV 0</);
+  assert.match(kpis, /id="stat-24h">5<\/span>\s*<span class="kpi-sub"><span class="nw">Critical 1<\/span> · <span class="nw">KEV 0<\/span><\/span>/);
   assert.match(kpis, /id="stat-ai">1<\/span>\s*<span class="kpi-sub"><b class="kpi-up">\+1<\/b> 최근 7일 공개/);
   assert.equal(search(d, 'published:7d has:ai').length, 1);
   d.run('detailFiles.evidence = null; renderDashboard();');
@@ -1552,7 +1598,8 @@ test('별칭 · 화제도 — 목록 배지 · 별칭 검색 · poc: 검색어 �
   const hot = [...d.el('dash-hot').innerHTML.matchAll(/data-cve="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(hot, [cve(2), cve(5)]);
   assert.match(d.el('dash-hot').innerHTML, /PoC 저장소 55개/);
-  assert.equal(d.el('fold-hot-sum').textContent, 'Java4Shell 55 …');
+  // 접힌 칸 요약은 1위와 그 수를 단위까지(22차 — 예전 'Java4Shell 55 …')
+  assert.equal(d.el('fold-hot-sum').textContent, '1위 Java4Shell · PoC 55개');
 });
 
 test('별칭 — 뷰 모델 스크립트가 없어도 목록 배지 · 검색이 동작한다', () => {
