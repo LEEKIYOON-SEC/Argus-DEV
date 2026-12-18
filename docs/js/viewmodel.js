@@ -75,7 +75,7 @@
       const lo = m[1].trim(), hi = m[2].trim();
       if (lo === hi && m[3] === '이하') return shortHash(hi);
       // '부터'는 조사라 앞 버전에 붙여 쓴다(21차, 화면 문구 규칙 — 데이터는 'A 부터 B 이전' 그대로)
-      return !lo || NO_LOWER.test(lo) || lo === hi ? `${shortHash(hi)} ${m[3]}` : `${shortHash(lo)}부터 ${shortHash(hi)} ${m[3]}`;
+      return !lo || NO_LOWER.exec(lo) || lo === hi ? `${shortHash(hi)} ${m[3]}` : `${shortHash(lo)}부터 ${shortHash(hi)} ${m[3]}`;
     }
     m = /^(.+) (이전|이하)$/.exec(p);
     return m ? `${shortHash(m[1].trim())} ${m[2]}` : shortHash(p);
