@@ -353,7 +353,9 @@ test('탐지 룰 목록 — 룰마다 한 줄에 라이선스 전문 · 저작�
   assert.deepEqual(items.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Sigma', 'Suricata 7', 'YARA'], '근거 표와 같은 엔진 순서');
   assert.match(items[0], /라이선스 <a href="https:\/\/github\.com\/SigmaHQ\/Detection-Rule-License"[^>]*>DRL 1\.1 ↗<\/a> · 작성자 A</);
   assert.match(items[0], /class="rule-open" href="https:\/\/github\.com\/SigmaHQ\/sigma\/blob\/master\/r\.yml"[^>]*>원문 ↗/, 'DRL 1.1 은 룰 링크를 요구한다');
-  assert.match(items[1], /<b>ET Open<\/b>[\s\S]*?라이선스 <a href="https:\/\/rules\.emergingthreats\.net\/open\/suricata-7\.0\/LICENSE"[^>]*>BSD ↗<\/a> · © 2003-2026 Emerging Threats/);
+  assert.match(items[0], /<span class="rule-name">s<\/span><span class="rule-license">SigmaHQ · 라이선스 /, '룰 이름은 본문의 title, 출처는 둘째 줄(20차)');
+  assert.match(items[1], /<span class="rule-name">ET Open<\/span><span class="rule-license">라이선스 <a href="https:\/\/rules\.emergingthreats\.net\/open\/suricata-7\.0\/LICENSE"[^>]*>BSD ↗<\/a> · © 2003-2026 Emerging Threats/,
+               '본문에서 이름을 찾지 못하면 출처 이름을 첫 줄에 — 둘째 줄에 되풀이하지 않는다');
   assert.doesNotMatch(html, /License: |MIT/, '옛 표기(ET Open MIT)를 그대로 싣지 않는다');
   assert.doesNotMatch(items[1], /class="rule-open"/, 'msg 에 분류가 없는 ET 룰은 원문 파일을 알 수 없어 링크를 달지 않는다');
   assert.doesNotMatch(html, /rule leak/, '라이선스가 없는 저장소의 YARA 본문은 싣지 않는다');
@@ -384,10 +386,11 @@ test('탐지 룰 목록 — ET Open 은 분류 파일 + SID 위치, Snort Commun
       { engine: 'suricata5', source: 'Suricata 5 ET Open', code: ${JSON.stringify(et.replace('ET WEB_SPECIFIC_APPS', 'ET NEWCAT'))}, url: '' }] } })`);
   const items = html.split('<div class="rule-item">').slice(1);
   assert.deepEqual(items.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Suricata 7', 'Suricata 5', 'Snort 3', 'Snort 2', 'nuclei']);
-  assert.match(items[0], /<b>ET Open<\/b><code>SID 2071774<\/code>/);
+  assert.match(items[0], /<span class="rule-name">ET WEB_SPECIFIC_APPS Acme RCE \(CVE-2026-0001\)<\/span><span class="rule-license">ET Open · SID 2071774 · 라이선스 /,
+               '네트워크 룰은 msg 가 이름(20차)');
   assert.match(items[0], /href="https:\/\/rules\.emergingthreats\.net\/open\/suricata-7\.0\/rules\/emerging-web_specific_apps\.rules#:~:text=sid:2071774;"[^>]*>원문 파일 ↗ <small>5\.7MB<\/small>/);
   assert.doesNotMatch(items[1], /class="rule-open"/, '분류 표에 없는 분류(새 분류)는 없는 파일로 보내지 않는다');
-  assert.match(items[2], /<b>Snort Community<\/b><code>SID 1:62506<\/code>[\s\S]*?href="https:\/\/www\.snort\.org\/rule-docs\/1-62506"[^>]*>룰 설명 ↗/);
+  assert.match(items[2], /<span class="rule-name">SERVER-WEBAPP x<\/span><span class="rule-license">Snort Community · SID 1:62506 · [\s\S]*?href="https:\/\/www\.snort\.org\/rule-docs\/1-62506"[^>]*>룰 설명 ↗/);
   assert.match(items[2], /라이선스 <a href="https:\/\/www\.gnu\.org\/licenses\/old-licenses\/gpl-2\.0\.html"[^>]*>GPLv2 ↗<\/a> · © 2001-2026 Sourcefire, Inc\. 및 각 작성자/);
   assert.match(items[3], /href="https:\/\/rules\.emergingthreats\.net\/open\/snort-2\.9\.0\/rules\/emerging-trojan\.rules#:~:text=sid:2071774;"[^>]*>원문 파일 ↗ <small>19\.1MB<\/small>/, 'Snort 2.9 판에만 있는 분류');
   assert.match(items[4], /class="rule-eng">nuclei<small>점검 <span class="tip-nw">템플릿<button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/small>/);
@@ -396,7 +399,7 @@ test('탐지 룰 목록 — ET Open 은 분류 파일 + SID 위치, Snort Commun
   assert.doesNotMatch(items[4], /rule-body-btn|<pre/, '점검 템플릿은 본문을 싣지 않는다');
   // rule_engines 에만 있고 룰 본문이 없는 네트워크 엔진 — 룰이 온 곳(ET Open · Snort Community)을 몰라 라이선스를 짐작해 적지 않는다
   const bare = d.run(`renderRuleList({ id: 'CVE-B', rule_engines: ['snort2'], rules: {} })`);
-  assert.match(bare, /class="rule-eng">Snort 2<\/span>[\s\S]*?<b>ET Open · Snort Community · VulnCheck<\/b><\/span>/);
+  assert.match(bare, /class="rule-eng">Snort 2<\/span>[\s\S]*?<span class="rule-name">ET Open · Snort Community · VulnCheck<\/span><\/span>/);
   assert.doesNotMatch(bare, /라이선스|class="rule-open"|rule-body-btn/);
 });
 
@@ -415,8 +418,9 @@ test('탐지 룰 목록 — SIEM 분석 룰(14차): Sentinel MIT · 본문, Elas
                    'Sentinel 이 Elastic 보다 앞(ENGINE_ORDER)');
   assert.match(items[0], /라이선스 <a href="https:\/\/github\.com\/Azure\/Azure-Sentinel\/blob\/master\/LICENSE"[^>]*>MIT ↗<\/a> · © Microsoft Corporation/);
   assert.match(items[0], /rule-body-btn/, 'Sentinel(MIT)은 본문을 싣는다');
-  assert.doesNotMatch(items[0], /rule-title/, '본문이 있는 룰은 본문이 이름을 보여 준다');
-  assert.match(items[1], /<span class="rule-title">Cupsd or &lt;Foomatic-rip&gt; Shell Execution<\/span>/, '본문 없는 룰은 이름으로 가른다(escape)');
+  assert.match(items[0], /<span class="rule-name">CUPS<\/span>/, '본문이 있는 룰은 본문의 이름 줄(Sentinel name)에서 이름을 뽑는다(20차)');
+  assert.match(items[1], /<span class="rule-name">Cupsd or &lt;Foomatic-rip&gt; Shell Execution<\/span>/, '본문 없는 룰은 export 가 준 제목(escape)');
+  assert.match(items[1], /<span class="rule-license">라이선스 /, "출처 이름이 엔진 이름과 같으면(Elastic) 둘째 줄에 되풀이하지 않는다");
   assert.match(items[1], /라이선스 <a href="https:\/\/github\.com\/elastic\/detection-rules\/blob\/main\/LICENSE\.txt"[^>]*>Elastic License 2\.0 ↗/);
   assert.match(items[1], /Elastic License 2\.0 룰이라 본문은 싣지 않습니다/);
   assert.match(items[1], new RegExp(`href="${elUrl.replace(/[.]/g, '\\.')}"[^>]*>원문 ↗`));
@@ -438,11 +442,12 @@ test('탐지 룰 목록 — VulnCheck 는 Apache-2.0(Snort Community 아님) · 
                 code: ${JSON.stringify(vc)} }] } })`);
   const items = html.split('<div class="rule-item">').slice(1);
   assert.deepEqual(items.map(x => /class="rule-eng">([^<]+)/.exec(x)[1]), ['Snort 2', 'CrowdSec AppSec', 'YARA']);
-  assert.match(items[0], /<b>VulnCheck Community<\/b><code>SID 12900067<\/code>/);
+  assert.match(items[0], /<span class="rule-name">VULNCHECK CVE-2026-0769 Langflow - Attempt<\/span><span class="rule-license">VulnCheck Community · SID 12900067 · /);
   assert.match(items[0], /라이선스 <a href="https:\/\/github\.com\/vulncheck-oss\/initial-access-community\/blob\/main\/LICENSE"[^>]*>Apache-2\.0 ↗<\/a> · © 2026 VulnCheck Inc\./);
   assert.doesNotMatch(items[0], /GPLv2|snort\.org/, "'Community' 가 이름에 있어도 Snort Community 가 아니다");
   assert.ok(items[0].includes(`href="${vcUrl}"`), '원문 링크는 그 룰의 줄 범위');
-  assert.match(items[1], /<b>CrowdSec<\/b>/);
+  assert.match(items[1], /<span class="rule-name">crowdsecurity\/vpatch-CVE-2026-0769<\/span><span class="rule-license">CrowdSec · 라이선스 /, 'description 이 없으면 name');
+  assert.match(items[2], /<span class="rule-name">CVE_2026_0769<\/span>/, 'YARA 는 rule 이름');
   assert.match(items[1], /라이선스 <a href="https:\/\/github\.com\/crowdsecurity\/hub\/blob\/master\/LICENSE"[^>]*>MIT ↗<\/a> · © 2025 CrowdSecurity/);
   assert.match(items[1], /rule-body-btn/, 'CrowdSec 룰은 본문을 싣는다');
   assert.match(items[2], /라이선스 <a href="https:\/\/github\.com\/vulncheck-oss\/initial-access-community\/blob\/main\/LICENSE"[^>]*>Apache-2\.0 ↗<\/a>/,
@@ -728,7 +733,8 @@ test('자동완성 — 필드와 값을 제안한다', () => {
 });
 
 // 상세 본문의 칸 — 위에서부터 이 순서. 칸 하나는 다음 칸이 시작하는 곳까지.
-const DETAIL_SECS = ['d-threat', 'd-remedy', 'd-product', 'd-lifecycle', 'd-evidence', 'd-tech', 'd-ai'];
+// 대응 순서(20차) — 확인된 사실 → 조치 · 제품 → 탐지 룰 → AI 분석 → 수명주기 · 근거 · 기술 정보
+const DETAIL_SECS = ['d-threat', 'd-remedy', 'd-product', 'd-rules', 'd-ai', 'd-lifecycle', 'd-evidence', 'd-tech'];
 function detailSec(body, id) {
   const start = body.indexOf(`id="${id}"`);
   const ends = DETAIL_SECS.map(x => body.indexOf(`id="${x}"`)).filter(i => i > start);
@@ -743,15 +749,15 @@ function trackHistory(d) {
 const edit = (d, changes) => d.run(`(() => { const ch = ${JSON.stringify(changes)};
   for (const [n, o] of Object.entries(ch)) Object.assign(allCves.find(c => c.id === 'CVE-2026-' + String(n).padStart(4, '0')), o); })()`);
 
-test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영향 제품 → 접어 둔 수명주기 · 근거 · 기술 정보 · AI', () => {
+test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영향 제품 → 접어 둔 탐지 룰 · AI · 수명주기 · 근거 · 기술 정보(20차)', () => {
   const d = dashboard();
   d.run(`allCves.find(c => c.id === 'CVE-2026-0001').analysis = { root_cause: 'AI-ROOT-CAUSE-TEXT', mitigation: ['AI-STEP'] };`);
   d.run("showDetail('CVE-2026-0001')");
   const body = d.el('modal-body').innerHTML;
   const order = DETAIL_SECS.map(id => body.indexOf(`id="${id}"`));
   assert.ok(order.every(i => i >= 0), `섹션 모두 있음 ${order}`);
-  assert.deepEqual(order, [...order].sort((a, b) => a - b), '확인된 사실 → 조치 · 제품 → 접어 둔 항목 → AI');
-  for (const id of ['d-lifecycle', 'd-evidence', 'd-tech', 'd-ai']) {
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), '확인된 사실 → 조치 · 제품 → 탐지 룰 → AI → 참고 칸');
+  for (const id of ['d-rules', 'd-ai', 'd-lifecycle', 'd-evidence', 'd-tech']) {
     assert.match(body, new RegExp(`<details class="d-sec d-fold[^"]*" id="${id}">`), `${id} 는 접어 둔다`);
   }
   assert.doesNotMatch(body, /<details[^>]* open/, '처음에는 모두 접혀 있다');
@@ -759,27 +765,29 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.match(sec('d-threat'), /yes-row ans-exploitation[\s\S]*?CISA KEV 등재/);
   assert.match(sec('d-threat'), /yes-row ans-weaponization[\s\S]*?Metasploit 모듈 1개/);
   assert.match(sec('d-threat'), /yes-row ans-ransomware/);
-  assert.match(sec('d-threat'), /yes-row ans-detection[\s\S]*?Sigma/, '탐지 룰도 위협 신호 안에');
+  assert.match(sec('d-threat'), /yes-row ans-detection[\s\S]*?Sigma[\s\S]*?<button type="button" class="link-btn is-jump" data-open="rules">탐지 룰 칸<\/button>/,
+               '탐지 룰 줄은 위협 신호 안에, 룰 목록은 탐지 룰 칸으로 옮겨 간다');
+  assert.match(sec('d-rules'), /<summary><span class="f-title">탐지 룰<\/span><small>Sigma 1<\/small>[\s\S]*?class="rule-list"/, '칸 이름 옆에 엔진별 개수');
   assert.doesNotMatch(sec('d-threat'), /yes-row ans-remediation/, 'OSV 기록이 없으면 확인된 줄에 없다');
   assert.match(sec('d-threat'), /없음 0 · 미확인 3/, '없음 · 미확인은 한 줄로 접는다');
   assert.match(sec('d-threat'), /st-chip st-unknown[^>]*>수정 버전 <b>미확인<\/b>/, 'OSV 기록 없음 → 미확인');
-  assert.match(sec('d-threat'), /class="ctx-chip" data-query="has:cisa-kev has:ransom"/, '신호 조합 → 같은 조건 목록');
+  assert.doesNotMatch(sec('d-threat'), /ctx-chip/, '신호 조합은 위협 신호 칸에서 뺐다(20차)');
+  assert.match(sec('d-evidence'), /class="ctx-chip" data-query="has:cisa-kev has:ransom"/, '신호 조합 → 같은 조건 목록(출처별 근거 · Argus 계산 결과)');
   assert.match(sec('d-threat'), /ev-row ev-hit[\s\S]*?CISA KEV[\s\S]*?미 연방기관 기한 2026-10-10/);
   assert.match(sec('d-threat'), /ev-row ev-miss[\s\S]*?VulnCheck KEV/);
   assert.match(sec('d-threat'), /ev-row ev-unknown[\s\S]*?CISA SSVC[\s\S]*?판정 없음/);
-  assert.match(sec('d-threat'), /id="d-ev-detection"[\s\S]*?Sigma/);
+  assert.doesNotMatch(sec('d-threat'), /id="d-panel-detection"/, '룰 목록이 있으면 탐지 룰 출처 표 칸은 따로 두지 않는다');
   assert.match(sec('d-product'), /Windows 11 version 22H3[\s\S]*?연결 안 됨/, '22H3 은 연결하지 않는다');
   assert.match(sec('d-product'), /제품 이름 규칙 · 자동 연결/);
   assert.match(sec('d-product'), /microsoft:windows_server_2019/, '정규화 키(CPE 형식) — CPE 원문이 아님을 밝힌다');
   assert.match(sec('d-product'), /<summary>제품 1개 더 보기<\/summary>/, '셋이 넘으면 접는다');
   assert.match(sec('d-lifecycle'), /Microsoft Windows Server[\s\S]*<b>2019<\/b>/);
   assert.match(sec('d-lifecycle'), /사유: endoflife\.date에 없는 제품/);
-  assert.match(sec('d-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 <span class="tip-nw">2026-10-10<button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/summary>/, '누구의 기한인지 이름에 — 등재일 파일 전에는 등재 후 며칠을 모른다');
+  assert.match(sec('d-remedy'), /<div class="d-line"><span class="d-k">CISA KEV<\/span><div class="d-kev"><div>미 연방기관 기한 <span class="tip-nw">2026-10-10<button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/div><details class="d-mini"><summary>필요 조치<\/summary>/, '다른 줄과 같은 이름 | 값 꼴 — 누구의 기한인지 값에, 필요 조치는 접어 둔다(20차)');
   assert.match(sec('d-remedy'), /data-tip="CISA가 미국 연방 민간기관에 정한 조치 기한입니다\(BOD 22-01, 2026-06-10부터 BOD 26-04\)\. 다른 기관 · 기업의 의무 기한은 아니며/);
   assert.doesNotMatch(sec('d-remedy'), /남음|지남|>CISA 원문</, "'N일 지남'은 없고, 원문이 없으면 원문이라고 하지 않는다");
   assert.match(sec('d-evidence'), /EXPLOITATION_CONFIRMED=yes/);
   assert.match(sec('d-evidence'), /RANSOMWARE=yes/);
-  assert.match(sec('d-evidence'), /KEV_RANSOMWARE/);
   assert.match(sec('d-evidence'), /endoflife\.date/);
   assert.match(sec('d-evidence'), /출처 날짜와 수집 시각<\/small><button type="button" class="info-tip"[^>]*data-tip="출처 날짜는 출처가 준 날짜입니다[^"]*수집 시각은 그 값을 담은 데이터를 만든 시각입니다\."/, '설명은 i 아이콘에(19차 2차) — 휴대폰에서는 표 머리글이 숨으므로 칸 제목 옆에');
   assert.doesNotMatch(sec('d-evidence'), /<p class="d-note">출처 날짜는/, '표 아래 늘 보이던 설명 문단은 없앴다');
@@ -794,7 +802,7 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
                '등급 배지를 누르면 근거');
   assert.equal(d.el('modal-title').textContent, '테스트 취약점 1', '제목 칸에는 제목 글자만');
   assert.equal(d.el('modal-type').hidden, false);
-  assert.equal(d.el('modal-type').textContent, 'Out-of-bounds Write', '제목 옆 유형');
+  assert.equal(d.el('modal-type').innerHTML.replace(/<[^>]*>/g, ''), 'Out-of-bounds Write', '제목 옆 유형(글자는 이름뿐 — i 는 그림)');
   assert.equal(d.el('modal-type').title, 'Out-of-bounds Write — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 (CWE-787)');
   assert.match(d.el('modal-summary').innerHTML, /origin-tag[^>]*>제목 번역 · 요약 원문</,
                '원문 파일 전에는 글자로만 판단 — 한국어 제목은 번역, 영문 요약은 원문');
@@ -802,8 +810,11 @@ test('상세 — 머리글 수치 → 확인된 위협 신호 → 조치 · 영�
   assert.match(facts, /CVSS 3\.1<\/span><span class="vl">9\.8 <span class="band band-Critical">Critical/);
   assert.match(facts, /<div class="fact is-kev" title="실제 악용이 확인돼 CISA KEV 목록에 오른 날"><span class="lbl">CISA KEV 등재<\/span><span class="vl"><span class="vl-unknown">불러오는 중<\/span><\/span><\/div>/, '등재일 파일을 받기 전');
   assert.doesNotMatch(facts, /조치 기한|기한|남음|지남/, '미 연방기관 기한은 머리글에 두지 않는다(조치 칸에서 설명과 함께)');
-  assert.match(facts, /<div class="fact is-type" title="Out-of-bounds Write — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 \(CWE-787\)"><span class="lbl">취약점 유형<\/span><span class="vl">Out-of-bounds Write<\/span><span class="sub ty-explain">할당된 메모리 범위 밖에 데이터를 쓰는 결함<\/span><span class="sub ty-ids"><a href="https:\/\/cwe\.mitre\.org\/data\/definitions\/787\.html" target="_blank" rel="noopener noreferrer"[^>]*>CWE-787 ↗<\/a><\/span><\/div>/,
-               '유형 칸 — 이름 · 한 줄 풀이 · 번호(MITRE 설명)');
+  assert.doesNotMatch(facts, /취약점 유형|영향 제품/, '머리글에는 영향 제품 · 취약점 유형 칸을 두지 않는다(20차 — 아래 칸과 겹침)');
+  assert.match(d.el('modal-type').innerHTML, /^Out-of-bounds Write<button type="button" class="info-tip" data-action="info-tip" data-tip="Out-of-bounds Write — 할당된 메모리 범위 밖에 데이터를 쓰는 결함 \(CWE-787\)"/,
+               '유형 풀이는 제목 옆 유형의 i 에');
+  assert.match(sec('d-tech'), /<span class="detail-label">취약점 유형<\/span><span class="detail-value ty-line"><b>Out-of-bounds Write<\/b><span class="ty-explain">할당된 메모리 범위 밖에 데이터를 쓰는 결함<\/span><span class="ty-ids"><a href="https:\/\/cwe\.mitre\.org\/data\/definitions\/787\.html"/,
+               '기술 정보 — 이름 · 한 줄 풀이 · 번호(MITRE 설명)');
   assert.equal(d.el('detail-origin').textContent, '대시보드', '돌아가기 = 들어오기 전 화면');
 });
 
@@ -837,7 +848,9 @@ test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아�
   d.run("showDetail('CVE-2026-0002')");
   const threat = detailSec(d.el('modal-body').innerHTML, 'd-threat');
   assert.doesNotMatch(threat, /d-threat-more|출처별로 보기|rules-details/, "표를 한꺼번에 여는 '출처별로 보기' 묶음은 없다");
-  for (const p of PANELS) {
+  // 탐지 룰은 목록(여기서는 nuclei 점검 템플릿)이 있으면 출처 표 칸 대신 '탐지 룰' 칸으로 옮겨 간다(20차)
+  assert.doesNotMatch(threat, /id="d-panel-detection"/);
+  for (const p of PANELS.filter(x => x !== 'detection')) {
     assert.equal((threat.match(new RegExp(`id="d-panel-${p}"`, 'g')) || []).length, 1, `${p} 칸은 하나`);
     assert.match(threat, new RegExp(`<div class="ev-panel" id="d-panel-${p}" hidden>`), `${p} 칸은 처음에 닫혀 있다`);
   }
@@ -845,7 +858,9 @@ test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아�
   assert.match(threat, /yes-row ans-weaponization">[\s\S]*?<button type="button" class="link-btn ev-toggle" data-panel="exploit" aria-expanded="false" aria-controls="d-panel-exploit">자세히<\/button><\/div><div class="ev-panel" id="d-panel-exploit" hidden><div class="ev-group[^"]*" id="d-ev-exploit">/);
   // CVE-2 는 nuclei 점검 템플릿만 있다 — 탐지 룰은 '없음 · 점검 템플릿 있음' 칩, 누르면 같은 칸(룰 목록)에서 템플릿 줄
   assert.doesNotMatch(threat, /yes-row ans-detection/, 'nuclei 만 있으면 확인된 신호 줄에 탐지 룰이 없다');
-  assert.match(threat, /id="d-panel-detection"[\s\S]*?class="rule-eng">nuclei<small>점검 <span class="tip-nw">템플릿<button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/small>[\s\S]*?href="https:\/\/github\.com\/projectdiscovery\/nuclei-templates\/blob\/main\/x\.yaml"[^>]*>원문 ↗/,
+  const rulesFold = detailSec(d.el('modal-body').innerHTML, 'd-rules');
+  assert.match(rulesFold, /<summary><span class="f-title">점검 템플릿<\/span><small>nuclei 1<\/small>/, '점검 템플릿만 있으면 칸 이름도 점검 템플릿');
+  assert.match(rulesFold, /class="rule-eng">nuclei<small>점검 <span class="tip-nw">템플릿<button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/small>[\s\S]*?href="https:\/\/github\.com\/projectdiscovery\/nuclei-templates\/blob\/main\/x\.yaml"/,
                'rules 가 비어 있어도 nuclei 색인의 템플릿은 목록에 싣는다');
   assert.match(threat, /yes-row ans-lifecycle">[\s\S]*?<button type="button" class="link-btn is-jump" data-open="lifecycle">수명주기 상세<\/button><\/div>(?!<div class="ev-panel")/);
   // 없음 · 미확인 — 칩을 누르면 칩 줄 아래에서 그 신호 칸
@@ -853,10 +868,9 @@ test("상세 — '자세히'는 그 신호의 출처 표만 그 줄 바로 아�
   assert.match(line, /없음 2 · 미확인 3/);
   assert.match(line, /<button type="button" data-panel="exploitation" aria-expanded="false" aria-controls="d-panel-exploitation" class="st-chip st-no">실제 악용 <b>보고 없음<\/b><\/button>/);
   assert.match(line, /<button type="button" data-open="remediation" class="st-chip st-unknown" title="[^"]+">수정 버전 <b>미확인<\/b><\/button>/);
-  assert.match(line, /<button type="button" data-panel="detection" aria-expanded="false" aria-controls="d-panel-detection" class="st-chip st-no">탐지 룰 <b>없음 · nuclei 점검 템플릿 있음<\/b><\/button>/);
+  assert.match(line, /<button type="button" data-open="rules" class="st-chip st-no">탐지 룰 <b>없음 · nuclei 점검 템플릿 있음<\/b><\/button>/, '누르면 탐지 룰 칸으로');
   const rest = threat.slice(threat.indexOf('class="st-panels"'));
-  assert.deepEqual([...rest.matchAll(/id="d-panel-(\w+)"/g)].map(m => m[1]), ['exploitation', 'automation', 'ransomware', 'detection']);
-  assert.match(rest, /id="d-panel-detection" hidden>[\s\S]*?class="rule-list"/, '탐지 룰 칸에는 룰마다 한 줄인 목록');
+  assert.deepEqual([...rest.matchAll(/id="d-panel-(\w+)"/g)].map(m => m[1]), ['exploitation', 'automation', 'ransomware']);
   d.run("showDetail('CVE-2026-0008')");
   assert.match(detailSec(d.el('modal-body').innerHTML, 'd-threat'), /yes-row ans-remediation">[\s\S]*?<button type="button" class="link-btn is-jump" data-open="remediation">조치 칸<\/button>/);
   // 룰이 있다고만 기록되고 어떤 룰인지 없으면 미확인 — 목록 대신 출처 표에 사유
@@ -945,7 +959,7 @@ test('상세 — 원문(cve-facts) · 원 출처 날짜(cve-evidence)가 있으�
   d.run("showDetail('CVE-2026-0001')");
   const body = d.el('modal-body').innerHTML;
   assert.match(d.el('modal-scores').innerHTML, /CISA KEV 등재<\/span><span class="vl">2026-09-01<\/span><span class="sub">26일 전<\/span>/, '등재 후 며칠 — 데이터 기준일(09-27) 기준');
-  assert.match(detailSec(body, 'd-remedy'), /<summary>CISA KEV 필요 조치 · 미 연방기관 기한 2026-10-10 <span class="tip-nw"><span class="d-muted">\(등재 후 39일\)<\/span><button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/summary>/,
+  assert.match(detailSec(body, 'd-remedy'), /<div class="d-kev"><div>미 연방기관 기한 2026-10-10 <span class="tip-nw"><span class="d-muted">\(등재 후 39일\)<\/span><button type="button" class="info-tip"[^>]*><svg [^]*?<\/svg><\/button><\/span><\/div><details class="d-mini"><summary>필요 조치<\/summary>/,
                '등재 후 며칠을 줬는지 = CISA 가 본 급한 정도');
   assert.match(detailSec(body, 'd-remedy'), /Apply mitigations per vendor instructions\.<span class="origin-tag is-source">CISA 원문<\/span>/);
   assert.match(detailSec(body, 'd-threat'), /KEV 등재일 <b>2026-09-01<\/b>/);
@@ -956,7 +970,7 @@ test('상세 — 원문(cve-facts) · 원 출처 날짜(cve-evidence)가 있으�
   assert.match(detailSec(body, 'd-evidence'), /출처 날짜 생성 시각/);
   assert.match(detailSec(body, 'd-tech'), /lang="en">Windows RCE original title<\/span><span class="origin-tag is-source"/);
   assert.match(detailSec(body, 'd-tech'), /CNA \(발급 기관\)<\/span><span class="detail-value">microsoft/);
-  assert.match(d.el('modal-summary').innerHTML, />AI 번역·요약</);
+  assert.match(d.el('modal-summary').innerHTML, />AI 번역 · 요약</, '가운뎃점 앞뒤는 띄운다(20차)');
   d.run("showDetail('CVE-2026-0002')");
   const b2 = d.el('modal-body').innerHTML;
   assert.match(detailSec(b2, 'd-threat'), /EDB-51234 ↗<\/a> · 공개 2026-09-10 · 검증됨 · remote\/windows/);

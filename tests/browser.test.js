@@ -351,8 +351,8 @@ async function actionChecks(browser, base) {
       await press(s, '목록 행', '#cve-table-body tr[data-id]', () => /[?&]cve=/.test(location.search));
     }],
     ['상세', 'cve.html?cve=CVE-2026-0001', detailDone('CVE-2026-0001'), async s => {
-      // 룰 목록은 탐지 룰 줄의 '자세히'로 여는 칸 안에 있다.
-      await press(s, '탐지 룰 자세히', 'button.ev-toggle[data-panel="detection"]', () => !document.getElementById('d-panel-detection').hidden);
+      // 룰 목록은 '탐지 룰' 칸(접힘)에 있다 — 탐지 룰 줄의 '탐지 룰 칸'을 누르면 그 칸을 펼치고 옮겨 간다(20차).
+      await press(s, '탐지 룰 칸으로', 'button.is-jump[data-open="rules"]', () => document.getElementById('d-rules').open);
       await press(s, '룰 본문', '.rule-body-btn', () => document.querySelector('.rule-body-btn').getAttribute('aria-expanded') === 'true');
       await press(s, '룰 복사', '.copy-btn', before => document.querySelector('.copy-btn').textContent !== before);
       await press(s, '상세의 데이터 출처 링크', '#modal-body a[data-action="open-sources"]', () => /[?&]view=sources/.test(location.search));

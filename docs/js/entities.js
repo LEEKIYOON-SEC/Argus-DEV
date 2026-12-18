@@ -218,6 +218,12 @@
   const normKey = (vendor, product) => `${LC.normPart(vendor)}:${LC.normPart(product)}`;
   const sameProduct = (a, b) => String(a.vendor || '').trim().toLowerCase() === String(b.vendor || '').trim().toLowerCase()
     && String(a.product || '').trim().toLowerCase() === String(b.product || '').trim().toLowerCase();
+  // 화면 이름 — 제품 이름이 제조사 이름으로 시작하면 제조사를 되풀이하지 않는다('Microsoft Microsoft SharePoint …' 대신, 20차).
+  function productName(vendor, product) {
+    const v = String(vendor || '').trim(), p = String(product || '').trim();
+    if (v && p && `${p.toLowerCase()} `.startsWith(`${v.toLowerCase()} `)) return p;
+    return [v, p].filter(Boolean).join(' ');
+  }
 
   /* ---------- CVE 하나의 엔티티 그래프 ---------- */
 
@@ -343,7 +349,7 @@
     for (const p of products) {
       if (p.unaffectedFrom.length) {
         remediation.push({ id: `rem:record:${p.id}`, kind: 'unaffected_from', source: 'cve-record',
-                           product: [p.vendor, p.product].filter(Boolean).join(' '), versions: p.unaffectedFrom });
+                           product: productName(p.vendor, p.product), versions: p.unaffectedFrom });
       }
     }
     if (cve.is_kev && (cve.kev_due_date || (ev && ev.kev))) {
@@ -420,6 +426,6 @@
 
   return {
     SOURCES, SOURCE_ORDER, SOURCE_GROUPS, PROVIDES_LABEL, EVIDENCE_TYPES, MSF_RANK,
-    evidenceFor, factsFor, rangesOf, normKey, buildEntities,
+    evidenceFor, factsFor, rangesOf, normKey, productName, buildEntities,
   };
 });

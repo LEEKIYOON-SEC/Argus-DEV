@@ -148,10 +148,12 @@ test('화면 스크립트 — 같은 이름의 전역 함수 · 변수를 두 �
 
 test('목록 · 상세 스타일 — 새 칸(유형 칩 · 등급 구분 줄 · 최근 본 CVE · 등급 근거)이 있고, 없앤 칸의 스타일은 없다', () => {
   for (const sel of ['.c-type', '.c-snip', '.cve-id.is-seen', 'tr.grp-row', '.grp-dot', '.search-recent', '.sr-item', '.tier-menu', '.tier-pop',
-                     '.fact.is-type', '.h-type', '#d-product { container-type: inline-size; }']) {
+                     '.ty-line', '.h-type', '.rule-name', '#d-rules', '#d-product { container-type: inline-size; }']) {
     assert.ok(CSS.includes(sel), `새 스타일 ${sel}`);
   }
-  for (const gone of ['.h-lc', '.c-lc', '.side-sub', '.side-id', '.t-due', '.t-link.is-hot', '.q-more', 'is-extra', '.q-chip b']) {
+  // 20차: 머리글 영향 제품 · 유형 칸(.fact.is-wide · .fact.is-type), 룰 제목(.rule-title → .rule-name), 참고 링크 주소 글(.ref-url)은 없앴다.
+  for (const gone of ['.h-lc', '.c-lc', '.side-sub', '.side-id', '.t-due', '.t-link.is-hot', '.q-more', 'is-extra', '.q-chip b',
+                      '.fact.is-type', '.fact.is-wide', '.rule-title', '.ref-url']) {
     assert.ok(!CSS.includes(gone), `옛 스타일 ${gone}`);
   }
   // 상세 위협 신호 — 신호마다 그 줄 아래 출처 표 칸 · 칩 줄, 탐지 룰은 룰마다 한 줄(§6 '화면 개편 5차'). '출처별로 보기' · 룰 상자는 없앴다.

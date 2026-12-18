@@ -750,16 +750,13 @@ tr.is-empty td { text-align: center; }
 .facts { display: flex; flex-wrap: wrap; margin-top: 14px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .fact { display: flex; flex: 1 1 150px; flex-direction: column; min-width: 0; margin: 0 -1px -1px 0; padding: 8px 14px;
   border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.fact.is-wide { flex-basis: 220px; }
 .fact .lbl { font-size: 12px; color: var(--text-muted); }
 .fact .vl { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fact .sub { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .fact .warn, .fact .hot { color: var(--hot); font-weight: 600; }
-/* 취약점 유형 칸 — 이름 · 한 줄 풀이 · 번호(MITRE 설명 링크). 풀이가 두 줄 안에 들어가게 넓게 */
-.fact.is-type { flex-basis: 280px; }
-.fact .ty-explain { color: var(--text); line-height: 1.5; }
-.fact .ty-ids a { color: var(--accent); text-decoration: none; }
-.fact .ty-ids a:hover { text-decoration: underline; }
+/* 취약점 유형 줄(기술 정보 — 20차에 머리글에서 옮김) — 이름 · 한 줄 풀이 · 번호(MITRE 설명 링크) */
+.ty-line .ty-explain { display: block; line-height: 1.5; }
+.ty-line .ty-ids { display: block; margin-top: 2px; font-size: 12px; }
 .vl-unknown { color: var(--text-muted); font-weight: 600; }
 .sig-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .sig-badges:empty { display: none; }
@@ -868,17 +865,15 @@ table.ev-table { min-width: 0; }
 .ev-extra { margin-top: 3px; font-size: 12px; line-height: 1.6; color: var(--text-muted); overflow-wrap: anywhere; }
 .ev-extra code { font-size: 12px; }
 .ev-link { width: 64px; text-align: right; white-space: nowrap; font-size: 12px; }
-/* 탐지 룰 목록 — 룰마다 한 줄(엔진 · 출처 · SID · 라이선스 표기 · 본문 · 원문 · 복사), 본문은 눌러서 펼침 */
+/* 탐지 룰 목록 — 룰마다 한 줄(엔진 · 룰 이름 · 출처 · SID · 라이선스 표기 · 본문 · 원문 · 복사), 본문은 눌러서 펼침 */
 .rule-item { border-top: 1px solid var(--border); }
 .rule-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 8px 12px; font-size: 14px; }
 .rule-eng { font-weight: 700; }
 .rule-eng small { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .rule-src { min-width: 0; }
-.rule-src b { font-weight: 600; }
-.rule-src code { margin-left: 6px; font-size: 12px; color: var(--text-muted); }
+/* 룰 이름(20차) — 같은 엔진 룰이 여럿이면 이것으로 가른다. 본문에서 뽑지 못하면 출처 이름 */
+.rule-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .rule-license { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
-/* 본문 없이 링크만 두는 룰의 이름(Elastic — 14차) — 한 CVE 에 여럿이면 이것으로 가른다 */
-.rule-title { display: block; margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
 .rule-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 6px 12px; font-size: 12px; white-space: nowrap; }
 .rule-open { font-weight: 600; color: var(--accent); text-decoration: none; }
 .rule-open:hover { text-decoration: underline; }
@@ -921,7 +916,7 @@ table.d-table { min-width: 0; }
 .d-table td { padding: 7px 10px; font-size: 14px; vertical-align: top; border-top: 1px solid var(--border); }
 .d-table td small { display: block; font-size: 12px; color: var(--text-muted); }
 .d-table code, .pkg-list code { font-size: 12px; color: var(--text); }
-.p-key { margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--text-muted); cursor: help; }
+.p-key { margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; cursor: help; }
 .p-src { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
 .p-vers { max-width: 300px; overflow-wrap: anywhere; color: var(--text); }
 .rng { display: inline-block; margin: 2px 4px 0 0; padding: 0 6px; border-radius: 4px; background: var(--surface-3); font-family: var(--mono); font-size: 12px; white-space: nowrap; }
@@ -931,7 +926,6 @@ table.d-table { min-width: 0; }
 .pkg-list small { font-size: 12px; color: var(--text-muted); }
 .ref-list { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 14px; }
 .ref-list > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ref-url { font-size: 12px; color: var(--text-muted); }
 .ref-kind { display: inline-block; min-width: 56px; margin-right: 6px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
 
 /* 접어 둔 항목 — 수명주기 상세 · 출처별 근거 · 기술 정보 · AI 분석 (이어진 목록처럼) */
@@ -946,6 +940,13 @@ details.d-fold > summary:hover { background: var(--surface-2); }
 .f-title { flex: none; font-weight: 600; }
 details.d-fold > summary small { margin-left: auto; min-width: 0; font-size: 12px; color: var(--text-muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .d-fold-body { padding: 12px 14px 14px; border-top: 1px solid var(--border); }
+/* 탐지 룰 칸(20차) — 룰 줄이 칸 가장자리까지(줄마다 위 선), 글은 접기 줄과 같은 들여쓰기 */
+#d-rules > .d-fold-body { padding: 0 0 6px; }
+#d-rules .rule-item:first-child { border-top: 0; }
+#d-rules .rule-row { padding: 8px 14px; }
+#d-rules .rule-more { margin: 4px 14px 2px; }
+/* 조치 칸 KEV 줄 — 기한 아래 필요 조치(접힘) */
+.d-kev details.d-mini { margin-top: 2px; }
 .d-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 14px 0 6px; font-size: 14px; }
 .d-sub > b { font-weight: 700; }
 .d-sub span { font-size: 12px; color: var(--text-muted); }
@@ -1006,7 +1007,7 @@ table.prov-table { min-width: 760px; }
   #d-product .d-table td[data-label]:not(:first-child)::before { content: attr(data-label); position: absolute; left: 0; top: 4px;
     font-size: 12px; font-weight: 400; color: var(--text-muted); }
   #d-product .d-table td.p-vers > div { display: flex; flex-wrap: wrap; gap: 4px; }
-  #d-product .d-table .rng { margin: 0; }
+  #d-product .d-table .rng { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* ======================================================================
