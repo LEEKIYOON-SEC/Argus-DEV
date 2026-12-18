@@ -591,6 +591,7 @@ details.menu[open] > summary { border-color: var(--accent); }
 .filter-toggle:hover { color: var(--text); border-color: var(--border-strong); }
 .filter-toggle.is-open { color: var(--accent); border-color: var(--accent); }
 .filter-toggle .count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+.act-row .active-chips { flex: 1 1 auto; min-width: 0; }
 .filter-more { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .filter-legend { min-width: 104px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
@@ -663,6 +664,12 @@ table.cve-table { min-width: 900px; table-layout: fixed; }
 .sc-sub { display: block; font-size: 12px; color: var(--text-muted); }
 .sc-unknown { font-size: 12px; color: var(--text-muted); }
 .sc-flag { margin-left: 3px; font-size: 12px; font-weight: 700; color: var(--hot); cursor: help; }
+/* 점수 이름은 머리글이 없는 휴대폰 카드에서만(21차). 없는 점수는 '—' */
+.sc-k { display: none; margin-right: 3px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.sc-none { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+/* 누르면 설명이 뜨는 표시(유형 칩 · CVSS 등급 차이 ⚠) — i 말풍선과 같은 동작, 행은 열리지 않는다(21차) */
+button.sc-flag { padding: 0 2px; border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.c-type { font-family: inherit; background: none; cursor: pointer; }
 .c-none { color: var(--text-muted); font-size: 12px; cursor: help; }
 .df { display: inline-flex; align-items: center; margin: 0 4px 2px 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 999px;
   font-size: 12px; font-weight: 600; line-height: 1.7; color: var(--text); white-space: nowrap; cursor: help; }
@@ -1233,8 +1240,9 @@ details.terms-item[open] .if-closed, details.terms-item:not([open]) .if-open { d
   .c-meta { margin-top: 0; }
   .c-date-k { display: inline; }
   .cve-table td.c-sum { grid-area: sum; }
-  .cve-table td.c-score { grid-area: score; display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; }
+  .cve-table td.c-score { grid-area: score; display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
   .sc-sub { display: inline; }
+  .sc-k { display: inline; }
   .cve-table td.c-threat { grid-area: threat; }
   /* 탐지 · 수정 태그는 이 폭 안에서 줄을 바꾼다 — 폭을 두지 않으면 엔진 태그가 많은 카드에서 오른쪽 칸이 한 줄 길이만큼
      넓어져 왼쪽(CVE 번호 · 위협 신호)이 30px 로 눌렸다(실측 390px 화면) */
@@ -1276,12 +1284,14 @@ details.terms-item[open] .if-closed, details.terms-item:not([open]) .if-open { d
   .recent-list { grid-template-columns: minmax(0, 1fr); }
   .dist-name { width: 120px; }
   .mx-hint { display: block; }
-  /* 목록 — 심각도 · 조건 칩 줄은 한 줄로 두고 옆으로 밀어서(조건 칩을 줄바꿈하면 다섯 줄이 된다) */
-  #view-cves .filter-row.primary, #view-cves .filter-row.chip-row { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1 * var(--gutter));
+  /* 목록 — 심각도 줄은 한 줄로 두고 옆으로 밀어서. 조건 칩은 줄을 바꿔 다 보이게(21차 — 옆으로 밀면 10개 중 3개만 보였다).
+     점수 칸을 필터 안으로 옮겨 줄 수를 맞췄다 */
+  #view-cves .filter-row.primary { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1 * var(--gutter));
     padding-right: var(--gutter); scrollbar-width: none; }
-  #view-cves .filter-row.primary::-webkit-scrollbar, #view-cves .filter-row.chip-row::-webkit-scrollbar { display: none; }
-  #view-cves .filter-row.primary > *, #view-cves .filter-row.chip-row > *, #view-cves .chip-row .quick-chips { flex: none; }
-  #view-cves .chip-row .quick-chips { flex-wrap: nowrap; }
+  #view-cves .filter-row.primary::-webkit-scrollbar { display: none; }
+  #view-cves .filter-row.primary > * { flex: none; }
+  #view-cves .chip-row .quick-chips { gap: 6px 5px; }
+  #view-cves .chip-row .q-chip { height: 28px; padding: 0 9px; gap: 5px; }
   /* '필터' 안 — 칩 묶음은 줄을 바꾸고(옆으로 밀지 않는다), 고르기 칸은 화면 폭 안에서 줄인다. 예전에는 위 줄의 규칙이
      여기까지 걸려 필터를 열면 페이지가 가로로 넘쳤다(실측 390px 화면에서 1,204px) */
   #view-cves .filter-more .quick-chips, #view-cves .filter-more .filter-row { flex: 1 1 100%; min-width: 0; }

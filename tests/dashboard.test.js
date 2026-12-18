@@ -64,6 +64,8 @@ function semantic(out) {
   for (const k of CHANGED_KPI) delete o.stats[k];
   for (const [section, keys] of Object.entries(REMOVED)) for (const k of keys) delete o[section][k];
   o.stats.products = noTitles(o.stats.products);
+  // 의도한 변경(21차) — 날짜 고르기 첫 칸 이름을 '알림 · 갱신 일 전체'로(공개일이 아님을 이름에). 고를 수 있는 값은 그대로 비교한다.
+  if (typeof o.stats['day-filter'] === 'string') o.stats['day-filter'] = o.stats['day-filter'].replace('알림 · 갱신 일 전체', '전체 일자');
   return o;
 }
 
@@ -548,15 +550,18 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
   assert.equal((row(cve(1)).match(/<td /g) || []).length, 5, 'CVE · 요약·영향 제품 · CVSS·EPSS · 위협 신호 · 탐지·수정');
   assert.doesNotMatch(html, /c-lc/, '지원 상태 칸은 없다');
   assert.match(row(cve(1)), /ev-chip ev-exploit[^>]*><i><\/i>KEV<\/span>/, '악용 근거는 출처 이름으로 짧게');
+  assert.match(row(cve(1)), /class="badge badge-sev sev-Critical"[^>]*>Critical</, 'CVSS 등급 이름은 표준 이름 그대로');
   assert.match(row(cve(1)), /ev-chip ev-exploit[^>]*><i><\/i>랜섬웨어<\/span>/, '랜섬웨어는 따로 한 칩');
   assert.match(row(cve(1)), /ev-chip ev-weapon[^>]*><i><\/i>MSF<\/span>/);
   assert.match(row(cve(2)), /ev-chip ev-weapon[^>]*><i><\/i>EDB<\/span>/);
   assert.doesNotMatch(row(cve(2)), /ev-exploit/, 'nuclei · EDB 만으로 악용 근거가 되지 않는다');
   assert.match(row(cve(6)), /ev-chip ev-auto/);
   assert.match(row(cve(12)), /<span class="c-none" aria-label="확인된 위협 신호 없음"><\/span>/, '신호가 없으면 빈칸');
-  assert.match(row(cve(5)), /점수 없음/, 'CVSS 0 은 미확인');
-  assert.match(row(cve(16)), /미채점/, 'EPSS 0 은 미확인');
-  assert.match(row(cve(5)), /class="sc-sub"[^>]*>0\.04%</, '0.1% 미만은 0.0% 로 적지 않는다');
+  // 없는 점수는 '—'(사유는 마우스 설명 · 읽어 주기), 휴대폰 카드에서만 보이는 점수 이름(sc-k) — 21차
+  assert.match(row(cve(5)), /<span class="sc-num sc-none" title="CVSS 점수가 없습니다\. 0점이 아니라 미확인입니다\." aria-label="CVSS 점수 없음"><span class="sc-k">CVSS <\/span>—<\/span>/, 'CVSS 0 은 미확인');
+  assert.match(row(cve(5)), /class="badge badge-sev sev-None"[^>]*>점수 없음</, "점수가 없으면 배지는 'None' 이 아니라 '점수 없음'");
+  assert.match(row(cve(16)), /class="sc-sub sc-none"[^>]*aria-label="EPSS 미채점"><span class="sc-k">EPSS <\/span>—</, 'EPSS 0 은 미확인');
+  assert.match(row(cve(5)), /class="sc-sub"[^>]*><span class="sc-k">EPSS <\/span>0\.04%</, '0.1% 미만은 0.0% 로 적지 않는다');
   assert.deepEqual(['epssPct(0.99999, 1)', 'epssPct(0.99999, 2)', 'epssPct(1, 1)', 'epssPct(0.1234, 2)'].map(x => d.run(x)),
                    ['99.9', '99.99', '100.0', '12.34'], '1 미만 확률을 100% 로 반올림하지 않는다');
   assert.match(row(cve(8)), /class="df df-fix"[^>]*>수정 버전</, 'OSV 수정 버전');
@@ -566,14 +571,14 @@ test('목록 — 5칸, 출처가 확인한 것만 칩, 없음 · 미확인은 �
   assert.match(row(cve(2)), /class="df df-chk" title="nuclei 점검 템플릿[^"]*">nuclei<\/span>/, 'nuclei 는 점검 템플릿 모양으로 따로');
   assert.doesNotMatch(row(cve(2)), /df-det/, 'nuclei 만 있으면 탐지 룰 태그는 없다');
   assert.doesNotMatch(row(cve(9)).split('class="c-def"')[1], /df-det|df-chk|미확인/, '어떤 룰인지 모르는 행은 빈칸 (상세에서 미확인 사유)');
-  assert.match(row(cve(4)), /ev-chip ev-exploit[^>]*><i><\/i>VulnCheck<b>외 1<\/b><\/span>/, "출처가 여럿이면 '외 N'");
-  assert.match(row(cve(14)), /<td class="c-threat"[^>]*><span class="ev-chips">[^]*lc-badge lc-ACTIVE[^>]*>ACTIVE<em>/,
-               '지원 상태는 알 때만 위협 신호 칸의 칩으로 (+ 릴리스 이름)');
+  assert.match(row(cve(4)), /ev-chip ev-exploit[^>]*><i><\/i>VulnCheck · SSVC<\/span>/, "출처가 여럿이면 다 적는다('외 N' 이 아니라, 21차)");
+  assert.match(row(cve(14)), /<td class="c-threat"[^>]*><span class="ev-chips">[^]*lc-badge lc-ACTIVE[^>]*>기본 지원(<b>\d+개<\/b>)?<\/span>/,
+               '지원 상태는 알 때만 위협 신호 칸의 칩으로 — 한국어 상태 이름, 릴리스 이름은 설명에(21차)');
   assert.doesNotMatch(row(cve(5)), /lc-badge/, '지원 상태를 모르면 칩 없음');
   // 둘째 줄 — 취약점 유형(칩) · 영향 제품 · 영향 버전 · 요약 한 조각
-  assert.match(row(cve(3)), /class="c-prod"[^>]*><span class="c-type" title="크로스 사이트 스크립팅 — 입력값이 웹 페이지에 그대로 실려 방문자 브라우저에서 스크립트가 실행되는 결함 \(CWE-79 Improper Neutralization of Input During Web Page Generation \('Cross-site Scripting'\)\)">크로스 사이트 스크립팅<\/span>PHP Group PHP<span class="c-ver"> · 8\.1\.\* 부터 8\.1\.29 이전 외 1<\/span><span class="c-snip"> · fixture description 3<\/span><\/div>/,
-               '유형 칩 · 영향 버전 한 줄 표기 · 요약 조각');
-  assert.match(row(cve(1)), /<span class="c-type"[^>]*>메모리 범위 밖 쓰기<\/span>/);
+  assert.match(row(cve(3)), /class="c-prod"[^>]*><button type="button" class="c-type" data-action="info-tip" data-tip="크로스 사이트 스크립팅 — 입력값이 웹 페이지에 그대로 실려 방문자 브라우저에서 스크립트가 실행되는 결함 \(CWE-79 Improper Neutralization of Input During Web Page Generation \('Cross-site Scripting'\)\)" title="크로스 사이트 스크립팅 — 입력값이 웹 페이지에 그대로 실려 방문자 브라우저에서 스크립트가 실행되는 결함 \(CWE-79 Improper Neutralization of Input During Web Page Generation \('Cross-site Scripting'\)\)" aria-expanded="false">크로스 사이트 스크립팅<\/button>PHP<span class="c-ver"> · 8\.1\.\*부터 8\.1\.29 이전 외 1<\/span><span class="c-snip"> · fixture description 3<\/span><\/div>/,
+               "유형 칩(누르면 풀이, 21차) · 제조사 첫 낱말로 시작하는 제품 이름은 제품만('PHP Group PHP' → 'PHP') · 영향 버전 한 줄 표기('부터'는 붙여 쓴다) · 요약 조각");
+  assert.match(row(cve(1)), /<button type="button" class="c-type"[^>]*>메모리 범위 밖 쓰기<\/button>/);
   assert.match(row(cve(6)), /Oracle Java SE<span class="c-ver"> · 8u112<\/span>/, '단일 버전');
   assert.doesNotMatch(row(cve(6)), /c-type/, 'CWE 가 없으면 유형 칩 없음');
   assert.match(row(cve(1)), /class="c-date" title="CVE 공개일 2026-09-19 · CVE 레코드 갱신 미확인\. Argus가 알림을 보낸 CVE는 알림 시각이 상세의 기술 정보에 있습니다\."><span class="c-date-k">공개 <\/span>2026-09-19<\/span>/,
@@ -684,8 +689,8 @@ test('영향 버전 한 줄 표기 — 수집 단계 형식을 줄이고, 하한
   const short = v => d.run(`ArgusViewModel.shortVersions(${JSON.stringify(v)})`);
   assert.equal(short('0 부터 1.2.3 이전'), '1.2.3 이전', '하한 0 은 적지 않는다');
   assert.equal(short('unspecified 부터 12.2 이전'), '12.2 이전');
-  assert.equal(short('1.0 부터 1.4 이하'), '1.0 부터 1.4 이하');
-  assert.equal(short('1.0 부터 1.4 이전, 2.0 부터 2.3 이전, 3.0 부터 3.1 이전'), '1.0 부터 1.4 이전 외 2');
+  assert.equal(short('1.0 부터 1.4 이하'), '1.0부터 1.4 이하', "'부터'는 앞 버전에 붙여 쓴다(21차)");
+  assert.equal(short('1.0 부터 1.4 이전, 2.0 부터 2.3 이전, 3.0 부터 3.1 이전'), '1.0부터 1.4 이전 외 2');
   assert.equal(short('16 (단일 버전), 15 (단일 버전), 14 (단일 버전), 13 (단일 버전), 12 (단일 버전)'), '16, 15, 14, 13 외 1', '단일 버전은 넷까지');
   assert.equal(short('1da177e4c3f41524e886b7f1b8a0c1fc7321cac2 (단일 버전)'), '커밋 1da177e', '커밋 해시는 짧게');
   assert.equal(short('모든 버전'), '모든 버전');

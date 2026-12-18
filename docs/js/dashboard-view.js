@@ -150,7 +150,7 @@ function todayRowHtml(c, card) {
   const r = listRowOf(c);
   const score = r.cvss ? ` ${r.cvss.text}` : '';
   return `<li><button type="button" class="t-row" data-cve="${escapeHtml(c.id)}" title="${escapeHtml(r.title)}">
-    <span class="t-l1"><span class="cve-id">${escapeHtml(c.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(r.severity)}${score}</span><span class="t-right">${card.right(c, r)}</span></span>
+    <span class="t-l1"><span class="cve-id">${escapeHtml(c.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(sevLabel(r.severity))}${score}</span><span class="t-right">${card.right(c, r)}</span></span>
     <span class="t-l2">${r.product.name ? `<b>${escapeHtml(r.product.name)}</b> · ` : ''}${escapeHtml(r.title)}</span>
   </button></li>`;
 }
@@ -357,7 +357,7 @@ function renderRecent(src) {
   const items = VM.recent(list, statsData && statsData.generated_at);
   recentIds = items.map(r => r.id);
   box.innerHTML = items.map(r => `<li><button type="button" class="recent-item" data-cve="${escapeHtml(r.id)}" title="${escapeHtml(r.title)}">
-    <span class="r-top"><span class="cve-id">${escapeHtml(r.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(r.severity)}${r.cvss ? ` ${r.cvss.toFixed(1)}` : ''}</span><span class="r-ago">${escapeHtml(r.ago || r.published)}</span></span>
+    <span class="r-top"><span class="cve-id">${escapeHtml(r.id)}</span><span class="badge badge-sev sev-${escapeHtml(r.severity)}">${escapeHtml(sevLabel(r.severity))}${r.cvss ? ` ${r.cvss.toFixed(1)}` : ''}</span><span class="r-ago">${escapeHtml(r.ago || r.published)}</span></span>
     <span class="r-title">${escapeHtml(r.title)}</span>
     ${r.signalLabels.length ? `<span class="r-sig">${r.signals.filter(k => k !== 'EXPLOITATION_CONFIRMED' || !r.signals.includes('CISA_KEV'))
       .map(k => `<span class="g-${PART_GROUP[k] || 'src'}"><i class="sig-dot"></i>${escapeHtml(CTX.SIGNAL[k].short)}</span>`).join('')}</span>` : ''}
@@ -391,7 +391,7 @@ function renderHot() {
     const sev = c.severity || 'None';
     const cvss = Number(c.cvss) || 0;
     return `<li><button type="button" class="recent-item" data-cve="${escapeHtml(c.id)}" title="${escapeHtml(c.title || '')}">
-    <span class="r-top"><span class="cve-id">${escapeHtml(c.id)}</span>${nicknameTagHtml(c.nicknames, c.poc_count)}<span class="badge badge-sev sev-${escapeHtml(sev)}">${escapeHtml(sev)}${cvss ? ` ${cvss.toFixed(1)}` : ''}</span><span class="r-ago">PoC 저장소 ${fmt(c.poc_count)}개</span></span>
+    <span class="r-top"><span class="cve-id">${escapeHtml(c.id)}</span>${nicknameTagHtml(c.nicknames, c.poc_count)}<span class="badge badge-sev sev-${escapeHtml(sev)}">${escapeHtml(sevLabel(sev))}${cvss ? ` ${cvss.toFixed(1)}` : ''}</span><span class="r-ago">PoC 저장소 ${fmt(c.poc_count)}개</span></span>
     <span class="r-title">${escapeHtml(c.title || '')}</span>
   </button></li>`;
   }).join('') || '<li class="dash-wait">공개 90일 안에 PoC가 올라온 CVE가 없습니다.</li>';

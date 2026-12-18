@@ -200,14 +200,15 @@
         <ul>
           <li>기본 정렬은 CVE 번호순(최신 번호 먼저)이고, 번호 아래 날짜는 CVE 공개일입니다. '갱신 최신순'으로 정렬하면 레코드 갱신일로 바뀝니다.</li>
           <li>알림 등급순은 관측된 악용 → 악용 임박 → 관찰 → 신호 없음 순이고, 같은 등급 안에서는 CISA KEV를 먼저, 그다음 최근 공개 · 높은 EPSS 순으로 놓습니다.</li>
-          <li>제목 아래 줄은 취약점 유형 · 영향 제품 · 요약 앞부분입니다. 유형에 마우스를 올리면 한 줄 풀이가 보입니다.</li>
-          <li>빈칸은 정보가 없거나 미확인인 경우입니다. 출처별 상태는 상세에서 볼 수 있습니다.</li>
-          <li>제목과 요약은 AI가 번역·요약한 글입니다. 원문은 상세의 기술 정보에 있습니다.</li>
+          <li>제목 아래 줄은 취약점 유형 · 영향 제품 · 요약 앞부분입니다. 유형을 누르면 한 줄 풀이가 보입니다.</li>
+          <li>빈칸은 정보가 없거나 미확인인 경우이고, 점수가 없으면 —로 적습니다. 출처별 상태는 상세에서 볼 수 있습니다.</li>
+          <li>제목과 요약은 AI가 번역 · 요약한 글입니다. 원문은 상세의 기술 정보에 있습니다.</li>
           <li>넓은 화면에서는 CVE를 누르면 오른쪽에 상세가 열리고, ↑ ↓ 키로 다음 CVE로 넘어갑니다.</li>
         </ul>
       </div>
 
-      <!-- 조건 줄 세 줄 — 심각도 / 조건 칩(늘 모두 펼침) / 점수 · 필터. 넓은 목록과 나란히 보기가 같다 -->
+      <!-- 조건 줄 세 줄 — 심각도 / 조건 칩(늘 모두 펼침, 휴대폰에서도 줄을 바꿔 다 보인다) / 필터 버튼 · 지금 건 조건.
+           점수 칸(CVSS ≥ · EPSS 확률 ≥)은 필터 안(21차). 넓은 목록과 나란히 보기가 같다 -->
       <section class="filter-bar">
         <div class="filter-row primary">
           <div class="seg" id="severity-seg" role="group" aria-label="심각도">
@@ -221,22 +222,26 @@
         <div class="filter-row chip-row">
           <div class="quick-chips" id="quick-chips" role="group" aria-label="조건. 누르면 검색어에 들어갑니다"></div>
         </div>
-        <div class="filter-row score-row">
-          <label class="num-filter" title="이 값 이상만 (빈칸이면 전체)">CVSS ≥
-            <input type="number" id="cvss-min" min="0" max="10" step="0.1" placeholder="—">
-          </label>
-          <label class="num-filter" title="향후 30일 안의 악용 시도 확률이 이 값 이상만 (10은 10% 이상)">EPSS ≥
-            <input type="number" id="epss-min" min="0" max="100" step="1" placeholder="—"><span class="unit">%</span>
-          </label>
+        <div class="filter-row act-row">
           <button type="button" class="filter-toggle" id="filter-toggle" aria-expanded="false" aria-controls="filter-more">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
             필터<span class="count" id="filter-count" hidden>0</span>
           </button>
+          <div class="active-chips" id="active-chips" hidden></div>
         </div>
 
-        <div class="active-chips" id="active-chips" hidden></div>
-
         <div class="filter-more" id="filter-more" hidden>
+          <div class="filter-group">
+            <span class="filter-legend">점수</span>
+            <div class="filter-row">
+              <label class="num-filter" title="CVSS 기본 점수가 이 값 이상만 (빈칸이면 전체)">CVSS ≥
+                <input type="number" id="cvss-min" min="0" max="10" step="0.1" placeholder="—">
+              </label>
+              <label class="num-filter" title="향후 30일 안의 악용 시도 확률이 이 값 이상만 (10은 10% 이상). 조건 칩의 EPSS 상위 5%는 확률이 아니라 순위입니다.">EPSS 확률 ≥
+                <input type="number" id="epss-min" min="0" max="100" step="1" placeholder="—"><span class="unit">%</span>
+              </label>
+            </div>
+          </div>
           <div class="filter-group">
             <span class="filter-legend">출처별</span>
             <div class="quick-chips" id="source-chips" role="group" aria-label="출처별 조건. 누르면 검색어에 들어갑니다"></div>
@@ -254,8 +259,8 @@
             <div class="filter-row">
               <select class="filter-select" id="vendor-filter" title="제조사로 좁히기"><option value="">전체 제조사</option></select>
               <select class="filter-select" id="product-filter" title="제품으로 좁히기"><option value="">전체 제품</option></select>
-              <select class="filter-select" id="month-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 월"><option value="">전체 기간</option></select>
-              <select class="filter-select" id="day-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 날짜 (월을 고르면 그 달의 날짜만)"><option value="">전체 일자</option></select>
+              <select class="filter-select" id="month-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 월 (공개일이 아닙니다)"><option value="">알림 · 갱신 월 전체</option></select>
+              <select class="filter-select" id="day-filter" title="마지막 알림 · CVE 레코드 갱신 시각 기준 날짜 (월을 고르면 그 달의 날짜만, 공개일이 아닙니다)"><option value="">알림 · 갱신 일 전체</option></select>
               <select class="filter-select" id="kernel-filter" title="Linux 커널 CVE는 제품이 모두 Linux로 적혀 구분되지 않고, 커널 업데이트로 함께 고쳐집니다. 다른 CVE를 훑어볼 때는 빼고 보면 편합니다.">
                 <option value="">커널 포함</option>
                 <option value="hide">커널 제외</option>

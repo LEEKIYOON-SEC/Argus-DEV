@@ -74,7 +74,8 @@
     if (m) {
       const lo = m[1].trim(), hi = m[2].trim();
       if (lo === hi && m[3] === '이하') return shortHash(hi);
-      return !lo || NO_LOWER.test(lo) || lo === hi ? `${shortHash(hi)} ${m[3]}` : `${shortHash(lo)} 부터 ${shortHash(hi)} ${m[3]}`;
+      // '부터'는 조사라 앞 버전에 붙여 쓴다(21차, 화면 문구 규칙 — 데이터는 'A 부터 B 이전' 그대로)
+      return !lo || NO_LOWER.test(lo) || lo === hi ? `${shortHash(hi)} ${m[3]}` : `${shortHash(lo)}부터 ${shortHash(hi)} ${m[3]}`;
     }
     m = /^(.+) (이전|이하)$/.exec(p);
     return m ? `${shortHash(m[1].trim())} ${m[2]}` : shortHash(p);
@@ -95,6 +96,9 @@
 
   const clean = v => { const s = String(v || '').trim(); return ['', 'unknown', 'n/a', '-'].includes(s.toLowerCase()) ? '' : s; };
   const EXPLOIT_SHORT = { 'CISA KEV': 'KEV', 'VulnCheck KEV': 'VulnCheck', 'SSVC active': 'SSVC' };
+  const EXPLOIT_NAME = { 'CISA KEV': 'CISA KEV', 'VulnCheck KEV': 'VulnCheck KEV', 'SSVC active': 'CISA SSVC(악용 진행 중)' };
+  // 지원 상태 칩 이름 — 검색어 제안(lifecycle:)과 같은 한국어 이름(21차, 그 전에는 ACTIVE · SECURITY 영어 그대로)
+  const LC_NAME = { EOL: 'EOL', EXTENDED_SUPPORT: '확장 지원', SECURITY_SUPPORT: '보안 지원', ACTIVE: '기본 지원', UNKNOWN: '미확인' };
 
   // 요약 한 조각 — 목록 둘째 줄 끝에 이어 읽을 설명 앞부분. 제목과 같거나 없으면 ''. 설명이 제품 이름으로
   // 시작하면(바로 앞에 적혀 있다) 그 이름과 뒤따르는 '의 · 에서 · , · :' 를 뺀다 — 단어 중간에서는 자르지 않는다.
@@ -119,8 +123,8 @@
     if (s.EXPLOITATION_CONFIRMED === 'yes') {
       const src = [cve.is_kev && 'CISA KEV', cve.is_vulncheck_kev && 'VulnCheck KEV',
                    cve.ssvc_exploitation === 'active' && 'SSVC active'].filter(Boolean);
-      threat.push({ kind: 'exploit', label: EXPLOIT_SHORT[src[0]] || src[0], extra: src.length > 1 ? `외 ${src.length - 1}` : '',
-                    title: `${src.join(' · ')}에서 악용이 보고됐습니다.` });
+      threat.push({ kind: 'exploit', label: src.map(x => EXPLOIT_SHORT[x] || x).join(' · '), extra: '',
+                    title: `${src.map(x => EXPLOIT_NAME[x] || x).join(' · ')}에서 악용이 보고됐습니다.` });
     }
     if (s.RANSOMWARE === 'yes') {
       threat.push({ kind: 'exploit', label: '랜섬웨어', extra: '', title: 'CISA KEV에 랜섬웨어 캠페인 사용이 확인됐습니다.' });
@@ -129,7 +133,7 @@
       const src = [cve.has_metasploit_module && 'MSF', cve.has_public_exploit && 'EDB', cve.has_poc && 'PoC'].filter(Boolean);
       const names = [cve.has_metasploit_module && 'Metasploit 모듈', cve.has_public_exploit && 'Exploit-DB 항목',
                      cve.has_poc && 'PoC 저장소'].filter(Boolean);
-      threat.push({ kind: 'weapon', label: src.join('·') || '공개 익스플로잇', extra: '',
+      threat.push({ kind: 'weapon', label: src.join(' · ') || '공개 익스플로잇', extra: '',
                     title: `공개 익스플로잇(${names.join(' · ')})이 있습니다. 공개돼 있다는 뜻이며 실제 공격이 있었다는 뜻은 아닙니다.` });
     }
     if (s.AUTOMATABLE === 'yes') {
@@ -146,8 +150,9 @@
         const first = e.lc.entries.find(x => LC.statusOf(x.rel, (e.lcProducts || {})[x.slug], e.today) === top);
         const relName = first ? `${((e.lcProducts || {})[first.slug] || {}).label || first.slug} ${first.rel.cycle}` : '';
         const others = e.lc.entries.length + e.lc.unresolved.length - (first ? 1 : 0);
-        lifecycle = { status: top, short: LC.SHORT[top], cycle: first ? first.rel.cycle : '', product: relName, others,
-                      title: `${relName ? relName + ' · ' : ''}영향 버전의 지원 상태는 ${present.map(st => `${LC.SHORT[st]} ${e.lc.counts[st]}개`).join(' · ')}입니다.${
+        lifecycle = { status: top, short: LC_NAME[top] || LC.SHORT[top], cycle: first ? first.rel.cycle : '', product: relName, others,
+                      count: e.lc.counts[top],
+                      title: `${relName ? relName + ' · ' : ''}영향 버전의 지원 상태는 ${present.map(st => `${LC_NAME[st] || LC.SHORT[st]} ${e.lc.counts[st]}개`).join(' · ')}입니다.${
                         top === 'UNKNOWN' && e.lc.unresolved.length ? ' 제품은 찾았지만 릴리스를 정하지 못했습니다.' : ''} CVE가 아니라 제품 버전의 상태입니다.` };
       }
     }
@@ -162,7 +167,9 @@
       detection = { state, families: [...new Set(families)], engines: rules, check: CTX.hasCheckTemplate(cve),
                     why: state !== 'unknown' ? '' : s.PUBLIC_DETECTION ? 'rules_unlisted' : 'module' };
     }
-    const name = product ? (vendor && !product.toLowerCase().startsWith(vendor.toLowerCase()) ? `${vendor} ${product}` : product) : (vendor || '');
+    const firstWord = s => s.toLowerCase().split(/\s+/)[0];
+    const name = product ? (vendor && !product.toLowerCase().startsWith(vendor.toLowerCase()) && firstWord(product) !== firstWord(vendor)
+      ? `${vendor} ${product}` : product) : (vendor || '');
     const names = [name, ...aff.flatMap(a => [`${clean(a.vendor)} ${clean(a.product)}`.trim(), clean(a.product)])];
     return {
       id: cve.id, severity: cve.severity || 'None', tier: cve.tier || '', title: cve.title || 'N/A',

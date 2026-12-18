@@ -40,11 +40,12 @@ test('cve.html — 화면마다 view-* 와 사이드바 항목이 있고, 스크
   assert.equal((ths.match(/<th[ >]/g) || []).length, 5, '목록 5칸 — CVE·알림 · 요약·영향 제품 · CVSS·EPSS · 위협 신호(지원 상태 포함) · 탐지·수정');
   assert.doesNotMatch(ths, /h-lc/, '지원 상태 칸은 없앴다 — 값이 있을 때만 위협 신호 칸의 칩으로');
   // 조건 줄 세 줄 — 심각도 / 조건 칩 / 점수 · 필터. 나란히 보기도 같다(조건을 필터 안으로 옮기지 않는다)
-  const bar = HTML.slice(HTML.indexOf('<section class="filter-bar">'), HTML.indexOf('<div class="active-chips"'));
-  assert.deepEqual([...bar.matchAll(/<div class="filter-row ([^"]+)">/g)].map(m => m[1]), ['primary', 'chip-row', 'score-row']);
-  const at = id => bar.indexOf(`id="${id}"`);
-  assert.ok(at('severity-seg') < at('quick-chips') && at('quick-chips') < at('cvss-min') && at('cvss-min') < at('epss-min')
-            && at('epss-min') < at('filter-toggle'), '심각도 → 조건 칩 → CVSS · EPSS · 필터');
+  const bar = HTML.slice(HTML.indexOf('<section class="filter-bar">'), HTML.indexOf('<div class="filter-more"'));
+  assert.deepEqual([...bar.matchAll(/<div class="filter-row ([^"]+)">/g)].map(m => m[1]), ['primary', 'chip-row', 'act-row']);
+  const at = id => HTML.indexOf(`id="${id}"`);
+  assert.ok(at('severity-seg') < at('quick-chips') && at('quick-chips') < at('filter-toggle') && at('filter-toggle') < at('active-chips')
+            && at('active-chips') < at('filter-more') && at('filter-more') < at('cvss-min') && at('cvss-min') < at('epss-min'),
+            '심각도 → 조건 칩 → 필터 · 지금 건 조건, 점수 칸(CVSS · EPSS 확률)은 필터 안(21차)');
   assert.doesNotMatch(HTML, /filter-split/);
   // 대시보드 — 주요 지표 → 최근 동향 → 신호 조합(2/3) · 30일 공개(1/3)
   const dash = HTML.slice(HTML.indexOf('id="view-dashboard"'), HTML.indexOf('id="view-cves"'));
