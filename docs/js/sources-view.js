@@ -25,9 +25,12 @@ function renderSourceMeta(src) {
 }
 
 // 룰 저장소별 건수 — 집계에는 엔진별 수만 있어, 전체 목록을 받은 뒤 룰이 온 곳(ET Open · Snort Community …)으로 센다.
+// 표의 룰 출처를 모두 센다(23차 — 11차 · 14차에 넣은 VulnCheck · CrowdSec · Sentinel · SecOps · Elastic 은 세지 않아 '-'였다).
+// nuclei 는 집계(엔진 수)에서 온다.
 function ruleSourceCounts() {
   if (!dataReady || !CTX || !CTX.ruleSource) return {};
-  const out = { sigma: 0, 'et-open': 0, 'snort-community': 0, splunk: 0, yara: 0 };
+  const out = { sigma: 0, 'et-open': 0, 'snort-community': 0, 'vulncheck-community': 0, crowdsec: 0, splunk: 0,
+                sentinel: 0, secops: 0, elastic: 0, yara: 0 };
   for (const c of allCves) {
     // 목록 파일(cves-list.json)은 룰 본문 대신 온 곳만 싣는다(rule_sources) — 전체 파일이면 룰에서 센다. 규칙은 context.js 하나.
     const seen = new Set(c.rule_sources || (CTX.ruleSourcesOf ? CTX.ruleSourcesOf(c) : []));
@@ -49,15 +52,19 @@ function renderRegistry(src) {
   if (!box) return;
   if (!EN || !VM) { box.innerHTML = '<tbody><tr><td class="dash-wait">출처 정보를 불러오지 못했습니다.</td></tr></tbody>'; return; }
   const groups = VM.sources(EN, src ? src.stats : null, Object.assign(ruleSourceCounts(), cweSourceCount()));
-  const named = (url, text) => (isSafeUrl(url) ? linkHtml(url, text) : escapeHtml(text));
+  // 화살표는 마지막 낱말에 붙인다 — 'Emerging Threats Open' 처럼 긴 이름에서 '↗'만 다음 줄로 떨어졌다(23차)
+  const named = (url, text) => (isSafeUrl(url) ? linkHtml(url, text).replace(/ ↗<\/a>$/, '\u00a0↗</a>') : escapeHtml(text));
+  // 세지 않는 출처는 '-'에 까닭을 단다(ATT&CK — AI 분석의 기법 확인에만 쓴다)
+  const count = r => (r.count != null ? `<b>${fmt(r.count)}</b>`
+    : `<span class="lc-na"${r.uncounted ? ` title="${escapeHtml(r.uncounted)}"` : ''}>-</span>`);
   box.innerHTML = `<thead><tr><th>출처</th><th>주는 정보</th>
       <th class="num" title="추적 중인 CVE 가운데 이 출처에 기록이 있는 건수입니다.">기록 있는 CVE</th><th title="Argus가 출처를 다시 확인하는 주기입니다. 실제 실행은 늦어질 수 있습니다.">예약 주기</th><th>이용 조건</th></tr></thead>
     ${groups.map(g => `<tbody>
       <tr class="src-group"><th colspan="5" scope="colgroup">${escapeHtml(g.label)}</th></tr>
       ${g.rows.map(r => `<tr id="src-${escapeHtml(r.id)}">
         <td class="src-name"><b>${named(r.url, r.name)}</b>${r.provider ? `<small>${escapeHtml(r.provider)}</small>` : ''}</td>
-        <td data-label="주는 정보">${escapeHtml(r.role)}</td>
-        <td class="num" data-label="기록 있는 CVE">${r.count == null ? '<span class="lc-na">-</span>' : `<b>${fmt(r.count)}</b>`}</td>
+        <td class="src-role" data-label="주는 정보">${escapeHtml(r.role)}</td>
+        <td class="num" data-label="기록 있는 CVE">${count(r)}</td>
         <td class="src-cad" data-label="예약 주기">${escapeHtml(r.cadence)}</td>
         <td class="src-terms" data-label="이용 조건">${r.terms.map(t => `<div><b>${named(t.url, t.label)}</b>${t.note ? `<small>${escapeHtml(t.note)}</small>` : ''}</div>`).join('')}</td>
       </tr>`).join('')}

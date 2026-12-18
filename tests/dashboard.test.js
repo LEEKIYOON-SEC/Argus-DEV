@@ -356,6 +356,16 @@ test('Data Sources — 외부 출처 한 표에 건수 · 갱신 · 이용 조�
   assert.match(reg, /id="src-cve-record"[\s\S]*?data-label="예약 주기">5분마다 \(변경분\)</);
   assert.match(reg, /id="src-cisa-adp"[\s\S]*?data-label="예약 주기">5분마다 \(CVE 레코드와 함께\)</);
   assert.match(reg, /id="src-cisa-kev"[\s\S]*?data-label="예약 주기">매시</);
+  // 23차 — 표의 룰 출처는 모두 센다(VulnCheck · CrowdSec · Sentinel · SecOps · Elastic 은 '-'였다). 세지 않는 출처(ATT&CK)의 '-'에는 까닭
+  const cell = id => (new RegExp(`id="src-${id}"[\\s\\S]*?data-label="기록 있는 CVE">([\\s\\S]*?)</td>`).exec(reg) || [])[1] || '';
+  for (const id of ['vulncheck-community', 'crowdsec', 'sentinel', 'secops', 'elastic']) assert.match(cell(id), /^<b>\d+<\/b>$/, id);
+  assert.match(cell('attack'), /^<span class="lc-na" title="[^"]*CVE마다 세지 않습니다[^"]*">-<\/span>$/);
+  assert.equal(d.run('Object.keys(ruleSourceCounts()).sort().join()'),
+               ['crowdsec', 'elastic', 'et-open', 'secops', 'sentinel', 'sigma', 'snort-community', 'splunk', 'vulncheck-community', 'yara'].join());
+  // 링크 화살표는 마지막 낱말에 붙인다(줄 바꿈 없는 띄어쓰기) — 'Emerging Threats Open' 의 '↗'만 다음 줄로 떨어졌다
+  assert.match(reg, />Emerging Threats Open\u00a0↗<\/a>/);
+  assert.doesNotMatch(reg, / ↗<\/a>/, '표 안 링크는 모두');
+  assert.match(reg, /<td class="src-role" data-label="주는 정보">/);
 });
 
 test('탐지 룰 목록 — 룰마다 한 줄에 라이선스 전문 · 저작권 · 작성자 · 원문 링크, 라이선스가 없는 YARA 는 본문 없이 링크만', () => {

@@ -320,7 +320,7 @@
         const s = EN.SOURCES[id];
         const n = Number(counts[id]);
         return { id, name: s.name, provider: s.provider || '', url: s.url || '', role: s.role, cadence: s.cadence || '',
-                 count: counts[id] == null || !Number.isFinite(n) ? null : n,
+                 count: counts[id] == null || !Number.isFinite(n) ? null : n, uncounted: s.uncounted || '',
                  terms: (s.terms || []).map(t => ({ label: t.label, url: t.url || '', note: t.note || '' })) };
       }),
     }));

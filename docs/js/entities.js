@@ -22,6 +22,8 @@
    * kind 'source' 는 외부 데이터 출처다. 데이터 출처 화면의 표(SOURCE_GROUPS 순서)에 이름 · 주는 정보 · 예약 주기 ·
    * 이용 조건(terms)을 싣는다 — 출처별 이용 조건은 이 표 한 곳에만 둔다(INVARIANTS §9-1).
    * terms 의 note 는 이름과 링크만으로 알 수 없는 조건만 명사로 짧게 적는다(표준 라이선스는 이름 · 링크로 충분).
+   * 조건의 세기는 '필수'(지켜야 함) · '요청'(출처가 부탁함) 두 낱말로만 적는다(23차 — '필요' · '필수'가 섞여 있었다).
+   * uncounted: '기록 있는 CVE'를 세지 않는 출처의 까닭 — 화면의 '-'에 마우스 설명으로 단다.
    * 'derived' · 'ai' 는 증거 · 글의 출처를 잇기 위한 내부 엔티티이며 표에 싣지 않는다.
    * cadence 는 Argus 가 원본을 다시 받도록 GitHub Actions 에 걸어 둔 예약 주기다(yml cron · 캐시 수명).
    * 원본 쪽 갱신 주기가 아니고, 실제 실행은 GitHub 부하로 늦어지거나 건너뛰어 이보다 길다(INVARIANTS §2-1). */
@@ -47,8 +49,8 @@
   const SOURCES = {
     'cve-record': { provides: ['severity', 'product', 'remediation', 'text'], name: 'CVE 레코드', provider: 'CVE Program (빠진 CVSS · 영향 제품은 NVD로 보충)',
                     url: 'https://www.cve.org/', kind: 'source', role: '제목 · 설명 · 영향 제품 · CVSS · CWE · 참고 링크', cadence: '5분마다 (변경분)',
-                    terms: [{ label: 'CVE 이용약관', url: 'https://www.cve.org/Legal/TermsOfUse', note: '저작권 표기 · 약관 문구 필요' },
-                            { label: 'NVD 이용약관', url: 'https://nvd.nist.gov/developers/terms-of-use', note: 'NVD 고지 문구 필요' }] },
+                    terms: [{ label: 'CVE 이용약관', url: 'https://www.cve.org/Legal/TermsOfUse', note: '저작권 표기 · 약관 문구 필수' },
+                            { label: 'NVD 이용약관', url: 'https://nvd.nist.gov/developers/terms-of-use', note: 'NVD 고지 문구 필수' }] },
     osv: { provides: ['remediation'], name: 'OSV.dev', provider: '', url: 'https://osv.dev', kind: 'source',
            role: '패키지별 수정 버전', cadence: '매주',
            terms: [{ label: '출처 DB마다 다름', url: 'https://google.github.io/osv.dev/data/',
@@ -60,13 +62,14 @@
     // src/update_cwe.py 로 docs/js/cwe-data.js 를 다시 만든다.
     cwe: { provides: ['weakness'], name: 'CWE', provider: 'MITRE', url: 'https://cwe.mitre.org/', kind: 'source',
            role: '취약점 유형(CWE 번호)의 공식 이름 · 추상화 수준', cadence: '수동 (새 판이 나올 때)',
-           terms: [{ label: 'CWE 이용약관', url: 'https://cwe.mitre.org/about/termsofuse.html', note: '저작권 표기 · 약관 문구 필요' }] },
+           terms: [{ label: 'CWE 이용약관', url: 'https://cwe.mitre.org/about/termsofuse.html', note: '저작권 표기 · 약관 문구 필수' }] },
     // ATT&CK 기법 번호는 AI 분석의 공격 시나리오에 나온다. 여기서는 그 번호의 공식 이름 · 전술 확인만 — 예약 없이 새 판이 나오면
     // src/update_attack.py 로 data/attack_techniques.json 을 다시 만든다.
     attack: { provides: ['technique'], name: 'MITRE ATT&CK', provider: 'MITRE', url: 'https://attack.mitre.org/', kind: 'source',
               role: 'AI 분석 공격 시나리오의 기법 번호 · 공식 이름 · 전술 확인', cadence: '수동 (새 판이 나올 때)',
+              uncounted: 'AI 분석의 기법 번호를 확인하는 데만 써서 CVE마다 세지 않습니다.',
               terms: [{ label: 'ATT&CK 이용약관', url: 'https://attack.mitre.org/resources/legal-and-branding/terms-of-use/',
-                        note: '저작권 표기 · 약관 문구 필요' }] },
+                        note: '저작권 표기 · 약관 문구 필수' }] },
     'cisa-kev': { provides: ['exploitation', 'ransomware', 'remediation', 'product'], name: 'CISA KEV', provider: 'CISA', url: CTX.URL.kev, kind: 'source',
                   role: '악용 확인 · 랜섬웨어 사용 · 필요 조치 · 미 연방기관 기한', cadence: '매시',
                   terms: [{ label: 'CC0 1.0', url: URL_LICENSE.cc0Kev }] },
@@ -106,7 +109,7 @@
                 role: 'AppSec 가상 패치(웹 요청 차단) · 로그 탐지 시나리오', cadence: '매일',
                 terms: [{ label: 'MIT', url: URL_LICENSE.crowdsec }] },
     splunk: { provides: ['detection'], name: 'Splunk ESCU', provider: 'Splunk security_content', url: 'https://github.com/splunk/security_content', kind: 'source',
-              role: '탐지 룰', cadence: '매일',
+              role: 'SIEM 탐지 룰 (SPL)', cadence: '매일',
               terms: [{ label: 'Apache-2.0', url: URL_LICENSE.apache }] },
     // SIEM 분석 룰(2026-12 14차) — 룰 이름 · 태그에 CVE 가 적힌 룰만 싣는다.
     sentinel: { provides: ['detection'], name: 'Microsoft Sentinel', provider: 'Microsoft', url: 'https://github.com/Azure/Azure-Sentinel', kind: 'source',

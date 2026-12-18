@@ -1126,10 +1126,11 @@ th.lc-tl-head span:last-child { float: right; }
 .src-panel { padding: 0; overflow: hidden; }
 table.src-reg { min-width: 980px; line-height: 1.55; }
 .src-reg thead th { padding: 9px 12px; }
+/* 칸 너비 — 예약 주기는 두 줄 안에('5분마다 (CVE 레코드와 함께)'가 네 줄로 꺾였다), 남는 폭은 이용 조건에(23차) */
 .src-reg thead th:nth-child(1) { width: 19%; }
-.src-reg thead th:nth-child(2) { width: 22%; }
-.src-reg thead th:nth-child(3) { width: 10%; }
-.src-reg thead th:nth-child(4) { width: 10%; }
+.src-reg thead th:nth-child(2) { width: 25%; }
+.src-reg thead th:nth-child(3) { width: 9%; }
+.src-reg thead th:nth-child(4) { width: 15%; }
 .src-reg tbody td { padding: 9px 12px; font-size: 14px; vertical-align: top; border-top: 1px solid var(--border); color: var(--text-muted); }
 .src-reg .num { text-align: right; white-space: nowrap; }
 .src-reg td.num b { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1138,7 +1139,8 @@ table.src-reg { min-width: 980px; line-height: 1.55; }
 .src-reg a { text-decoration: none; }
 .src-reg a:hover { text-decoration: underline; }
 .src-reg small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
-.src-cad { word-break: keep-all; }
+/* 한국어는 낱말 단위로만 줄을 바꾼다 — 칸 너비를 바꾸자 '필요 조 / 치'처럼 낱말 가운데서 꺾였다(23차) */
+.src-reg td { word-break: keep-all; overflow-wrap: anywhere; }
 .src-terms b { font-weight: 600; color: var(--text); }
 .src-terms div + div { margin-top: 8px; }
 .src-reg tr.src-group th { padding: 12px 12px 6px; text-align: left; font-size: 12px; font-weight: 700; color: var(--text); background: var(--surface-2);
@@ -1263,7 +1265,17 @@ details.terms-item[open] .if-closed, details.terms-item:not([open]) .if-open { d
   .src-reg tbody td > * { grid-column: 2; }
   .src-reg tbody td.src-name { display: block; padding-bottom: 4px; }
   .src-reg tbody td.src-name::before { content: none; }
-  .src-reg .num { text-align: left; }
+  /* 휴대폰 카드 — 건수는 이름 오른쪽(작은 이름표 위에), 주는 정보는 이름표 없이 설명 줄로. 예약 주기 · 이용 조건만 이름표(23차,
+     예전에는 네 칸마다 이름표 줄이라 표가 4,500px 넘게 길었다) */
+  .src-reg tbody tr:not(.src-group) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px;
+    grid-template-areas: "name num" "role role" "cad cad" "terms terms"; }
+  .src-reg tbody td.src-name { grid-area: name; }
+  .src-reg tbody td.num { grid-area: num; display: block; padding-top: 0; text-align: right; }
+  .src-reg tbody td.num::before { display: block; font-size: 11px; font-weight: 600; line-height: 1.3; }
+  .src-reg tbody td.src-role { grid-area: role; display: block; padding-bottom: 4px; color: var(--text); }
+  .src-reg tbody td.src-role::before { content: none; }
+  .src-reg tbody td.src-cad { grid-area: cad; }
+  .src-reg tbody td.src-terms { grid-area: terms; }
 }
 @media (max-width: 900px) {
   .today { grid-template-columns: minmax(0, 1fr); }
