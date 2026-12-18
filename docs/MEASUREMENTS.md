@@ -8,6 +8,22 @@
 
 ---
 
+## 2026-12-18 · 23차 — 데이터 출처 표 줄바꿈 · 건수 · 높이 · 예약 주기 대조 (실데이터 12-14 사본 · 운영 yml · Chromium · 폭 360 ~ 1600px)
+
+```
+룰 출처 건수          23차 전  VulnCheck Initial Access Community · CrowdSec Hub · Microsoft Sentinel · Google SecOps · Elastic '-'
+                     (목록 행 rule_sources 에는 60 · 254 · 29 · 2 · 59건 — 세는 목록에 없었다)
+                     23차 뒤  60 · 254 · 29 · 2 · 59. '-'는 ATT&CK 하나(까닭은 마우스 설명)
+예약 주기 칸 줄 수      23차 전  1024 · 1280px 최대 4줄('5분마다 (CVE 레코드와 함께)') → 23차 뒤 2줄. 1440 · 1600px 은 2줄 그대로
+화살표만 다음 줄       23차 전  1280px 3개(Emerging Threats Open · Snort Community Rules · Elastic detection-rules), 1024px 4개(+ Metasploit
+                     Framework) → 23차 뒤 0개(7가지 폭)
+표 높이               1600px 1,643 → 1,643 · 1440px 1,645 → 1,661(+16) · 1280px 1,815 → 1,748 · 1024px 1,836 → 1,770 ·
+                     820px 4,318 → 3,811 · 393px 4,531 → 3,995 · 360px 4,574 → 4,038. 가로 넘침 0
+예약 주기 대조         운영 yml(a97c6a2): 빠른 수집 */5 · 벌크 매시 18분(내보내기 · 배포) · 정비 매일 03:40 UTC(룰 색인 매일, OSV 패키지 색인은
+                     일요일만 — 배포도 함) · 수명주기 매일 02:47 UTC(바뀐 날만 배포). 캐시 수명: KEV 1시간 · PoC 매시 · VulnCheck · EPSS ·
+                     AI 발견 6시간 · Exploit-DB · Metasploit · nuclei 24시간 → 표의 예약 주기 24곳 모두 맞음
+```
+
 ## 2026-12-18 · 22차 — 대시보드 잘림 · 카드 줄 · 높이 (실데이터 12-14 사본 · Chromium · 폭 360 ~ 1920px)
 
 ```
