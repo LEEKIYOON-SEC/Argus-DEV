@@ -1394,6 +1394,25 @@ const catsOf = html => [...html.matchAll(/<section class="lc-cat" data-cat="([^"
 const rowsOf = html => [...html.matchAll(/<tr( class="([^"]*)")?( hidden)?><td data-label="버전"><b>([^<]+)<\/b>/g)]
   .map(m => ({ cycle: m[4], hidden: !!m[3], cls: m[2] || '' }));
 
+test('제품 수명주기 — 상태 이름은 한국어(목록 칩과 같게), 상태 배지의 개수는 단위까지(24차)', () => {
+  const { d } = lifecyclePage();
+  assert.deepEqual(JSON.parse(d.run('JSON.stringify(LC.SHORT)')),
+                   { ACTIVE: '기본 지원', SECURITY_SUPPORT: '보안 지원', EXTENDED_SUPPORT: '확장 지원', EOL: 'EOL', UNKNOWN: '미확인' });
+  assert.match(d.run("lcBadge('EOL', 39)"), />EOL<b>39개<\/b><\/span>$/, "예전 'EOL ×39'");
+  assert.match(d.run("lcBadge('ACTIVE')"), /title="기본 지원: 제조사의 기본 지원 기간">기본 지원<\/span>$/);
+  for (const s of ['ACTIVE', 'SECURITY_SUPPORT', 'EXTENDED_SUPPORT', 'UNKNOWN']) {
+    const badge = d.run(`lcBadge(${JSON.stringify(s)}, 2)`);
+    const shown = badge.replace(/<[^>]+>/g, '') + ' ' + (/title="([^"]*)"/.exec(badge) || [])[1];
+    assert.doesNotMatch(shown, /ACTIVE|SECURITY|EXTENDED|UNKNOWN|×/, `${s}: 보이는 글 · 마우스 설명`);
+    assert.match(badge, new RegExp(`class="lc-badge lc-${s}"`), '색을 정하는 class 는 판정 코드 그대로');
+  }
+  // 검색어 값은 그대로 영어 낱말(lifecycle:active …) — 판정 코드도 그대로
+  assert.equal(d.run("LC.queryStatus('active')"), 'ACTIVE');
+  const help = require('fs').readFileSync(require('path').join(__dirname, '..', 'docs', 'cve.html'), 'utf8');
+  const lcHelp = help.slice(help.indexOf('id="lc-help"'), help.indexOf('id="lc-meta"'));
+  assert.doesNotMatch(lcHelp, /ACTIVE|SECURITY|EXTENDED|UNKNOWN/, '설명 카드도 한국어 상태 이름');
+});
+
 test('제품 수명주기 — 분류는 처음에 접혀 있고, 제품 수 · 90일 안에 EOL 제품 수만 보인다', () => {
   const { d, view } = lifecyclePage();
   const html = view();
@@ -1408,7 +1427,8 @@ test('제품 수명주기 — 분류는 처음에 접혀 있고, 제품 수 · 9
   const soon = new Set(cat.releases.filter(r => LCJ.eolWithin(r, '<=', 90, TODAY)).map(r => r.product_slug));
   assert.deepEqual([...soon], ['kubernetes']);
   assert.equal(d.el('lc-soon-n').textContent, String(soon.size));
-  assert.match(d.el('lc-asof').innerHTML, /endoflife\.date 제품 <b>7<\/b>개 · 버전 <b>23<\/b>개의 지원 일정 · 상태 기준일 2026-09-27/);
+  // 머리는 한 줄에 들어가게 짧게 — 출처(endoflife.date)는 설명 카드 · 버전 표 아래 · 바닥글에(24차)
+  assert.equal(d.el('lc-asof').innerHTML, '제품 <b>7</b>개 · 버전 <b>23</b>개 · 상태 기준일 2026-09-27');
   assert.match(d.el('lc-meta').textContent, /^endoflife\.date · 매일 확인 · 마지막 변경 2026-09-27 12:00 UTC$/);
   assert.equal(d.el('lc-count').innerHTML, '', '거르지 않으면 건수 줄이 없다');
   assert.doesNotMatch(html + d.el('lc-asof').innerHTML, /CVE|data-query|release:/, 'CVE 연결은 이 화면에 싣지 않는다');

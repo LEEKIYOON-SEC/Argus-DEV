@@ -2,11 +2,11 @@
    수명주기는 CVE 가 아니라 제품 버전의 상태다. 날짜·단계명은 endoflife.date 값 그대로, 없으면 '-'. */
 
 const LC_STATUS_TEXT = {
-  ACTIVE: 'ACTIVE: 제조사의 기본 지원 기간',
-  SECURITY_SUPPORT: 'SECURITY: 제조사가 보안 지원으로 밝힌 기간',
-  EXTENDED_SUPPORT: 'EXTENDED: EOL 뒤에 제조사가 제공하는 확장 지원(유료 포함)',
+  ACTIVE: '기본 지원: 제조사의 기본 지원 기간',
+  SECURITY_SUPPORT: '보안 지원: 제조사가 보안 지원으로 밝힌 기간',
+  EXTENDED_SUPPORT: '확장 지원: EOL 뒤에 제조사가 제공하는 확장 지원(유료 포함)',
   EOL: 'EOL: 제조사 지원 종료',
-  UNKNOWN: 'UNKNOWN: 날짜나 단계 정보가 없어 정할 수 없는 상태',
+  UNKNOWN: '미확인: 날짜나 단계 정보가 없어 정할 수 없는 상태',
 };
 const LC_STAT_ORDER = ['ACTIVE', 'SECURITY_SUPPORT', 'EXTENDED_SUPPORT', 'EOL', 'UNKNOWN'];
 const LC_ROWS_SHOWN = 6;
@@ -23,9 +23,10 @@ function lcDateCell(date, flag, notYet, done) {
   return lcNa();
 }
 
+// 개수는 단위까지 'EOL 39개'(24차 — 목록 칩과 같은 꼴, 그 전에는 '×39')
 function lcBadge(status, count, title) {
   return `<span class="lc-badge lc-${status}" title="${escapeHtml(title || LC_STATUS_TEXT[status])}">${
-    LC.SHORT[status]}${count != null ? `<b>×${count}</b>` : ''}</span>`;
+    LC.SHORT[status]}${count != null ? `<b>${count}개</b>` : ''}</span>`;
 }
 
 function lcLink(url, text) {
@@ -179,7 +180,7 @@ function lcUnresolvedName(slug) {
 function renderLifecycleSection(cve, d) {
   if (!LC) return '';
   if (!lifecycleData) {
-    return '<p class="lc-empty">수명주기 데이터를 불러오지 못해 영향 제품을 모두 UNKNOWN으로 둡니다.</p>';
+    return '<p class="lc-empty">수명주기 데이터를 불러오지 못해 영향 제품을 모두 미확인으로 둡니다.</p>';
   }
   const r = cveLifecycle(cve);
   const groups = new Map();
@@ -479,7 +480,8 @@ function renderLifecycleView() {
   const releases = idx.data.releases.length;
   const asof = document.getElementById('lc-asof');
   if (asof) {
-    asof.innerHTML = `endoflife.date 제품 <b>${idx.products.length.toLocaleString()}</b>개 · 버전 <b>${releases.toLocaleString()}</b>개의 지원 일정 · 상태 기준일 ${escapeHtml(lcToday)}`;
+    // 한 줄에 들어가게 짧게 — 출처(endoflife.date)는 설명 카드 · 버전 표 아래 · 바닥글에 있다(24차, 휴대폰에서 두 줄로 꺾였다)
+    asof.innerHTML = `제품 <b>${idx.products.length.toLocaleString()}</b>개 · 버전 <b>${releases.toLocaleString()}</b>개 · 상태 기준일 ${escapeHtml(lcToday)}`;
   }
   const meta = document.getElementById('lc-meta');
   if (meta) meta.textContent = `endoflife.date · 매일 확인 · 마지막 변경 ${lcFetched(idx.data.generated_at)}`;

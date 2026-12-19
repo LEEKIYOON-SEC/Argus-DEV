@@ -2,9 +2,11 @@
   'use strict';
 
   const STATUSES = ['ACTIVE', 'SECURITY_SUPPORT', 'EXTENDED_SUPPORT', 'EOL', 'UNKNOWN'];
+  // 화면에 적는 상태 이름 — 목록 칩 · 검색어 제안과 같은 한국어(24차, 그 전에는 ACTIVE · SECURITY · EXTENDED · UNKNOWN 영어).
+  // 검색어 값(lifecycle:active …)과 판정 코드(STATUSES)는 그대로다.
   const SHORT = {
-    ACTIVE: 'ACTIVE', SECURITY_SUPPORT: 'SECURITY', EXTENDED_SUPPORT: 'EXTENDED',
-    EOL: 'EOL', UNKNOWN: 'UNKNOWN',
+    ACTIVE: '기본 지원', SECURITY_SUPPORT: '보안 지원', EXTENDED_SUPPORT: '확장 지원',
+    EOL: 'EOL', UNKNOWN: '미확인',
   };
   const QUERY = {
     active: 'ACTIVE', security: 'SECURITY_SUPPORT', security_support: 'SECURITY_SUPPORT',

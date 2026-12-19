@@ -1057,13 +1057,17 @@ table.prov-table { min-width: 760px; }
 .lc-cat-meta .lc-hot, .lc-cat-meta .lc-hot b { color: var(--hot); }
 .lc-cat-body { padding: 12px 12px 14px; border-top: 1px solid var(--border); }
 .lc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
-.lc-pick { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+/* 제품 칸 — 이름 · 버전 줄(왼쪽)과 D-day 칩(오른쪽). 이름의 가장 긴 낱말과 칩이 한 줄에 안 들어가면 칩이 아래 줄로 내려간다
+   (flex-wrap · 이름 칸의 최소 폭 = 가장 긴 낱말). 24차 — 예전에는 이름을 아무 데서나 끊어 'postmarketO / S'가 됐다 */
+.lc-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 40px; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .lc-pick:hover { border-color: var(--border-strong); background: var(--surface-3); }
 .lc-pick[aria-expanded="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1px var(--accent); }
-.lc-pick-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.lc-pick-name { line-height: 1.35; overflow-wrap: anywhere; }
-.lc-pick-sub { overflow: hidden; font-size: 12px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.lc-pick-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: auto; }
+.lc-pick-name { line-height: 1.35; overflow-wrap: break-word; }
+/* 90일 보기의 버전 · EOL 날짜는 줄을 바꿔 다 보인다(24차 — 잘려서 '7.0 · 2026-1…'처럼 날짜가 빠졌다) */
+.lc-pick-sub { font-size: 12px; color: var(--text-muted); overflow-wrap: break-word; }
+.lc-pick > .lc-dday, .lc-pick > .lc-gone { margin-left: auto; }
 .lc-pick mark, .lc-rel mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; }
 .lc-dday { flex: none; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--hot) 55%, transparent); border-radius: 999px;
   font-size: 12px; font-weight: 700; line-height: 18px; color: var(--hot); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1327,6 +1331,9 @@ details.terms-item[open] .if-closed, details.terms-item:not([open]) .if-open { d
   /* 검색 팝오버(최근 본 CVE · 제안 · 미리보기)는 화면 폭에 맞춰 */
   .search-pop { position: fixed; left: 12px; right: 12px; top: calc(var(--topbar-h) + 4px); }
   /* 제품 수명주기 — 검색 한 줄 · 버튼 한 줄, 제품 두 칸, 버전 한 개 = 두 줄(버전 · 상태 / 날짜 요약) */
+  /* 머리 두 줄 — 제목 · 설명 단추 / 제품 · 버전 수 · 기준일(24차, 예전에는 설명 단추가 혼자 넷째 줄) */
+  #view-lifecycle .page-head .help-btn { order: 1; margin-left: auto; }
+  #view-lifecycle .page-head .page-meta { order: 2; flex-basis: 100%; }
   .lc-find { flex-basis: 100%; max-width: none; }
   .lc-count { flex-basis: 100%; margin-left: 0; }
   .lc-cat-head { padding: 10px 12px; }

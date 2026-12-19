@@ -909,7 +909,7 @@
         keys.add(k);
       }
       add('lifecycle_duplicate_release', '수명주기 릴리스 중복', [...dupRel]);
-      add('lifecycle_unavailable', 'endoflife.date에 없는 추적 제품 (UNKNOWN으로 표시)',
+      add('lifecycle_unavailable', 'endoflife.date에 없는 추적 제품 (미확인으로 표시)',
           (lc.unavailable || []).map(u => u.slug), '데이터를 만들지 않습니다. 오류가 아니라 범위를 알려 주는 항목입니다', 'info');
     }
     if (d.kevCatalog) {
