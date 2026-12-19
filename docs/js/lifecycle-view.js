@@ -320,7 +320,8 @@ function lcPickHtml(p, m, words) {
   let sub = '';
   if (LC_PAGE.soon && p.soon.length) {
     const first = p.soon[0].rel;
-    sub = `${escapeHtml(first.cycle_label || first.cycle)} · ${escapeHtml(first.eol_date)}${p.soon.length > 1 ? ` 외 ${p.soon.length - 1}` : ''}`;
+    // 날짜는 한 덩어리로 줄을 바꾼다 — '2026-12-' / '31' 처럼 하이픈에서 끊지 않는다(24차)
+    sub = `${escapeHtml(first.cycle_label || first.cycle)} · <span class="nw">${escapeHtml(first.eol_date)}${p.soon.length > 1 ? ` 외 ${p.soon.length - 1}` : ''}</span>`;
   } else if (m && m.hits.size) {
     const hits = [...m.hits];
     sub = `버전 ${escapeHtml(hits.slice(0, 3).join(', '))}${hits.length > 3 ? ` 외 ${hits.length - 3}` : ''}`;

@@ -1502,7 +1502,8 @@ test('제품 수명주기 — 90일 안에 EOL: 해당 제품만 남은 날 순�
   const html = view('LC_PAGE.soon = true');
   assert.deepEqual(catsOf(html), ['server-app']);
   assert.deepEqual(picks(html), ['kubernetes']);
-  assert.match(html, /<span class="lc-pick-sub">1\.34 · 2026-10-27<\/span>/);
+  // 날짜는 한 덩어리로 줄을 바꾼다 — 하이픈에서 끊지 않는다(24차)
+  assert.match(html, /<span class="lc-pick-sub">1\.34 · <span class="nw">2026-10-27<\/span><\/span>/);
   assert.match(html, /90일 안에 EOL <b>1<\/b> \/ 2/);
   assert.equal(d.el('lc-count').innerHTML, '제품 <b>1</b>개 · 버전 <b>1</b>개 · 기준일 2026-09-27');
   // 기준일이 바뀌면 다시 센다 — 오늘 EOL 인 버전은 이미 EOL 이라 빠지고, 90일 안으로 들어온 버전이 생긴다
@@ -1511,7 +1512,7 @@ test('제품 수명주기 — 90일 안에 EOL: 해당 제품만 남은 날 순�
   d.run("lcToday = '2026-10-27';");
   const later = view('LC_PAGE.soon = true');
   assert.deepEqual(picks(later), ['windows-server']);
-  assert.match(later, /<span class="lc-pick-sub">Windows Server 2016 \(LTSC\) · 2027-01-12<\/span><\/span><span class="lc-dday">D-77<\/span>/);
+  assert.match(later, /<span class="lc-pick-sub">Windows Server 2016 \(LTSC\) · <span class="nw">2027-01-12<\/span><\/span><\/span><span class="lc-dday">D-77<\/span>/);
 });
 
 test('제품 수명주기 — 목록을 못 받으면 안내와 다시 불러오기, 모르는 분류는 뒤에, 값은 이스케이프', () => {
